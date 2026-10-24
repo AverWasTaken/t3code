@@ -5,6 +5,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { workEntryExpanded } from "@t3tools/shared/inlineEdit";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
@@ -4234,7 +4235,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Lone rows share their group's disclosure state so opened details survive a second call joining.
   const toggleWorkRow = (rowId: string, groupId?: string) => {
     setInteractionState((current) => {
-      const expanded = !(current.expandedWorkRows[rowId] ?? false);
+      const activity = presentedFeed
+        .flatMap((entry) => (entry.type === "activity-group" ? entry.activities : []))
+        .find((row) => row.id === rowId);
+      const expanded = !workEntryExpanded(
+        current.expandedWorkRows[rowId],
+        activity?.workEntry.itemType,
+      );
       return {
         ...current,
         expandedWorkRows: { ...current.expandedWorkRows, [rowId]: expanded },
@@ -4325,7 +4332,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           return undefined;
         }
         return entry.activities.some(
-          (activity) => activity.prominent || expandedWorkRows[activity.id],
+          (activity) =>
+            activity.prominent ||
+            workEntryExpanded(expandedWorkRows[activity.id], activity.workEntry.itemType),
         )
           ? undefined
           : collapsedWorkLogHeight(entry.activities, entry.continuesWorkLog);

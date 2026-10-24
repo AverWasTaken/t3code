@@ -12,6 +12,8 @@ import {
   isJsonToolText,
   toolArgumentLanguage,
   toolCallLines,
+  turnItemNeedsDetailFetch,
+  turnItemDetailRevision,
   turnItemOutputImages,
   turnItemOutputText,
 } from "./itemDetail.ts";
@@ -362,5 +364,22 @@ describe("file search output text", () => {
     expect(turnItemOutputText(searchItem([{ fileName: "a.ts" }, { fileName: "b.ts" }]))).toBe(
       "a.ts\nb.ts",
     );
+  });
+});
+
+describe("file change detail fetching", () => {
+  it("fetches completed omitted patches once per final revision", () => {
+    const item: Extract<OrchestrationV2TurnItem, { type: "file_change" }> = {
+      ...toolItem(undefined),
+      type: "file_change",
+      fileName: "a",
+      diffOmitted: true,
+    };
+    expect(turnItemNeedsDetailFetch(item)).toBe(true);
+    expect(turnItemNeedsDetailFetch({ ...item, status: "running" })).toBe(false);
+    expect(turnItemNeedsDetailFetch({ ...item, status: "failed" })).toBe(false);
+    expect(turnItemNeedsDetailFetch({ ...item, diffOmitted: false, diffStr: "patch" })).toBe(false);
+    expect(turnItemDetailRevision({ ...item, status: "running" })).toBe("live");
+    expect(turnItemDetailRevision(item)).not.toBe("live");
   });
 });

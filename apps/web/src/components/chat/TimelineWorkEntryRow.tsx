@@ -1,4 +1,5 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { workEntryExpanded } from "@t3tools/shared/inlineEdit";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerPreview,
@@ -379,10 +380,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const groupView = use(WorkGroupViewCtx);
   const expandedEntries =
     groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
-  const [expanded, setExpanded] = useState(() => expandedEntries.has(workEntry.id));
+  const [expanded, setExpanded] = useState(() =>
+    workEntryExpanded(
+      ctx.workGroupViewState.entryExpansionOverrides.get(workEntry.id) ??
+        (expandedEntries.has(workEntry.id) ? true : undefined),
+      workEntry.itemType,
+    ),
+  );
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
     const next = !expanded;
+    ctx.workGroupViewState.entryExpansionOverrides.set(workEntry.id, next);
     if (groupView) groupView.onToggleEntry();
     else if (groupAnchorKey !== undefined) ctx.onToggleWorkEntry(groupAnchorKey);
     if (next) expandedEntries.add(workEntry.id);

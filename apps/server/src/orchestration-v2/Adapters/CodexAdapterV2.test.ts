@@ -12774,6 +12774,43 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
     );
 
+    it.effect("keeps repeated edits to one file isolated by native tool item", () =>
+      Effect.gen(function* () {
+        const { harness } = yield* startApprovalTurn("file-change-repeated", [
+          fileChange("completed", nativeTurnId, "patch-first", [addA]),
+          fileChange("completed", nativeTurnId, "patch-second", [
+            {
+              path: addA.path,
+              kind: { type: "update", move_path: null },
+              diff: "@@ -1 +1 @@\n-export {};\n+export const value = 1;\n",
+            },
+          ]),
+          turnCompleted(nativeTurnId),
+        ]);
+        yield* harness.firstTerminal;
+        const items = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "file_change"
+            ? [event.turnItem]
+            : [],
+        );
+        assert.lengthOf(items, 2);
+        assert.notEqual(items[0]?.id, items[1]?.id);
+        assert.include(items[0]?.diffStr ?? "", '+++ "b//w/a.ts"\n@@ -0,0 +1,1 @@\n+export {};');
+        assert.notInclude(items[0]?.diffStr ?? "", "value = 1");
+        assert.equal(items[1]?.diffStr, "@@ -1 +1 @@\n-export {};\n+export const value = 1;\n");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
     it.effect("keeps every path of a completed multi-file patch", () =>
       Effect.gen(function* () {
         const { harness } = yield* startApprovalTurn("file-change-multi-path", [

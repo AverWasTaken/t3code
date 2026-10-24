@@ -4788,12 +4788,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ...(item.status === "declined" ? { toolNonExecutionKind: "declined" } : {}),
               type: "file_change",
               fileName: firstChange.path,
-              // A lone added or deleted file's contents can themselves look like a patch.
-              diffStr:
-                item.changes.length > 1 ||
-                (firstChange.kind.type !== "update" && firstChange.diff.length > 0)
-                  ? codexFileChangePatch(item.changes)
-                  : firstChange.diff,
+              // Only an applied edit is the edit; a proposed one shows once it completes.
+              ...(item.status === "completed"
+                ? {
+                    // A lone added or deleted file's contents can themselves look like a patch.
+                    diffStr:
+                      item.changes.length > 1 ||
+                      (firstChange.kind.type !== "update" && firstChange.diff.length > 0)
+                        ? codexFileChangePatch(item.changes)
+                        : firstChange.diff,
+                  }
+                : {}),
               changes: item.changes.map((change) => {
                 const movePath = change.kind.type === "update" ? change.kind.move_path : undefined;
                 return movePath

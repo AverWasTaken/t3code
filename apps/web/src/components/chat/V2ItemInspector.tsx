@@ -1,4 +1,7 @@
 import { T, Var, useGT } from "gt-react";
+import { FileDiff } from "@pierre/diffs/react";
+import { INLINE_EDIT_AWAITING_REVIEW_TITLE, inlineEditPreview } from "@t3tools/shared/inlineEdit";
+import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type {
   EnvironmentId,
@@ -27,8 +30,12 @@ import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
-import { useDiffThemeName } from "../../lib/diffRendering";
-import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
+import {
+  getRenderablePatch,
+  buildFileDiffIdentityKey,
+  useDiffThemeName,
+} from "../../lib/diffRendering";
+import { PREFERRED_HIGHLIGHTER, getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { useTurnItemDetail } from "../../state/queries";
 import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
@@ -341,6 +348,81 @@ function ToolCallBody(
   );
 }
 
+function InlineEditPatch({
+  patch,
+  truncated,
+}: {
+  readonly patch: string;
+  readonly truncated?: boolean | undefined;
+}) {
+  const diffThemeName = useDiffThemeName(useRenderedAppearance());
+  const preview = inlineEditPreview(patch, truncated);
+  const rendered = preview.limited ? null : getRenderablePatch(preview.text, "inline-edit");
+  if (!preview.isPatch) {
+    return (
+      <p className="text-muted-foreground">
+        <T>Patch unavailable for this edit.</T>
+      </p>
+    );
+  }
+  const raw = (
+    <pre className="min-w-max font-mono text-xs leading-relaxed select-text">
+      {preview.lines.map((line, index) => (
+        <div
+          // oxlint-disable-next-line react/no-array-index-key -- Preview lines never reorder.
+          key={index}
+          className={cn(
+            line.startsWith("+") && !line.startsWith("+++ ")
+              ? "bg-diff-addition/10 text-diff-addition"
+              : line.startsWith("-") && !line.startsWith("--- ")
+                ? "bg-diff-deletion/10 text-diff-deletion"
+                : "text-muted-foreground",
+          )}
+        >
+          {line || " "}
+        </div>
+      ))}
+    </pre>
+  );
+  return (
+    <div
+      className="space-y-1"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {preview.limited ? (
+        <p className="text-muted-foreground">
+          <T>Patch preview truncated.</T>
+        </p>
+      ) : rendered?.kind === "raw" ? (
+        <p className="text-muted-foreground">{rendered.reason}</p>
+      ) : null}
+      <div className="max-h-90 overflow-auto rounded-md border border-border/45">
+        <RenderErrorBoundary fallback={raw}>
+          {rendered?.kind === "files" ? (
+            <DiffWorkerPoolProvider>
+              {rendered.files.map((fileDiff) => (
+                <FileDiff
+                  key={buildFileDiffIdentityKey(fileDiff)}
+                  fileDiff={fileDiff}
+                  options={{
+                    collapsed: false,
+                    diffStyle: "unified",
+                    theme: diffThemeName,
+                    preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                  }}
+                />
+              ))}
+            </DiffWorkerPoolProvider>
+          ) : (
+            raw
+          )}
+        </RenderErrorBoundary>
+      </div>
+    </div>
+  );
+}
+
 export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspectorProps) {
   const gt = useGT();
   // Command rows stream their output, including the final output, from the server.
@@ -440,6 +522,33 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
                 </Button>
               ) : null}
             </div>
+          ) : null}
+          {item.title === INLINE_EDIT_AWAITING_REVIEW_TITLE ? (
+            <p className="text-muted-foreground">
+              <T>Awaiting review. This edit has not been applied.</T>
+            </p>
+          ) : item.status === "completed" ? (
+            item.diffStr?.trim() ? (
+              <InlineEditPatch patch={item.diffStr} truncated={item.diffTruncated} />
+            ) : outputState.pending ? (
+              <p className="text-muted-foreground">
+                <T>Loading edit patch...</T>
+              </p>
+            ) : outputState.error ? (
+              <p className="text-destructive">
+                <T>
+                  Couldn&apos;t load edit patch: <Var>{outputState.error}</Var>
+                </T>
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                <T>Patch unavailable for this edit.</T>
+              </p>
+            )
+          ) : item.status !== "failed" ? (
+            <p className="text-muted-foreground">
+              <T>This edit has not completed successfully.</T>
+            </p>
           ) : null}
           {item.status === "failed" && item.diffStr?.trim() ? (
             <StructuredValue value={item.diffStr} />
