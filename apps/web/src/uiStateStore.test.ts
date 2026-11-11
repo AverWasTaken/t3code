@@ -9,6 +9,8 @@ import {
   type PersistedUiState,
   persistState,
   reorderProjects,
+  setSidebarHiddenEnvironmentIds,
+  toggleSidebarEnvironmentHidden,
   type UiState,
 } from "./uiStateStore";
 
@@ -17,6 +19,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectExpandedById: {},
     projectOrder: [],
     sidebarProjectScopeKeys: [],
+    sidebarHiddenEnvironmentIds: [],
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
@@ -49,6 +52,20 @@ describe("uiStateStore pure functions", () => {
     expect(markThreadUnread(next, threadId, null)).toBe(next);
   });
 
+  it("toggles a hidden machine on and off without touching other machines", () => {
+    const hidden = toggleSidebarEnvironmentHidden(
+      makeUiState({ sidebarHiddenEnvironmentIds: ["env-hp"] }),
+      "env-think",
+    );
+    expect(hidden.sidebarHiddenEnvironmentIds).toEqual(["env-hp", "env-think"]);
+    expect(toggleSidebarEnvironmentHidden(hidden, "env-hp").sidebarHiddenEnvironmentIds).toEqual([
+      "env-think",
+    ]);
+    expect(toggleSidebarEnvironmentHidden(hidden, "")).toBe(hidden);
+    expect(setSidebarHiddenEnvironmentIds(hidden, ["env-hp", "env-think"])).toBe(hidden);
+    expect(setSidebarHiddenEnvironmentIds(hidden, []).sidebarHiddenEnvironmentIds).toEqual([]);
+  });
+
   it("moves grouped project members together", () => {
     const keyALocal = "env-local:proj-a";
     const keyARemote = "env-remote:proj-a";
@@ -75,6 +92,7 @@ describe("parsePersistedState", () => {
         invalid: "not-a-date",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      sidebarHiddenEnvironmentIds: ["env-hp", "", 42 as unknown as string, "env-hp"],
     });
 
     expect(parsed).toEqual({
@@ -87,6 +105,7 @@ describe("parsePersistedState", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarHiddenEnvironmentIds: ["env-hp"],
       pullRequestMergeMethod: "merge",
     });
   });
@@ -135,6 +154,7 @@ describe("uiStateStore persistence", () => {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      sidebarHiddenEnvironmentIds: ["env-hp", "env-think"],
     });
 
     persistState(state);
@@ -153,6 +173,7 @@ describe("uiStateStore persistence", () => {
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
       sidebarProjectScopeKey: null,
+      sidebarHiddenEnvironmentIds: ["env-hp", "env-think"],
       pullRequestMergeMethod: "merge",
     });
     expect(parsePersistedState(persisted)).toEqual({

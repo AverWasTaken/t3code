@@ -291,6 +291,13 @@ import {
   useDraftTerminalLabels,
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
+import { SidebarEnvironmentFilter } from "./sidebar/SidebarEnvironmentFilter";
+import {
+  allOnHiddenEnvironments,
+  filterHiddenEnvironmentThreads,
+  releaseTasksOfHiddenParents,
+  visibleEnvironmentIds,
+} from "./sidebar/environmentVisibility";
 import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
@@ -439,6 +446,19 @@ function resolveDraggedOrders(input: {
   };
 }
 
+const DELEGATION_KEYS = {
+  thread: threadShellKey,
+  parent: (thread: EnvironmentThreadShell) =>
+    thread.delegatedFrom == null
+      ? null
+      : {
+          environmentId: thread.delegatedFrom.environmentId,
+          key: scopedThreadKey(
+            scopeThreadRef(thread.delegatedFrom.environmentId, thread.delegatedFrom.threadId),
+          ),
+        },
+};
+
 function routeThreadOnly(
   threads: readonly EnvironmentThreadShell[],
   routeThreadKey: string | null,
@@ -454,6 +474,7 @@ function useSidebarThreads(input: {
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
+  readonly hiddenEnvironmentIds: readonly string[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
@@ -469,6 +490,7 @@ function useSidebarThreads(input: {
     scopedProjectKeys,
     serverConfigs,
     connectedEnvironmentIds,
+    hiddenEnvironmentIds,
     optimisticDrop,
     threads,
     delegatedUnderParent,
@@ -536,7 +558,7 @@ function useSidebarThreads(input: {
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
-      environmentIds: [...serverConfigs.keys()],
+      environmentIds: visibleEnvironmentIds([...serverConfigs.keys()], hiddenEnvironmentIds),
       scopedProjectKeys,
     }),
     expanded: settledShelfExpanded,
@@ -960,7 +982,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectIconFallbacksByKey,
     projectScopeItems: lookupProjectScopeItems,
   } = useSidebarLookups();
-  const delegatedUnderParent = useDelegatedUnderParent();
+  const allDelegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -1056,6 +1078,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
+  const environmentIdentities = useEnvironmentIdentities();
+  const hiddenEnvironmentIds = useUiStateStore((store) => store.sidebarHiddenEnvironmentIds);
+  const setHiddenEnvironmentIds = useUiStateStore((store) => store.setSidebarHiddenEnvironmentIds);
+  const toggleEnvironmentHidden = useUiStateStore((store) => store.toggleSidebarEnvironmentHidden);
   const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
     reduceSidebarProjectScopeMenuState,
     { open: false, query: "" },
@@ -1131,6 +1157,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
   };
+  // Hiding a machine changes the list the same way a project scope does.
+  const changeHiddenEnvironments = (change: () => void) => {
+    clearSelection();
+    change();
+    scrollSidebarToTop(sidebarContentRef.current);
+  };
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
@@ -1158,8 +1190,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const threads = useQuietThreadShells(isSearchingThreads);
+  const allThreads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+  const routeRowThreadKey =
+    routeThreadRef === null
+      ? null
+      : scopedThreadKey(
+          resolveListedAncestorThreadRef(
+            routeThreadRef,
+            hiddenEnvironmentIds.length === 0
+              ? allThreads
+              : allThreads.filter(
+                  (thread) =>
+                    thread.environmentId === routeThreadRef.environmentId ||
+                    !hiddenEnvironmentIds.includes(thread.environmentId),
+                ),
+          ),
+        );
+  const threads = filterHiddenEnvironmentThreads(
+    allThreads,
+    hiddenEnvironmentIds,
+    routeRowThreadKey,
+    threadShellKey,
+  );
   const listedThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
@@ -1168,10 +1221,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
-  const routeRowThreadKey =
-    routeThreadRef === null
-      ? null
-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  const delegatedUnderParent = releaseTasksOfHiddenParents(
+    allThreads,
+    allDelegatedUnderParent,
+    hiddenEnvironmentIds,
+    routeRowThreadKey,
+    DELEGATION_KEYS,
+  );
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1200,7 +1256,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // An unsent draft's key names no thread, so it never scans the list.
     findThread: (key) =>
       key === routeRowThreadKey
-        ? threads.find((candidate) => threadShellKey(candidate) === key)
+        ? allThreads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
@@ -1260,14 +1316,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }),
         )
       : undefined;
-  const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
-    ...(scopedProjectGroups.length === 0
-      ? {}
-      : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
-    ...(searchEnvironmentLabels === undefined
-      ? {}
-      : { environmentLabels: searchEnvironmentLabels }),
-  });
+  const threadSearch = useThreadSearch(
+    visibleEnvironmentIds(connectedEnvironmentIds, hiddenEnvironmentIds),
+    threadSearchQuery,
+    {
+      ...(scopedProjectGroups.length === 0
+        ? {}
+        : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
+      ...(searchEnvironmentLabels === undefined
+        ? {}
+        : { environmentLabels: searchEnvironmentLabels }),
+    },
+  );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
   const visibleDraftSessionCount = useComposerDraftStore((store) => {
@@ -1285,6 +1345,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (
         scopedProjectKeys !== null &&
         !scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)
+      ) {
+        continue;
+      }
+      if (
+        draftKey !== routeDraftIdForRows &&
+        hiddenEnvironmentIds.includes(session.environmentId)
       ) {
         continue;
       }
@@ -1429,6 +1495,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys,
     serverConfigs,
     connectedEnvironmentIds,
+    hiddenEnvironmentIds,
     optimisticDrop,
     threads: listedThreads,
     delegatedUnderParent,
@@ -1441,7 +1508,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      !allOnHiddenEnvironments(group.memberProjectRefs, hiddenEnvironmentIds) &&
+      (scopedProjectGroups.length > 0 || (group.pinned && !group.archived)),
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -1555,6 +1623,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
+    hiddenEnvironmentIds,
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
@@ -3261,6 +3330,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              environmentFilter={
+                <SidebarEnvironmentFilter
+                  environments={environmentIdentities}
+                  hiddenEnvironmentIds={hiddenEnvironmentIds}
+                  onToggleEnvironment={(environmentId) =>
+                    changeHiddenEnvironments(() => toggleEnvironmentHidden(environmentId))
+                  }
+                  onShowAll={() => changeHiddenEnvironments(() => setHiddenEnvironmentIds([]))}
+                />
+              }
               projectScope={
                 <Combobox
                   items={projectScopeItems}
@@ -3656,6 +3735,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <T>Show all projects</T>
                   </button>
                 </>
+              ) : threads.length < allThreads.length ? (
+                <T>No threads on the shown machines</T>
               ) : (
                 <T>No threads yet</T>
               )}

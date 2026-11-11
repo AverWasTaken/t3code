@@ -14,10 +14,16 @@ const NO_TERMINAL_LABELS: ReadonlyMap<string, string> = new Map();
 function DraftBlock(props: {
   routeDraftId?: string | null;
   terminalLabels?: ReadonlyMap<string, string>;
+  hiddenEnvironmentIds?: readonly string[];
 }) {
   const routeDraftId = props.routeDraftId ?? null;
   const terminalLabels = props.terminalLabels ?? NO_TERMINAL_LABELS;
-  const { draftIds, routeDraftComposer } = useSidebarDrafts(null, routeDraftId, terminalLabels);
+  const { draftIds, routeDraftComposer } = useSidebarDrafts(
+    null,
+    routeDraftId,
+    terminalLabels,
+    props.hiddenEnvironmentIds ?? [],
+  );
   return (
     <SidebarDraftBlock
       draftIds={draftIds}
@@ -33,6 +39,40 @@ function DraftBlock(props: {
     />
   );
 }
+
+it("keeps only the open draft listed on a hidden environment", async () => {
+  const initial = useComposerDraftStore.getState();
+  using _store = {
+    [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
+  };
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
+  const environmentId = EnvironmentId.make("hidden-draft-environment");
+  const openDraftId = DraftId.make("open-draft");
+  const hiddenDraftId = DraftId.make("hidden-draft");
+  for (const draftId of [openDraftId, hiddenDraftId]) {
+    initial.setProjectDraftThreadId(
+      scopeProjectRef(environmentId, ProjectId.make(draftId)),
+      draftId,
+      {
+        threadId: ThreadId.make(draftId),
+      },
+    );
+    initial.setPrompt(draftId, draftId);
+  }
+
+  await using screen = await render(
+    <ul>
+      <DraftBlock routeDraftId={openDraftId} hiddenEnvironmentIds={[environmentId]} />
+    </ul>,
+  );
+  await expect
+    .element(screen.getByTestId("sidebar-draft-row"))
+    .toHaveAccessibleName(`${openDraftId}, Unsent draft`);
+});
 
 it("keeps draft previews current through edits, promotion and removal", async () => {
   const initial = useComposerDraftStore.getState();
