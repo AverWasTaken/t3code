@@ -22,7 +22,7 @@ export type ComposioAllowlist = typeof ComposioAllowlist.Type;
 
 export const EMPTY_ALLOWLIST: ComposioAllowlist = { apps: [], allow: [], deny: [] };
 
-/** Decodes the `composio` value of a `tools.json`; a missing value means nothing is allowed. */
+/** Decodes the `composio` value of a bot's policy file; missing lists mean nothing is allowed. */
 export const decodeComposioAllowlist = Schema.decodeUnknownEffect(ComposioAllowlist);
 
 const lower = (values: ReadonlyArray<string>) =>
