@@ -1,0 +1,54 @@
+name: Peeps PR check
+
+# Checks pull requests into peeps (for example a merge-conflict fix): Peeps brand still
+# applies, typecheck, and the package unit tests. Upstream's own CI is disabled in this fork.
+
+on:
+  pull_request:
+    branches: [peeps]
+  workflow_dispatch:
+
+concurrency:
+  group: peeps-pr-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Brand, typecheck, unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Check Peeps brand still applies
+        run: node peeps/brand/brand.ts --check
+
+      - name: Install browser secret helper build libraries
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Typecheck
+        run: vp run typecheck
+
+      - name: Typecheck with the Peeps brand applied
+        run: |
+          node peeps/brand/brand.ts
+          vp run typecheck
+          git checkout -- .
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      - name: Unit tests (packages, desktop)
+        run: vp run --parallel --concurrency-limit 2 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' test

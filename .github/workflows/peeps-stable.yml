@@ -1,0 +1,56 @@
+name: Peeps weekly stable
+
+# Once a week, rebuilds the newest published Peeps nightly's source as a stable release
+# (0.0.<S>, marked "latest"). Every nightly comes from a merge that passed the daily checks.
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even if the newest nightly was already promoted"
+        type: boolean
+        default: false
+
+concurrency:
+  group: peeps-stable
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    name: Pick the newest nightly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      source: ${{ steps.pick.outputs.source }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Newest first. Only Peeps releases carry the peeps-build marker.
+          source="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == true) | .body // ""' |
+            grep -oE 'peeps-build: channel=nightly source=[0-9a-f]{40}' | head -n 1 | sed 's/.*source=//')"
+          if [[ -z "$source" ]]; then
+            echo "::error::no published Peeps nightly found"
+            exit 1
+          fi
+          echo "newest nightly source: ${source}"
+          echo "source=${source}" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Stable build
+    needs: pick
+    permissions:
+      contents: write
+    uses: ./.github/workflows/peeps-release.yml
+    with:
+      channel: stable
+      ref: ${{ needs.pick.outputs.source }}
+      force: ${{ inputs.force || false }}

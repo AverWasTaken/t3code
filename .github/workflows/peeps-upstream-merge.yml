@@ -1,0 +1,302 @@
+name: Peeps daily upstream merge
+
+# Merges pingdotgg/t3code main into the peeps branch once a day, checks the result, pushes it,
+# and builds a nightly. On a conflict or a failed check, peeps is left as it was, one issue
+# labelled "upstream-conflict" is opened or updated, and a repository_dispatch event
+# "peeps-upstream-conflict" is sent for an automatic fixer (see peeps/docs/upstream-merge.md).
+
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build and publish a nightly after a green merge"
+        type: boolean
+        default: true
+      force_build:
+        description: "Build a nightly even when upstream has nothing new"
+        type: boolean
+        default: false
+
+concurrency:
+  group: peeps-upstream-merge
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REPO: pingdotgg/t3code
+  UPSTREAM_BRANCH: main
+  PEEPS_BRANCH: peeps
+  # T3 Connect stays off in Peeps builds: these are never set.
+  T3CODE_RELAY_URL: ""
+  T3CODE_CLERK_PUBLISHABLE_KEY: ""
+  T3CODE_CLERK_JWT_TEMPLATE: ""
+  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ""
+
+jobs:
+  merge:
+    name: Merge and check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      status: ${{ steps.merge.outputs.status }}
+      conflicts: ${{ steps.merge.outputs.conflicts }}
+      upstream_sha: ${{ steps.upstream.outputs.sha }}
+      base_sha: ${{ steps.upstream.outputs.base }}
+      merged_sha: ${{ steps.push.outputs.sha }}
+      failed_step: ${{ steps.failed.outputs.step }}
+    env:
+      PEEPS_PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
+      PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
+    steps:
+      # GitHub switches scheduled workflows off after 60 days without repository activity.
+      # Re-enabling them through the API on every run resets that. Never fails the job.
+      - name: Keep scheduled workflows enabled
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in peeps-upstream-merge.yml peeps-stable.yml; do
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/enable" || true
+          done
+
+      # Upstream's own workflows (Blacksmith runners, T3's deploys, schedules) must not run in
+      # the fork. Anything new upstream adds is switched off here before it can fire.
+      - name: Keep upstream workflows disabled
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows" \
+            --jq '.workflows[] | select(.state == "active") | select(.path | startswith(".github/workflows/")) | select(.path | startswith(".github/workflows/peeps-") | not) | "\(.id) \(.path)"' |
+            while read -r id path; do
+              echo "disabling ${path}"
+              gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${id}/disable" || true
+            done
+
+      - name: Checkout peeps (deploy key)
+        if: env.PEEPS_PUSH_TOKEN == ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.PEEPS_BRANCH }}
+          ssh-key: ${{ secrets.PEEPS_PUSH_KEY }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout peeps (token)
+        if: env.PEEPS_PUSH_TOKEN != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.PEEPS_BRANCH }}
+          token: ${{ secrets.PEEPS_PUSH_TOKEN }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - id: upstream
+        name: Fetch upstream
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --filter=blob:none --no-tags upstream "${UPSTREAM_BRANCH}"
+          echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore merge resolutions (rerere)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/rr-cache
+          key: peeps-rerere-${{ github.run_id }}
+          restore-keys: peeps-rerere-
+
+      - id: merge
+        name: Merge upstream main
+        run: bash peeps/scripts/merge-upstream.sh "${{ steps.upstream.outputs.sha }}"
+
+      - name: Nothing new upstream
+        if: steps.merge.outputs.status == 'up-to-date'
+        run: echo "peeps already contains upstream ${{ steps.upstream.outputs.sha }}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop on conflict
+        if: steps.merge.outputs.status == 'conflict'
+        run: |
+          echo "::error::Upstream merge conflicts in: ${{ steps.merge.outputs.conflicts }}"
+          exit 1
+
+      - name: Install browser secret helper build libraries
+        if: steps.merge.outputs.status == 'merged'
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+
+      - name: Setup dependencies
+        if: steps.merge.outputs.status == 'merged' && steps.merge.outputs.regen_lockfile != 'true'
+        uses: ./.github/actions/setup-ci-deps
+
+      # pnpm-lock.yaml conflicted and was reset to upstream's copy: rebuild it from the merged
+      # package.json files.
+      - name: Setup dependencies (regenerate lockfile)
+        if: steps.merge.outputs.status == 'merged' && steps.merge.outputs.regen_lockfile == 'true'
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+
+      - name: Regenerate lockfile
+        if: steps.merge.outputs.status == 'merged' && steps.merge.outputs.regen_lockfile == 'true'
+        run: |
+          set -euo pipefail
+          vp install --no-frozen-lockfile
+          git add pnpm-lock.yaml
+
+      # A generated route tree conflicted and was reset to upstream's copy: the web build's
+      # router plugin rewrites it from the merged route files.
+      - name: Regenerate route trees
+        if: steps.merge.outputs.status == 'merged' && steps.merge.outputs.regen_routes != ''
+        run: |
+          set -euo pipefail
+          vp run --filter @t3tools/web build
+          git add ${{ steps.merge.outputs.regen_routes }}
+
+      - name: Commit merge
+        if: steps.merge.outputs.status == 'merged'
+        run: |
+          set -euo pipefail
+          git commit --no-edit
+          git log -1 --format='%H %s'
+
+      - id: check_brand
+        name: Check Peeps brand still applies
+        if: steps.merge.outputs.status == 'merged'
+        run: node peeps/brand/brand.ts --check
+
+      - id: check_types
+        name: Typecheck
+        if: steps.merge.outputs.status == 'merged'
+        run: vp run typecheck
+
+      - id: check_types_branded
+        name: Typecheck with the Peeps brand applied
+        if: steps.merge.outputs.status == 'merged'
+        run: |
+          set -euo pipefail
+          node peeps/brand/brand.ts
+          vp run typecheck
+          git checkout -- .
+          git status --short
+
+      - name: Install Playwright Chromium
+        if: steps.merge.outputs.status == 'merged'
+        run: |
+          set -euo pipefail
+          cd apps/web
+          node "$(node -p 'require.resolve("playwright-core/cli.js")')" install --with-deps --only-shell chromium
+
+      - name: Ensure Electron runtime is installed
+        if: steps.merge.outputs.status == 'merged'
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      - id: test_packages
+        name: Unit tests (packages, desktop)
+        if: steps.merge.outputs.status == 'merged'
+        run: vp run --parallel --concurrency-limit 2 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' test
+
+      - id: test_server
+        name: Unit tests (server)
+        if: steps.merge.outputs.status == 'merged'
+        run: vp run --filter t3 test
+
+      - id: test_web
+        name: Unit tests (web)
+        if: steps.merge.outputs.status == 'merged'
+        run: vp run --filter @t3tools/web test
+
+      - id: push
+        name: Push peeps
+        if: steps.merge.outputs.status == 'merged'
+        run: |
+          set -euo pipefail
+          git push origin "HEAD:refs/heads/${PEEPS_BRANCH}"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Pushed $(git rev-parse --short=12 HEAD) to ${PEEPS_BRANCH} (upstream ${{ steps.upstream.outputs.sha }})." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save merge resolutions (rerere)
+        if: always() && steps.merge.outputs.status == 'merged'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/rr-cache
+          key: peeps-rerere-${{ github.run_id }}
+
+      - id: failed
+        name: Name the failing step
+        if: failure()
+        run: |
+          step=unknown
+          if [[ "${{ steps.merge.outputs.status }}" == "conflict" ]]; then step="merge (conflict)";
+          elif [[ "${{ steps.check_brand.outcome }}" == "failure" ]]; then step="brand check";
+          elif [[ "${{ steps.check_types.outcome }}" == "failure" ]]; then step="typecheck";
+          elif [[ "${{ steps.check_types_branded.outcome }}" == "failure" ]]; then step="typecheck (branded)";
+          elif [[ "${{ steps.test_packages.outcome }}" == "failure" ]]; then step="unit tests (packages)";
+          elif [[ "${{ steps.test_server.outcome }}" == "failure" ]]; then step="unit tests (server)";
+          elif [[ "${{ steps.test_web.outcome }}" == "failure" ]]; then step="unit tests (web)";
+          elif [[ "${{ steps.push.outcome }}" == "failure" ]]; then step="push";
+          fi
+          echo "step=${step}" >> "$GITHUB_OUTPUT"
+
+  nightly:
+    name: Nightly build
+    needs: merge
+    if: >-
+      needs.merge.result == 'success' &&
+      (github.event_name == 'schedule' || inputs.build) &&
+      (needs.merge.outputs.status == 'merged' || inputs.force_build)
+    permissions:
+      contents: write
+    uses: ./.github/workflows/peeps-release.yml
+    with:
+      channel: nightly
+      ref: ${{ needs.merge.outputs.merged_sha || needs.merge.outputs.base_sha }}
+      upstream_sha: ${{ needs.merge.outputs.upstream_sha }}
+
+  report:
+    name: Report result
+    needs: [merge, nightly]
+    if: always() && needs.merge.result != 'skipped' && needs.merge.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MERGE_RESULT: ${{ needs.merge.result }}
+      NIGHTLY_RESULT: ${{ needs.nightly.result }}
+      STATUS: ${{ needs.merge.outputs.status }}
+      CONFLICTS: ${{ needs.merge.outputs.conflicts }}
+      FAILED_STEP: ${{ needs.merge.outputs.failed_step }}
+      UPSTREAM_SHA: ${{ needs.merge.outputs.upstream_sha }}
+      BASE_SHA: ${{ needs.merge.outputs.base_sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      LABEL: upstream-conflict
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.base_sha || github.sha }}
+          sparse-checkout: peeps
+      - name: Report
+        run: bash peeps/scripts/report-merge.sh
