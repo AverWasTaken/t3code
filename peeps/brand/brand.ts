@@ -223,15 +223,22 @@ export const EDITS: readonly Edit[] = [
   },
   {
     file: "apps/server/src/telemetry/AnalyticsService.ts",
-    find: "const enabledByDefault = !isCiEnvironment(hostEnvironment);",
-    replace: "const enabledByDefault = isCiEnvironment(hostEnvironment) && false;",
-    why: "usage analytics off by default (upstream sends to ingest.t3.codes)",
+    find: "const enabledAtStartup = Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);",
+    replace:
+      'const enabledAtStartup =\n    telemetryConfig.ingestKey !== "" &&\n    Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);',
+    why: "usage analytics never send without an analytics key, and Peeps ships none",
   },
   {
     file: "apps/server/src/telemetry/AnalyticsService.ts",
     find: 'Config.withDefault("phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m"),',
     replace: 'Config.withDefault(""),',
     why: "no T3 analytics key in Peeps builds",
+  },
+  {
+    file: "apps/server/src/telemetry/AnalyticsService.ts",
+    find: 'Config.withDefault("https://ingest.t3.codes"),',
+    replace: 'Config.withDefault(""),',
+    why: "no default analytics host (upstream: ingest.t3.codes)",
   },
   {
     file: "apps/server/src/triage/TriageService.ts",

@@ -55,6 +55,10 @@ env:
   T3CODE_CLERK_PUBLISHABLE_KEY: ""
   T3CODE_CLERK_JWT_TEMPLATE: ""
   T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: ""
+  # No T3 relay tracing either (only sends when these are baked into a build).
+  T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: ""
+  T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: ""
+  T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: ""
   # Installed builds update from this repository, never from upstream.
   T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
   PEEPS_REPOSITORY: ${{ github.repository }}
