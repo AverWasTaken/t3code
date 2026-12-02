@@ -64,8 +64,7 @@ merge gate and the PR check if one is missing. They do two things:
   "new thread" from inside a bot's chat all go through `bots/botProjects.ts`. With only bots, T3 shows its usual
   "no projects" path. `useProjects()` itself is not filtered, because about 60 places look a project up by id.
 
-Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 3 of 30 days conflict (10, 11, 12 Nov;
-`chatRouteCommands.ts`, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
+Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.
 
 `apps/web/src/routeTree.gen.ts` also changes (two new routes). It is generated; the daily merge regenerates it on a
