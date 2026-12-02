@@ -6,7 +6,7 @@ import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { environmentProjects } from "../../../state/projects";
 import { serverEnvironment } from "../../../state/server";
-import { botsRootFor, isInBotsRoot } from "./botFolder";
+import { botsRootFor, isInBotsRoot, looksLikeBotFolder } from "./botFolder";
 import { provideBotProjectCheck } from "./botProjectCheck";
 
 // Core T3 files import this, so it stays small: which projects are bots, and nothing else.
@@ -14,25 +14,25 @@ import { provideBotProjectCheck } from "./botProjectCheck";
 export const botKey = (environmentId: EnvironmentId, projectId: ProjectId) =>
   `${environmentId}:${projectId}`;
 
+/** Undefined until the machine's config, or its cached copy, says where bots live. */
 const botsRootAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) =>
-    botsRootFor(get(serverEnvironment.configValueAtom(environmentId))?.newProjectsRoot),
-  ).pipe(Atom.withLabel(`peeps:bots-root:${environmentId}`)),
+  Atom.make((get) => {
+    const config = get(serverEnvironment.configValueAtom(environmentId));
+    return config === null ? undefined : botsRootFor(config.newProjectsRoot);
+  }).pipe(Atom.withLabel(`peeps:bots-root:${environmentId}`)),
 );
-
-const isBotProject = (
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
-  botsRoot: string | null,
-) => isInBotsRoot(project.workspaceRoot, botsRoot);
 
 /**
  * Bot projects are the folders inside each machine's bots folder. Deciding by path keeps the
  * normal project list from flashing bots while `bot.json` files are still loading.
  */
 export const botProjectsAtom = Atom.make((get) =>
-  get(environmentProjects.projectsAtom).filter((project) =>
-    isBotProject(project, get(botsRootAtom(project.environmentId))),
-  ),
+  get(environmentProjects.projectsAtom).filter((project) => {
+    const botsRoot = get(botsRootAtom(project.environmentId));
+    return botsRoot === undefined
+      ? looksLikeBotFolder(project.workspaceRoot)
+      : isInBotsRoot(project.workspaceRoot, botsRoot);
+  }),
 ).pipe(Atom.withLabel("peeps:bot-projects"));
 
 export const botProjectKeysAtom = Atom.make(

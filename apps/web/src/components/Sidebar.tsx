@@ -267,6 +267,7 @@ import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { PeepsBotsSection, usePeepsVisibleThreadShells } from "./peeps/PeepsBotsSection";
 import { usePeepsBotFolders } from "./peeps/usePeepsBotFolders";
+import { isPeepsBotProject } from "./peeps/bots/botProjectCheck";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -1691,7 +1692,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const nextThread = nextCardKey ? threadByKeyRef.current.get(nextCardKey) : null;
     return nextThread
       ? () => navigateToThread(scopeThreadRef(nextThread.environmentId, nextThread.id))
-      : shell
+      : shell && !isPeepsBotProject(shell)
         ? () => void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId))
         : () => void router.navigate({ to: "/" });
   };

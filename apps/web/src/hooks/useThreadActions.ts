@@ -64,6 +64,7 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import { isPeepsBotProject } from "../components/peeps/bots/botProjectCheck";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
@@ -460,7 +461,9 @@ export function useThreadActions() {
 
     if (shouldNavigateToDraft && router.state.location.href === requestingRouteHref) {
       const navigationResult = await settlePromise(() =>
-        handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
+        isPeepsBotProject(thread)
+          ? router.navigate({ to: "/" })
+          : handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
       );
       if (navigationResult._tag === "Failure") {
         return navigationResult;

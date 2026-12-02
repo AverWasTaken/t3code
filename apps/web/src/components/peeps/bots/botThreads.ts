@@ -16,12 +16,15 @@ type OwnableThread = Pick<EnvironmentThreadShell, "id" | "projectId" | "title">;
 export const maybeScheduledRun = (thread: Pick<OwnableThread, "id" | "projectId">): boolean =>
   thread.id.startsWith(`thread:project:${thread.projectId}:`);
 
-/** The server marks the prompt a schedule sent. A run is a thread that began with one. */
+/**
+ * The server names a schedule's prompt after the schedule. Only the first run says how a thread
+ * began, and a long transcript comes back cut off, so null means "not in this answer".
+ */
 export function startedBySchedule(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages">,
-): boolean {
-  const first = projection.messages.find((message) => message.role === "user");
-  return first?.scheduledTaskId !== undefined;
+  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
+): boolean | null {
+  const first = projection.runs.find((run) => run.ordinal === 1);
+  return first === undefined ? null : first.userMessageId.startsWith("scheduled-task-message:");
 }
 
 /**

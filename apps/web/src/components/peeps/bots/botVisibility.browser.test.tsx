@@ -15,6 +15,7 @@ const stub = await vi.hoisted(async () => {
     projects: keep<readonly unknown[]>([]),
     threads: keep<readonly unknown[]>([]),
     tasks: keep<readonly unknown[]>([]),
+    config: keep<unknown>(null),
     runs: new Set<string>(),
   };
 });
@@ -28,7 +29,7 @@ vi.mock("../../../state/threads", () => ({
 }));
 vi.mock("../../../state/server", () => ({
   serverEnvironment: {
-    configValueAtom: () => stub.Atom.make({ newProjectsRoot: "/home/a/.peeps/projects" }),
+    configValueAtom: () => stub.config,
     scheduledTasksLive: () =>
       stub.Atom.make((get) => stub.AsyncResult.success({ tasks: get(stub.tasks) })),
   },
@@ -71,6 +72,7 @@ function setup(projects: readonly unknown[], threads: readonly unknown[]) {
   appAtomRegistry.set(stub.projects, projects);
   appAtomRegistry.set(stub.threads, threads);
   appAtomRegistry.set(stub.tasks, [{ projectId: BOT, title: RUN.title }]);
+  appAtomRegistry.set(stub.config, { newProjectsRoot: "/home/a/.peeps/projects" });
   stub.runs.clear();
   stub.runs.add(RUN.id);
 }
@@ -118,6 +120,14 @@ it("hides nothing when there are no bots", async () => {
   await vi.waitFor(() =>
     expect(screen.getByTestId("projects").element().textContent).toBe("code-project"),
   );
+});
+
+it("knows a bot's folder before the machine's config arrives", () => {
+  setup([botProject, codeProject], []);
+  appAtomRegistry.set(stub.config, null);
+  expect(readPeepsVisibleProjects([botProject, codeProject] as never).map((p) => p.id)).toEqual([
+    CODE,
+  ]);
 });
 
 it("never sends a new thread to a bot's folder", () => {

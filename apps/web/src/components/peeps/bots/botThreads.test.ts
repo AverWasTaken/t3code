@@ -68,12 +68,23 @@ describe("threads in a bot's folder", () => {
     expect(withoutBotOwnedThreads([BY_HAND, BY_BOT], all)).toEqual([BY_HAND, BY_BOT]);
   });
 
-  it("reads the link from the first thing said, not from later scheduled prompts", () => {
-    const said = (role: string, scheduledTaskId?: string) =>
-      ({ role, ...(scheduledTaskId ? { scheduledTaskId } : {}) }) as never;
-    expect(startedBySchedule({ messages: [said("user", "task"), said("assistant")] })).toBe(true);
-    expect(startedBySchedule({ messages: [said("user"), said("user", "task")] })).toBe(false);
-    expect(startedBySchedule({ messages: [] })).toBe(false);
+  it.each([
+    ["a schedule sent the first prompt", [[1, "scheduled-task-message:task:1:scheduled"]], true],
+    [
+      "a later prompt was scheduled",
+      [
+        [1, "m1"],
+        [2, "scheduled-task-message:t:2:scheduled"],
+      ],
+      false,
+    ],
+    ["the first run is cut off", [[2, "scheduled-task-message:t:2:scheduled"]], null],
+    ["there are no runs", [], null],
+  ] as const)("reads the link when %s", (_label, runs, expected) => {
+    const projection = {
+      runs: runs.map(([ordinal, userMessageId]) => ({ ordinal, userMessageId })),
+    };
+    expect(startedBySchedule(projection as never)).toBe(expected);
   });
 
   it("shows everything it cannot place: bot.json unread, schedules not loaded", () => {

@@ -128,7 +128,6 @@ const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 
 const scheduledRunQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
   label: "peeps:scheduled-run",
-  // How a thread began never changes, so one read per thread is enough.
   staleTimeMs: 24 * 60 * 60_000,
   idleTtlMs: 60 * 60_000,
   execute: (input: { readonly threadId: ThreadId }) =>
@@ -140,24 +139,33 @@ const scheduledRunQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime
 /** Reading a thread's start is not free, so a backlog of runs is checked a few at a time. */
 const RUN_CHECKS_AT_ONCE = 4;
 
+// How a thread began never changes. Kept outside the atoms so that a reconnect does not read
+// every run again and an offline machine does not forget.
+const knownStarts = new Map<string, boolean | null>();
+
 const startedByScheduleAtom = Atom.make((get): ReadonlyMap<string, boolean> => {
   const botKeys = get(botProjectKeysAtom);
-  const known = new Map<string, boolean>();
-  let unknown = 0;
-  if (botKeys.size === 0) return known;
+  const started = new Map<string, boolean>();
+  if (botKeys.size === 0) return started;
+  let reading = 0;
   for (const thread of get(environmentThreadShells.quietThreadShellsAtom)) {
     if (!botKeys.has(botKey(thread.environmentId, thread.projectId))) continue;
-    if (!maybeScheduledRun(thread) || unknown >= RUN_CHECKS_AT_ONCE) continue;
-    const result = get(
-      scheduledRunQuery({
-        environmentId: thread.environmentId,
-        input: { threadId: thread.id },
-      }),
-    );
-    if (result._tag === "Success") known.set(thread.id, result.value);
-    else if (result._tag === "Initial") unknown += 1;
+    if (!maybeScheduledRun(thread)) continue;
+    const key = `${thread.environmentId}:${thread.id}`;
+    if (!knownStarts.has(key) && reading < RUN_CHECKS_AT_ONCE) {
+      const result = get(
+        scheduledRunQuery({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.id },
+        }),
+      );
+      if (result._tag === "Success") knownStarts.set(key, result.value);
+      else reading += 1;
+    }
+    const known = knownStarts.get(key);
+    if (known !== undefined && known !== null) started.set(thread.id, known);
   }
-  return known;
+  return started;
 }).pipe(Atom.withLabel("peeps:started-by-schedule"));
 
 /** What each bot page owns. Anything not read yet owns nothing, so its threads stay listed. */

@@ -106,7 +106,7 @@ export const HOOKS: readonly Hook[] = [
   },
   {
     file: "apps/web/src/components/promptLinks/NewThreadLinkView.tsx",
-    line: "const visibleProjects = usePeepsVisibleProjects(projects);",
+    line: "visibleProjects.filter((project) => project.isScratch !== true),",
     why: "deep link fallback (file 4 days, line 0)",
   },
   {
@@ -118,6 +118,21 @@ export const HOOKS: readonly Hook[] = [
     file: "apps/web/src/components/chat/useHandoffProject.tsx",
     line: "const projects = usePeepsVisibleProjects(useProjects());",
     why: "handoff chooser (file 1 day, line 0)",
+  },
+  {
+    file: "apps/web/src/shortcuts/chatRouteCommands.ts",
+    line: "projects: readPeepsVisibleProjects(readProjects()),",
+    why: "keyboard new thread counts non-bot projects (line 0)",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: ": shell && !isPeepsBotProject(shell)",
+    why: "settling the last thread of a bot folder goes to the start page",
+  },
+  {
+    file: "apps/web/src/hooks/useThreadActions.ts",
+    line: "isPeepsBotProject(thread)",
+    why: "archiving the last thread of a bot folder goes to the start page",
   },
 ];
 

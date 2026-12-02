@@ -56,7 +56,7 @@ merge gate and the PR check if one is missing. They do two things:
 
 - **Section and lists.** `Sidebar.tsx` and `useSidebarProjectGroups.ts` render the Bots section, keep bot folders out of
   the project list, and keep a bot's own chat and its scheduled runs out of the thread list. Only those are hidden: the
-  main chat by `mainThreadId`, a run by the `scheduledTaskId` on its first message (the server's own link, read once per
+  main chat by `mainThreadId`, a run by the schedule named in its first run record (the server's own link, read once per
   thread; its title stands in until then). Threads the owner or a bot starts in a bot's folder are always listed, and
   so is anything that cannot be placed.
 - **New threads.** A bot's folder is never the default or an offered project: the default project, the last used

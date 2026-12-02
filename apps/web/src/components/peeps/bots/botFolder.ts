@@ -44,6 +44,14 @@ export function isInBotsRoot(workspaceRoot: string, botsRoot: string | null): bo
   return /^[A-Za-z]:/.test(b) ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
+/**
+ * Best guess while a machine's config is unknown, so a start page never opens in a bot's folder:
+ * `~/.peeps/bots/leo`.
+ */
+export function looksLikeBotFolder(workspaceRoot: string): boolean {
+  return /[\\/]\.[^\\/]+[\\/]bots[\\/][^\\/]+[\\/]*$/.test(workspaceRoot);
+}
+
 export function slugifyBotName(name: string): string {
   const slug = name
     .normalize("NFKD")
