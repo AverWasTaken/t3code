@@ -140,7 +140,10 @@ export function missingHooks(root: string): Hook[] {
   return HOOKS.filter((hook) => {
     const file = NodePath.join(root, hook.file);
     if (!NodeFS.existsSync(file)) return true;
-    return !NodeFS.readFileSync(file, "utf8").includes(hook.line);
+    const found = NodeFS.readFileSync(file, "utf8").split(hook.line).length - 1;
+    // One hook's text can sit inside another's, so each of them needs its own place in the file.
+    const wanted = HOOKS.filter((o) => o.file === hook.file && o.line.includes(hook.line)).length;
+    return found < wanted;
   });
 }
 
