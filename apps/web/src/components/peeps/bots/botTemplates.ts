@@ -55,7 +55,7 @@ const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
 
 const CODE_REVIEWER_TEMPLATE: BotTemplate = {
   id: "code-reviewer",
-  title: msg("Code reviewer", { $context: "ready-made bot" }),
+  title: msg({ context: "ready-made bot" })`Code reviewer`,
   blurb: msg("Reads your pull requests and changes to catch bugs before they ship."),
   suggestedName: "Rex",
   purpose:
@@ -85,7 +85,7 @@ const CODE_REVIEWER_TEMPLATE: BotTemplate = {
 
 const PROJECT_HELPER_TEMPLATE: BotTemplate = {
   id: "project-helper",
-  title: msg("Project helper", { $context: "ready-made bot" }),
+  title: msg({ context: "ready-made bot" })`Project helper`,
   blurb: msg("Remembers how your projects work and starts threads in them for you."),
   suggestedName: "Pip",
   purpose:
