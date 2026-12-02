@@ -61,7 +61,7 @@ export const HOOKS: readonly Hook[] = [
   },
   {
     file: "apps/web/src/components/Sidebar.tsx",
-    line: "newThreadDisabled={false}",
+    line: "newThreadDisabled={newThreadDisabled}",
     why: "the New thread button always does something (0 days)",
   },
   {
@@ -143,6 +143,16 @@ export const HOOKS: readonly Hook[] = [
     file: "apps/web/src/shortcuts/chatRouteCommands.ts",
     line: "if (!started && !startWithoutProject(router))",
     why: "same for the shortcut",
+  },
+  {
+    file: "apps/web/src/components/CommandPalette.tsx",
+    line: "peepsProjectTitle(currentProject);",
+    why: "the palette never offers a new thread in a bot (line 0)",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "const newThreadDisabled = usePeepsNewThreadDisabled(projectGroups.length);",
+    why: "New thread waits for projects to load, nothing else disables it",
   },
 ];
 
