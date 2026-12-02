@@ -92,9 +92,9 @@ const MONTH =
 const COUNT = `(?:\\d+(?:\\.\\d+)?|${Object.keys(NUMBER_WORDS).join("|")})`;
 const UNIT = "(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|[mhdw])";
 const END = "(?![\\p{L}\\p{N}])";
-const AT = "(?:at |by |around |before |@ ?)";
+const AT = "(?:at |by |around |@ ?)";
 const ZONE =
-  "(?:utc|gmt|[ecmp][sd]?t|akst|akdt|hst|cet|cest|bst|ist|jst|kst|aest|aedt|(?:eastern|pacific|central|mountain)(?: time)?)";
+  "(?:utc|gmt|[ecmp][sd]?t|akst|akdt|hst|cet|cest|bst|ist|jst|kst|aest|aedt|(?:eastern|pacific|central|mountain)(?: time|(?=[\\s.!?]*$| (?:to|that|about) )))";
 
 const indexOfName = (names: readonly string[], text: string) =>
   names.findIndex((name) => name.startsWith(text.toLowerCase().slice(0, 3)));
@@ -189,11 +189,12 @@ function meantAsTime(match: RegExpExecArray): boolean {
   const before = match.input.slice(0, match.index);
   const after = match.input.slice(match.index + match[0].length);
   if (/\bthe\s+$/iu.test(before)) return false;
-  return (
-    TIME_FOLLOWS.test(after) ||
-    (/(?:^|remind me|reminder(?: for)?)[\s:,]*$/iu.test(before) && ASIDE_FOLLOWS.test(after))
-  );
+  return TIME_FOLLOWS.test(after) || /^[\s.!?]*$/u.test(after) || startsTheTime(before);
 }
+
+/** True right at the start, or right after "remind me". */
+const startsTheTime = (before: string) =>
+  /(?:^|remind me|reminder(?: for)?)[\s:,]*$/iu.test(before);
 
 const sticky = (source: string) => new RegExp(source, "iuy");
 
@@ -268,6 +269,14 @@ const MATCHERS: readonly Matcher[] = [
       if (region.day !== undefined || region.every !== undefined) return false;
       const from = weekdayIndex(match[1]!);
       const count = ((weekdayIndex(match[2]!) - from + 7) % 7) + 1;
+      // "move it from Monday to Tuesday" talks about days, it does not ask to repeat.
+      const asksToRepeat =
+        /^(?:every|each) /i.test(match[0]) ||
+        /[-–]/u.test(match[0]) ||
+        TIME_FOLLOWS.test(match.input.slice(match.index + match[0].length)) ||
+        (startsTheTime(match.input.slice(0, match.index)) &&
+          !/ (?:sun|mon|wed|sat)$/.test(match[0]));
+      if (!asksToRepeat || count === 1) return false;
       region.every = {
         weekdays: Array.from({ length: count }, (_, index) => (from + index) % 7).toSorted(
           (a, b) => a - b,
@@ -423,7 +432,7 @@ const MATCHERS: readonly Matcher[] = [
   [
     // 3/4 is March 4 to some and April 3 to others.
     sticky(
-      `(?:on )?\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})${END}|(?:on )?\\d{1,2}\\.\\d{1,2}\\.|(?:on )?\\d{1,2}/\\d{1,2}${END}`,
+      `(?:on )?\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})${END}|(?:on )?\\d{1,2}\\.\\d{1,2}(?:\\.|(?= (?:at|@) ))|(?:on )?\\d{1,2}/\\d{1,2}${END}`,
     ),
     (_match, region) => {
       region.problem ??= "slashDate";
@@ -433,8 +442,11 @@ const MATCHERS: readonly Matcher[] = [
   [
     sticky(`(?:on )?(${MONTH})\\.? (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?${END}`),
     (match, region) =>
-      // "march 3 miles" is not a date.
-      (/[A-Z]/.test(match[1]![0]!) || /^on /i.test(match[0]) || meantAsTime(match)) &&
+      // "march 3 miles" and "you may 2" are not dates; the other months are no ordinary words.
+      (!/^(?:mar(?:ch)?|may)$/.test(match[1]!) ||
+        /^on |\d(?:st|nd|rd|th)|\d{4}$/i.test(match[0]) ||
+        TIME_FOLLOWS.test(match.input.slice(match.index + match[0].length)) ||
+        ASIDE_FOLLOWS.test(match.input.slice(match.index + match[0].length))) &&
       setDay(region, {
         kind: "date",
         year: match[3] === undefined ? null : Number(match[3]),
@@ -512,6 +524,16 @@ const MATCHERS: readonly Matcher[] = [
       if (region.part !== undefined) return false;
       if ((region.day ?? region.every ?? region.clock) === undefined) return false;
       region.part = match[1]!.toLowerCase() as DayPart;
+      return true;
+    },
+  ],
+  [sticky(`(?:my|local|our) time${END}`), (_match, region) => region.clock !== undefined],
+  [
+    sticky(`\\p{L}+ time${END}`),
+    (match, region) => {
+      // "9 London time"
+      if (region.clock === undefined || !/^\p{Lu}/u.test(match[0])) return false;
+      region.problem ??= "zone";
       return true;
     },
   ],
@@ -772,9 +794,15 @@ const hasDayAndTime = (region: Region) =>
   (region.day !== undefined && region.clock !== undefined);
 
 const LIMITED_REPEAT =
-  /(?<![\p{L}])(?:until|till|starting|except|for the next|between\s+\d|from\s+(?:\d|noon|midnight))/iu;
+  /(?<![\p{L}])(?:(?:until|till|starting|except|for the next)(?![\p{L}])|between\s+\d|from\s+(?:\d|noon|midnight))/iu;
 /** Only these words between two time phrases means both belong to the same time. */
-const JOINS_TIMES = /^(?:[\s,&@]|(?:and|or|on|at|then)(?![\p{L}]))*$/iu;
+const JOINS_TIMES =
+  /^(?:[\s,&@–-]|(?:and|or|on|at|then|to|till|until|through|thru)(?![\p{L}]))*$/iu;
+/** A bare number after the time: "at 8 and 5", "the 1st and 15th". */
+const SECOND_NUMBER =
+  /^\s*(?:,|&|-|–|and|or)\s*(?:the\s+|at\s+)?\d{1,2}(?:st|nd|rd|th|:\d{2})?(?![\p{L}\p{N}])/iu;
+/** "10 minutes before 5pm": the reminder would come at 5pm, which is too late. */
+const BEFORE = /(?<![\p{L}])before(?:\s+(?:my|the|our))?\s*$/iu;
 
 /**
  * Reads "Remind me Friday at 9 to call mom". English only. `now` and `timeZone` are the
@@ -826,7 +854,15 @@ export function parseReminder(
         ),
       ),
   );
-  if (unread) return { ok: false, problem: "unclear" };
+  if (
+    unread ||
+    used.some(
+      (region) =>
+        SECOND_NUMBER.test(text.slice(region.end)) || BEFORE.test(text.slice(0, region.start)),
+    )
+  ) {
+    return { ok: false, problem: "unclear" };
+  }
   const resolved = merged.every
     ? resolveRepeat(merged, context.now, context.timeZone)
     : resolveOnce(merged, context.now, context.timeZone);

@@ -49,7 +49,8 @@ to one made from the bot id, a broken model falls back to the machine's default.
   started, found by the first message id the server gives it (`scheduled-task-message:<task>:webhook:<delivery>`).
   Re-saving keeps a signature check set up in T3's settings.
 - Runs that wait for the owner are named in a notice on top of the bot's page (`BotWaitingNotice`); T3 itself would leave
-  them waiting without a word.
+  them waiting without a word. A run that waits when the server stops is cancelled, not resumed; its call then says
+  "Stopped".
 - Mood: derived from the bot's threads with T3's `resolveSidebarThreadStatus` (pending approval or question = needs
   you, running turn = working, failed newest run = stuck, finished in the last 10 minutes = done) and the machine's
   connection (disconnected = offline).

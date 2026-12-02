@@ -126,7 +126,7 @@ function readField(text: string, cron: string, timeZone: string, now: number): R
   if (cron.trim() !== "") {
     const parsed = parseCron(cron);
     if (!parsed.ok) return { kind: "problem", text: CRON_COPY[parsed.problem] };
-    const what = text.trim().replace(/^remind me(?: to| that| about)?\s+/iu, "");
+    const what = text.trim().replace(/^remind me\b(?:\s+(?:to|that|about)\b)?\s*/iu, "");
     return {
       kind: "ok",
       when: parsed.when,

@@ -51,7 +51,11 @@ describe("one time", () => {
     ["remind me Friday @ 5pm to call mom", "2026-12-04T17:00", "call mom"],
     ["remind me tomorrow @3pm to call mom", "2026-12-03T15:00", "call mom"],
     ["remind me tomorrow at 14h to call mom", "2026-12-03T14:00", "call mom"],
-    ["remind me before 5pm to call mom", "2026-12-02T17:00", "call mom"],
+    ["dec 24 buy gifts", "2026-12-24T09:00", "buy gifts"],
+    ["remind me to call bob wed", "2026-12-09T09:00", "call bob"],
+    ["remind me wed call bob", "2026-12-09T09:00", "call bob"],
+    ["remind me at 5 central station pickup", "2026-12-02T17:00", "central station pickup"],
+    ["remind me Friday at 9 my time to call", "2026-12-04T09:00", "call"],
     ["remind me Friday night to lock up", "2026-12-04T20:00", "lock up"],
     ["remind me Friday night at 11 to lock up", "2026-12-04T23:00", "lock up"],
     ["remind me Friday night at 12 to lock up", "2026-12-05T00:00", "lock up"],
@@ -67,6 +71,16 @@ describe("one time", () => {
     ["remind me march 3 at 9 to file", "2027-03-03T09:00", "file"],
   ])("%s", (text, at, what) => {
     expect(once(text)).toMatchObject({ at: local(at), what });
+  });
+
+  // Summer time, so these are one hour closer to UTC.
+  it.each([
+    ["remind me to file taxes by april 15", "2027-04-15T09:00", "file taxes"],
+    ["remind me april 15 file taxes", "2027-04-15T09:00", "file taxes"],
+    ["remind me of mom's birthday june 3rd", "2027-06-03T09:00", "mom's birthday"],
+    ["remind me to renew the passport may 1 2027", "2027-05-01T09:00", "renew the passport"],
+  ])("%s", (text, at, what) => {
+    expect(once(text)).toMatchObject({ at: new Date(`${at}:00-07:00`).toISOString(), what });
   });
 
   it("counts elapsed time", () => {
@@ -140,6 +154,15 @@ describe("one time", () => {
       what: "book a table for Saturday at 7",
       notes: ["assumedAm", "otherTime"],
     });
+  });
+
+  it("leaves days that are only talked about alone", () => {
+    expect(once("remind me tomorrow at 9 to move it from Monday to Tuesday")).toMatchObject({
+      at: local("2026-12-03T09:00"),
+      what: "move it from Monday to Tuesday",
+    });
+    expect(once("remind me Thursday to sun dry tomatoes").at).toBe(local("2026-12-03T09:00"));
+    expect(once("remind me at 9 to sit in the sun").what).toBe("sit in the sun");
   });
 
   it("does not read ordinary words and numbers as times", () => {
@@ -216,6 +239,9 @@ describe("repeating", () => {
     ["remind me every Tuesday night to take the trash out", [2], "20:00", "take the trash out"],
     ["remind me every night at 12 to lock up", ALL, "00:00", "lock up"],
     ["remind me every Tuesday night at 1 to lock up", [3], "01:00", "lock up"],
+    ["remind me every Monday at 9 to check exceptions", [1], "09:00", "check exceptions"],
+    ["remind me every evening to count the tills", ALL, "18:00", "count the tills"],
+    ["remind me Monday to Friday to stretch", [1, 2, 3, 4, 5], "09:00", "stretch"],
     ["remind me every day at 9 to get the mail from Bob", ALL, "09:00", "get the mail from Bob"],
   ])("%s", (text, weekdays, time, what) => {
     expect(read(text)).toMatchObject({ ok: true, what, when: { kind: "weekly", weekdays, time } });
@@ -279,6 +305,19 @@ describe("what it refuses", () => {
     ["remind me in 2 weeks on Friday to call", "unclear"],
     ["remind me each day at 9am and 5pm to take pills", "unclear"],
     ["remind me on 5 at 9 to call", "unclear"],
+    ["remind me before 5pm to call", "unclear"],
+    ["remind me 10 minutes before 5pm to call", "unclear"],
+    ["remind me an hour before 5pm to leave", "unclear"],
+    ["remind me 30 minutes before my 3pm meeting", "unclear"],
+    ["remind me 2 days before Friday to call", "unclear"],
+    ["remind me the day before Friday at 9 to call", "unclear"],
+    ["remind me to change my flight from Friday to Sunday", "unclear"],
+    ["remind me every weekday at 8 and 5 to stretch", "unclear"],
+    ["remind me at 5:30 and 6 to stretch", "unclear"],
+    ["remind me tomorrow at 5-6 to stretch", "unclear"],
+    ["remind me on the 1st and 15th to pay rent", "unclear"],
+    ["remind me 12.5 at 9 to call", "slashDate"],
+    ["remind me Friday at 9 London time to call", "zone"],
     ["remind me 5.12. at 9 to call", "slashDate"],
   ])("%s", (text, problem) => {
     expect(read(text)).toEqual({ ok: false, problem });
