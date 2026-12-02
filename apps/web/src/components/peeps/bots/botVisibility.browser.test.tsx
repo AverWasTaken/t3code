@@ -1,0 +1,122 @@
+import { useAtomValue } from "@effect/atom-react";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import { expect, it, vi } from "vite-plus/test";
+
+import { render } from "../../../../test/render";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+
+const stub = await vi.hoisted(async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const keep = <A,>(value: A) => Atom.make(value).pipe(Atom.keepAlive);
+  return {
+    Atom,
+    AsyncResult,
+    projects: keep<readonly unknown[]>([]),
+    threads: keep<readonly unknown[]>([]),
+    tasks: keep<readonly unknown[]>([]),
+    runs: new Set<string>(),
+  };
+});
+
+vi.mock("../../../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+vi.mock("../../../state/projects", () => ({
+  environmentProjects: { projectsAtom: stub.projects },
+}));
+vi.mock("../../../state/threads", () => ({
+  environmentThreadShells: { quietThreadShellsAtom: stub.threads },
+}));
+vi.mock("../../../state/server", () => ({
+  serverEnvironment: {
+    configValueAtom: () => stub.Atom.make({ newProjectsRoot: "/home/a/.peeps/projects" }),
+    scheduledTasksLive: () =>
+      stub.Atom.make((get) => stub.AsyncResult.success({ tasks: get(stub.tasks) })),
+  },
+}));
+vi.mock("../../../state/environments", () => ({ useConnectedEnvironmentIds: () => [] }));
+vi.mock("@t3tools/client-runtime/state/runtime", () => ({
+  createEnvironmentRpcQueryAtomFamily: () => () =>
+    stub.Atom.make(
+      stub.AsyncResult.success({
+        exists: true,
+        contents: JSON.stringify({ id: "bot", name: "Testbot", mainThreadId: "main-uuid" }),
+      }),
+    ),
+  createEnvironmentQueryAtomFamily: () => (target: { input: { threadId: string } }) =>
+    stub.Atom.make(stub.AsyncResult.success(stub.runs.has(target.input.threadId))),
+}));
+
+const {
+  isPeepsBotProject,
+  readPeepsVisibleProjects,
+  usePeepsVisibleProjects,
+  usePeepsVisibleThreadShells,
+} = await import("./botState");
+const { resolveThreadActionProjectRef } = await import("../../../lib/chatThreadActions");
+
+const environmentId = EnvironmentId.make("local");
+const BOT = ProjectId.make("bot-project");
+const CODE = ProjectId.make("code-project");
+const botProject = { environmentId, id: BOT, workspaceRoot: "/home/a/.peeps/bots/testbot" };
+const codeProject = { environmentId, id: CODE, workspaceRoot: "/home/a/code" };
+const thread = (id: string, title: string, projectId = BOT) => ({
+  environmentId,
+  id: ThreadId.make(id),
+  projectId,
+  title,
+});
+const MAIN = thread("main-uuid", "Testbot");
+const BY_HAND = thread("e18caf5f-0000-4000-8000-000000000000", "Made by hand");
+const BY_BOT = thread("mcp:launch:140550196c2b", "Made by the bot");
+const RUN = thread(`thread:project:${BOT}:d06a4a02`, "Testbot: daily job");
+
+function setup(projects: readonly unknown[], threads: readonly unknown[]) {
+  appAtomRegistry.set(stub.projects, projects);
+  appAtomRegistry.set(stub.threads, threads);
+  appAtomRegistry.set(stub.tasks, [{ projectId: BOT, title: RUN.title }]);
+  stub.runs.clear();
+  stub.runs.add(RUN.id);
+}
+
+function Lists() {
+  const threads = usePeepsVisibleThreadShells(useAtomValue(stub.threads as Atom.Atom<never[]>));
+  const projects = usePeepsVisibleProjects(useAtomValue(stub.projects as Atom.Atom<never[]>));
+  return (
+    <>
+      <p data-testid="threads">{threads.map((entry) => entry.title).join(", ")}</p>
+      <p data-testid="projects">{projects.map((entry) => entry.id).join(", ")}</p>
+    </>
+  );
+}
+
+it("keeps the owner's and the bot's threads listed when a bot is the only project", async () => {
+  setup([botProject], [MAIN, BY_HAND, BY_BOT, RUN]);
+  await using screen = await render(<Lists />);
+  await expect
+    .element(screen.getByTestId("threads"))
+    .toHaveTextContent(/^Made by hand, Made by the bot$/);
+  await expect.element(screen.getByTestId("projects")).toHaveTextContent(/^$/);
+});
+
+it("hides nothing when there are no bots", async () => {
+  setup([codeProject], [thread("a", "One", CODE), thread("b", "Two", CODE)]);
+  await using screen = await render(<Lists />);
+  await expect.element(screen.getByTestId("threads")).toHaveTextContent(/^One, Two$/);
+  await expect.element(screen.getByTestId("projects")).toHaveTextContent(/^code-project$/);
+});
+
+it("never sends a new thread to a bot's folder", () => {
+  setup([botProject, codeProject], []);
+  expect(readPeepsVisibleProjects().map((project) => project.id)).toEqual([CODE]);
+  expect(isPeepsBotProject({ environmentId, projectId: BOT })).toBe(true);
+  const start = (defaultProjectId: ProjectId | null) =>
+    resolveThreadActionProjectRef({
+      activeThread: { environmentId, projectId: BOT },
+      activeDraftThread: { environmentId, projectId: BOT },
+      defaultProjectRef: defaultProjectId && { environmentId, projectId: defaultProjectId },
+      handleNewThread: async () => null,
+    });
+  expect(start(CODE)).toEqual({ environmentId, projectId: CODE });
+  // Nothing but bots: no project at all, so the app offers to add one.
+  expect(start(null)).toBeNull();
+});

@@ -28,6 +28,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { getClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { readThreadShell } from "../../state/entities";
+import { isPeepsBotProjectKey } from "../peeps/bots/botState";
 import { resolveThreadActionProjectRef } from "../../lib/chatThreadActions";
 import {
   beginSnapShotAnimation,
@@ -252,7 +253,8 @@ export function SnapShotCoordinator() {
       })
     : null;
   const rememberProject = useEffectEvent((projectKey: string) => {
-    if (projectKey !== lastUsedProjectKey) setLastUsedProjectKey(projectKey);
+    if (projectKey !== lastUsedProjectKey && !isPeepsBotProjectKey(projectKey))
+      setLastUsedProjectKey(projectKey);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist route changes without overwriting project choices from other tabs.
   useEffect(() => {
