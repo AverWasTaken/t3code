@@ -460,7 +460,11 @@ async function saveLauncher() {
     for (const [file, text] of contents) {
       const target = NodePath.join(LAUNCHER_DIR, file);
       NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true });
-      NodeFS.writeFileSync(target, text);
+      NodeFS.writeFileSync(`${target}.next`, text);
+    }
+    for (const file of contents.keys()) {
+      const target = NodePath.join(LAUNCHER_DIR, file);
+      NodeFS.renameSync(`${target}.next`, target);
     }
     NodeFS.writeFileSync(marker, tree);
     log(`launcher updated to ${tree}`);
