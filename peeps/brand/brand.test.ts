@@ -8,7 +8,7 @@ import * as NodeURL from "node:url";
 import { describe, it } from "node:test";
 
 import { findTelemetry } from "../scripts/check-no-telemetry.ts";
-import { brand, COPIES, EDITS } from "./brand.ts";
+import { brand, COPIES, EDITS, PEEPS } from "./brand.ts";
 
 const REPO = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 
@@ -53,6 +53,37 @@ describe("brand", () => {
     NodeAssert.ok(brand(root, false).ok);
     NodeFS.writeFileSync(file, text.replace("pseudonymous product", "some product"));
     NodeAssert.ok(!brand(root, false).ok);
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("gives the Windows background task its own name and folder", () => {
+    const root = copyTree();
+    NodeAssert.ok(brand(root, true).ok);
+    const read = (file: string) => NodeFS.readFileSync(NodePath.join(root, file), "utf8");
+    const launcher = read("apps/server/src/serviceLauncher.ts");
+    NodeAssert.match(launcher, /=> `peeps-\$\{domain\}-\$\{userName\}`;/);
+    const folder = 'localAppData, "peeps", ';
+    NodeAssert.ok(launcher.includes(folder));
+    NodeAssert.ok(read("apps/server/src/cloud/bootService.ts").includes(folder));
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("clears the app's own sign-in entry on uninstall, never on an update", () => {
+    const root = copyTree();
+    NodeAssert.ok(brand(root, true).ok);
+    const nsh = NodeFS.readFileSync(
+      NodePath.join(root, "apps/desktop/resources/installer.nsh"),
+      "utf8",
+    );
+    const macro = nsh.match(/!macro customUnInstall\n([\s\S]*?)!macroend/)?.[1]?.trim() ?? "";
+    NodeAssert.match(macro, /^\$\{ifNot\} \$\{isUpdated\}[\s\S]*\$\{endIf\}$/);
+    NodeAssert.equal(macro.split(`" "${PEEPS.appId}"`).length - 1, 2);
+    NodeAssert.ok(macro.includes('HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run"'));
+    const signIn = NodeFS.readFileSync(
+      NodePath.join(REPO, "apps/desktop/src/peeps/signIn.ts"),
+      "utf8",
+    );
+    NodeAssert.ok(signIn.includes(`SIGN_IN_ENTRY = "${PEEPS.appId}"`));
     NodeFS.rmSync(root, { recursive: true, force: true });
   });
 });

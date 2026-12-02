@@ -1,0 +1,404 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- Runs beside the Effect runtime, not inside it.
+import * as NodePath from "node:path";
+
+import type * as Electron from "electron";
+
+import { copy } from "./backgroundCopy.ts";
+import {
+  readBackgroundSettings,
+  writeBackgroundSettings,
+  type BackgroundSettings,
+} from "./closeChoice.ts";
+import {
+  installBridge,
+  isAppPage,
+  isAppWindow,
+  KEEP_RUNNING_CHANNEL,
+  READ_CHANNEL,
+  SIGN_IN_CHANNEL,
+  type BackgroundState,
+} from "./settingsBridge.ts";
+import { moveSignInEntry, setStartAtSignIn, startsAtSignIn } from "./signIn.ts";
+import { TRAY_IMAGES } from "./trayImages.ts";
+
+export const UPDATE_REMINDER_MS = 3 * 24 * 60 * 60_000;
+export const HIDDEN_TICK_MS = 5_000;
+/** The server restarts within seconds; only a longer stop is worth a notification. */
+const STOPPED_NOTICE_MS = 20_000;
+/** Upstream opens its window when a restarted server is ready, well within this. */
+const RESTART_WINDOW_MS = 30_000;
+
+type UpdateEvent = "update-available" | "update-downloaded" | "update-not-available";
+
+export interface BackgroundOptions {
+  readonly electron: Pick<
+    typeof Electron,
+    "app" | "BrowserWindow" | "Menu" | "Tray" | "dialog" | "ipcMain" | "nativeImage" | "session"
+  >;
+  /** electron-updater's shared updater; the check itself stays upstream's. */
+  readonly onUpdateEvent: (event: UpdateEvent, listener: () => void) => unknown;
+  readonly appOrigin: string;
+  readonly userDataPath: string;
+  readonly execPath: string;
+  readonly nightly: boolean;
+  /** Off in Peeps Dev, which must never write a sign-in entry. */
+  readonly offerSignIn: boolean;
+  readonly readServerPid: (stateDir: string) => number | null;
+  readonly now: () => number;
+  readonly every: (ms: number, run: () => void) => () => void;
+}
+
+/** What the lifecycle hook knows when the last window has closed. */
+export interface HideRequest {
+  readonly stateDir: string;
+  /** The server already failed to start several times in a row. */
+  readonly serverFailing: boolean;
+  readonly openMain: () => Promise<unknown>;
+}
+
+interface Hidden extends HideRequest {
+  readonly since: number;
+  readonly stopTicking: () => void;
+  serverPid: number | null;
+  /** Not every server runs as a process on this Windows (WSL, or none at all). */
+  readonly watchServer: boolean;
+  serverChangedAt: number | null;
+  trouble: { readonly kind: "stopped" | "restarted"; readonly at: number } | null;
+  stoppedNoticeShown: boolean;
+  remindedAt: number | null;
+}
+
+export function startBackground(options: BackgroundOptions) {
+  const { electron, appOrigin, now } = options;
+  const { app, BrowserWindow } = electron;
+  const settingsPath = NodePath.join(options.userDataPath, "peeps-background.json");
+  let settings = readBackgroundSettings(settingsPath);
+  let hidden: Hidden | null = null;
+  let closing = false;
+  let asking = false;
+  let opening = false;
+  let updateWaiting = false;
+  let sessionEndingAt: number | null = null;
+
+  const save = (next: BackgroundSettings) => {
+    settings = next;
+    try {
+      writeBackgroundSettings(settingsPath, next);
+    } catch {
+      // The choice still holds until Peeps closes.
+    }
+  };
+
+  const face = (alert: boolean) => {
+    const key = options.nightly
+      ? alert
+        ? "nightlyAlert"
+        : "nightly"
+      : alert
+        ? "stableAlert"
+        : "stable";
+    const image = electron.nativeImage.createEmpty();
+    for (const [size, data] of Object.entries(TRAY_IMAGES[key])) {
+      image.addRepresentation({
+        scaleFactor: Number(size) / 16,
+        dataURL: `data:image/png;base64,${data}`,
+      });
+    }
+    return image;
+  };
+
+  const tray = new electron.Tray(face(false));
+
+  const open = () => {
+    if (closing) return;
+    const existing = BrowserWindow.getAllWindows().find((window) => isAppWindow(window, appOrigin));
+    if (existing !== undefined && hidden === null) {
+      if (existing.isMinimized()) existing.restore();
+      existing.show();
+      existing.focus();
+      return;
+    }
+    opening = true;
+    // With a server that is down, activating opens nothing, so the window is asked for by name.
+    // Activating still matters: it brings upstream's "could not start" window back.
+    void hidden?.openMain().catch(() => undefined);
+    app.emit("activate", {}, false);
+  };
+
+  const timeOfDay = (at: number) =>
+    new Date(at).toLocaleTimeString(app.getSystemLocale(), { hour: "numeric", minute: "2-digit" });
+
+  const render = () => {
+    if (tray.isDestroyed()) return;
+    const trouble = hidden?.trouble ?? null;
+    const updateDue = hidden !== null && hidden.remindedAt !== null && updateWaiting;
+    const troubleText =
+      trouble === null
+        ? null
+        : trouble.kind === "stopped"
+          ? copy.serverStopped(timeOfDay(trouble.at))
+          : copy.serverRestarted(timeOfDay(trouble.at));
+    tray.setImage(face(troubleText !== null || updateDue));
+    tray.setToolTip(
+      [copy.tooltip(), troubleText ?? (updateDue ? copy.openToUpdate() : null)]
+        .filter((line) => line !== null)
+        .join("\n"),
+    );
+    tray.setContextMenu(
+      electron.Menu.buildFromTemplate([
+        ...(troubleText === null
+          ? []
+          : [{ label: troubleText, enabled: false }, { type: "separator" as const }]),
+        { label: updateDue ? copy.openToUpdate() : copy.open(), click: open },
+        { type: "separator" },
+        {
+          label: copy.keepRunning(),
+          type: "checkbox",
+          checked: settings.close === "keep",
+          click: (item) => setKeepRunning(item.checked),
+        },
+        { type: "separator" },
+        { label: copy.quit(), click: () => app.quit() },
+      ]),
+    );
+  };
+
+  const setKeepRunning = (on: boolean) => {
+    save({ ...settings, close: on ? "keep" : "close" });
+    render();
+    // Off means closing the window closes Peeps. Nothing is stopped behind the owner's back, so
+    // the window comes back instead.
+    if (!on && hidden !== null) open();
+  };
+
+  const setSignIn = (on: boolean) => {
+    if (!options.offerSignIn) return;
+    setStartAtSignIn(app, options.execPath, on);
+    save({ ...settings, signInPath: on ? options.execPath : null });
+  };
+
+  const state = (): BackgroundState => ({
+    close: settings.close,
+    startAtSignIn: options.offerSignIn ? startsAtSignIn(app, options.execPath) : null,
+  });
+
+  const checkServer = (current: Hidden) => {
+    if (!current.watchServer) return;
+    const pid = options.readServerPid(current.stateDir);
+    if (pid !== current.serverPid) {
+      current.serverPid = pid;
+      current.serverChangedAt = now();
+      current.trouble =
+        pid === null
+          ? { kind: "stopped", at: now() }
+          : { kind: "restarted", at: current.trouble?.at ?? now() };
+      current.stoppedNoticeShown = false;
+      render();
+    }
+    if (
+      current.trouble?.kind === "stopped" &&
+      !current.stoppedNoticeShown &&
+      now() - current.trouble.at >= STOPPED_NOTICE_MS
+    ) {
+      current.stoppedNoticeShown = true;
+      balloon(copy.stoppedTitle(), copy.stoppedText());
+    }
+  };
+
+  const checkUpdate = (current: Hidden) => {
+    if (!updateWaiting || now() - current.since < UPDATE_REMINDER_MS) return;
+    if (current.remindedAt !== null && now() - current.remindedAt < UPDATE_REMINDER_MS) return;
+    current.remindedAt = now();
+    render();
+    balloon(copy.updateTitle(), copy.updateText());
+  };
+
+  const balloon = (title: string, content: string) => {
+    if (!tray.isDestroyed()) {
+      tray.displayBalloon({ title, content, icon: face(true), iconType: "custom" });
+    }
+  };
+
+  const leaveHidden = () => {
+    opening = false;
+    if (hidden === null) return;
+    hidden.stopTicking();
+    hidden = null;
+    render();
+  };
+
+  /** Upstream opens its window again after a server restart. Hidden means nobody asked for it. */
+  const isUnaskedRestartWindow = () => {
+    if (hidden === null || opening) return false;
+    checkServer(hidden);
+    if (!hidden.watchServer || hidden.serverChangedAt === null) {
+      return hidden.trouble?.kind === "stopped";
+    }
+    return hidden.serverPid === null || now() - hidden.serverChangedAt < RESTART_WINDOW_MS;
+  };
+
+  const askBeforeClosing = (window: Electron.BrowserWindow) => {
+    if (asking) return;
+    asking = true;
+    void electron.dialog
+      .showMessageBox(window, {
+        type: "none",
+        title: copy.tooltip(),
+        message: copy.popupTitle(),
+        detail: copy.popupText(),
+        buttons: [copy.popupKeep(), copy.popupClose()],
+        defaultId: 0,
+        // Not a button: Esc and X leave the window open and ask again next time.
+        cancelId: 2,
+        noLink: true,
+        ...(options.offerSignIn
+          ? {
+              checkboxLabel: copy.popupSignIn(),
+              checkboxChecked: startsAtSignIn(app, options.execPath),
+            }
+          : {}),
+      })
+      .then(
+        ({ response, checkboxChecked }) => {
+          asking = false;
+          if (closing || (response !== 0 && response !== 1)) return;
+          if (options.offerSignIn && checkboxChecked !== startsAtSignIn(app, options.execPath)) {
+            setSignIn(checkboxChecked);
+          }
+          save({ ...settings, close: response === 0 ? "keep" : "close" });
+          render();
+          if (response === 1) app.quit();
+          else if (!window.isDestroyed()) window.close();
+        },
+        () => {
+          asking = false;
+        },
+      );
+  };
+
+  const onClose = (event: { preventDefault: () => void }, window: Electron.BrowserWindow) => {
+    const sessionEnding = sessionEndingAt !== null && now() - sessionEndingAt < 30_000;
+    if (closing || sessionEnding || settings.close !== "ask") return;
+    if (!isAppWindow(window, appOrigin)) return;
+    const others = BrowserWindow.getAllWindows().some(
+      (other) => other !== window && isAppWindow(other, appOrigin),
+    );
+    if (others) return;
+    event.preventDefault();
+    askBeforeClosing(window);
+  };
+
+  const watchWindow = (window: Electron.BrowserWindow) => {
+    window.on("close", (event) => onClose(event, window));
+    window.on("show", leaveHidden);
+    // Windows may ask every window to close while it shuts down; the popup must not stop that.
+    window.on("query-session-end", () => {
+      sessionEndingAt = now();
+    });
+    window.on("session-end", () => {
+      closing = true;
+    });
+    // Registered before upstream's own listener, which would show the window.
+    window.once("ready-to-show", () => {
+      if (isUnaskedRestartWindow() && !window.isDestroyed()) window.destroy();
+    });
+  };
+
+  const answer = <A>(channel: string, handle: (on: unknown) => A) =>
+    electron.ipcMain.handle(channel, (event, on: unknown) => {
+      if (!isAppPage(event, appOrigin, (contents) => BrowserWindow.fromWebContents(contents))) {
+        throw new Error(`Rejected ${channel} from a page that is not the app.`);
+      }
+      return handle(on);
+    });
+
+  const requireBoolean = (value: unknown): boolean => {
+    if (typeof value !== "boolean") throw new Error("Expected on or off.");
+    return value;
+  };
+
+  for (const window of BrowserWindow.getAllWindows()) watchWindow(window);
+  app.on("browser-window-created", (_event, window) => watchWindow(window));
+  app.on("before-quit", () => {
+    closing = true;
+  });
+  app.on("will-quit", () => {
+    if (!tray.isDestroyed()) tray.destroy();
+  });
+  app.on("second-instance", () => {
+    if (hidden !== null) open();
+  });
+  tray.on("click", open);
+  tray.on("balloon-click", open);
+  options.onUpdateEvent("update-available", () => {
+    updateWaiting = true;
+  });
+  options.onUpdateEvent("update-downloaded", () => {
+    updateWaiting = true;
+  });
+  options.onUpdateEvent("update-not-available", () => {
+    updateWaiting = false;
+    render();
+  });
+  answer(READ_CHANNEL, state);
+  answer(KEEP_RUNNING_CHANNEL, (on) => {
+    setKeepRunning(requireBoolean(on));
+    return state();
+  });
+  answer(SIGN_IN_CHANNEL, (on) => {
+    setSignIn(requireBoolean(on));
+    return state();
+  });
+  try {
+    installBridge({
+      directory: NodePath.join(options.userDataPath, "peeps"),
+      appOrigin,
+      session: electron.session.defaultSession,
+    });
+  } catch {
+    // Settings then shows no switches; the tray still has them.
+  }
+  if (
+    options.offerSignIn &&
+    settings.signInPath !== null &&
+    settings.signInPath !== options.execPath
+  ) {
+    moveSignInEntry(app, settings.signInPath, options.execPath);
+    save({ ...settings, signInPath: options.execPath });
+  }
+  render();
+
+  return {
+    /** Takes the icon away at once; a process that just ends leaves it behind until hovered. */
+    removeTray: () => {
+      if (!tray.isDestroyed()) tray.destroy();
+    },
+    /** Called when the last window has closed: true keeps Peeps running without one. */
+    hide: (request: HideRequest): boolean => {
+      if (closing || tray.isDestroyed() || settings.close !== "keep") return false;
+      hidden?.stopTicking();
+      opening = false;
+      const serverPid = options.readServerPid(request.stateDir);
+      const current: Hidden = {
+        ...request,
+        since: hidden?.since ?? now(),
+        serverPid,
+        watchServer: serverPid !== null || request.serverFailing,
+        serverChangedAt: hidden?.serverChangedAt ?? null,
+        trouble:
+          hidden?.trouble ??
+          (serverPid === null && request.serverFailing ? { kind: "stopped", at: now() } : null),
+        stoppedNoticeShown: hidden?.stoppedNoticeShown ?? false,
+        remindedAt: hidden?.remindedAt ?? null,
+        stopTicking: options.every(HIDDEN_TICK_MS, () => {
+          if (hidden === null) return;
+          checkServer(hidden);
+          checkUpdate(hidden);
+        }),
+      };
+      hidden = current;
+      render();
+      return true;
+    },
+  };
+}
