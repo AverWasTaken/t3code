@@ -9,6 +9,14 @@ export interface PeepsBackgroundState {
 }
 
 export interface PeepsDesktopBridge {
+  /** Called when the owner closes the window for the first time. One listener; returns a way out. */
+  readonly onCloseQuestion: (
+    listener: (asked: { readonly startAtSignIn: boolean | null }) => void,
+  ) => () => void;
+  readonly answerCloseQuestion: (
+    answer: "keep" | "close" | "cancel",
+    startAtSignIn: boolean,
+  ) => Promise<void>;
   readonly readBackground: () => Promise<PeepsBackgroundState>;
   readonly setKeepRunning: (on: boolean) => Promise<PeepsBackgroundState>;
   readonly setStartAtSignIn: (on: boolean) => Promise<PeepsBackgroundState>;

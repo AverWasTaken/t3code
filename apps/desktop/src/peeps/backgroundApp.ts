@@ -13,7 +13,12 @@ import {
   isAppPage,
   isAppWindow,
   KEEP_RUNNING_CHANNEL,
+  ANSWER_CHANNEL,
+  ASK_CHANNEL,
+  isCloseAnswer,
   READ_CHANNEL,
+  SHOW_CHANNEL,
+  type CloseAnswer,
   SIGN_IN_CHANNEL,
   writeBridge,
   type BackgroundState,
@@ -29,6 +34,8 @@ const STOPPED_NOTICE_MS = 20_000;
 const RESTART_WINDOW_MS = 30_000;
 /** A server that stays up this long is fine again; a shorter life is still the same trouble. */
 const STEADY_MS = 60_000;
+/** A page that works answers at once; after this it counts as hung. */
+export const PAGE_ANSWER_MS = 3_000;
 
 type UpdateEvent = "update-available" | "update-downloaded" | "update-not-available";
 
@@ -48,6 +55,9 @@ export interface BackgroundOptions {
   readonly readServerPid: (stateDir: string) => number | null;
   readonly now: () => number;
   readonly every: (ms: number, run: () => void) => () => void;
+  readonly after: (ms: number, run: () => void) => () => void;
+  /** A sign-in's link back into the app, which upstream drops while there is no window. */
+  readonly isReturnLink: (value: string) => boolean;
 }
 
 /** What the lifecycle hook knows when the last window has closed. */
@@ -56,6 +66,13 @@ export interface HideRequest {
   /** The server already failed to start several times in a row. */
   readonly serverFailing: boolean;
   readonly openMain: () => Promise<unknown>;
+}
+
+/** The question on the first close: first in the page, in a native box when the page stays silent. */
+interface CloseQuestion {
+  readonly window: Electron.BrowserWindow;
+  readonly shown: "waiting" | "page" | "native";
+  readonly stopWaiting: () => void;
 }
 
 interface Hidden extends HideRequest {
@@ -79,7 +96,8 @@ export function startBackground(options: BackgroundOptions) {
   let settings = readBackgroundSettings(settingsPath);
   let hidden: Hidden | null = null;
   let closing = false;
-  let asking = false;
+  let question: CloseQuestion | null = null;
+  let returnLink: string | null = null;
   let opening = false;
   let updateWaiting = false;
   let sessionEndingAt: number | null = null;
@@ -258,9 +276,18 @@ export function startBackground(options: BackgroundOptions) {
     return true;
   };
 
-  const askBeforeClosing = (window: Electron.BrowserWindow) => {
-    if (asking) return;
-    asking = true;
+  const answerClose = (window: Electron.BrowserWindow, answer: CloseAnswer, signIn: boolean) => {
+    question = null;
+    if (closing || answer === "cancel") return;
+    if (options.offerSignIn && signIn !== startsAtSignIn(app, options.execPath)) setSignIn(signIn);
+    save({ ...settings, close: answer });
+    render();
+    if (answer === "close") app.quit();
+    else if (!window.isDestroyed()) window.close();
+  };
+
+  const askNatively = (window: Electron.BrowserWindow) => {
+    question = { window, shown: "native", stopWaiting: () => undefined };
     void electron.dialog
       .showMessageBox(window, {
         type: "none",
@@ -280,21 +307,55 @@ export function startBackground(options: BackgroundOptions) {
           : {}),
       })
       .then(
-        ({ response, checkboxChecked }) => {
-          asking = false;
-          if (closing || (response !== 0 && response !== 1)) return;
-          if (options.offerSignIn && checkboxChecked !== startsAtSignIn(app, options.execPath)) {
-            setSignIn(checkboxChecked);
-          }
-          save({ ...settings, close: response === 0 ? "keep" : "close" });
-          render();
-          if (response === 1) app.quit();
-          else if (!window.isDestroyed()) window.close();
-        },
+        ({ response, checkboxChecked }) =>
+          answerClose(
+            window,
+            response === 0 ? "keep" : response === 1 ? "close" : "cancel",
+            checkboxChecked,
+          ),
         () => {
-          asking = false;
+          question = null;
         },
       );
+  };
+
+  const askBeforeClosing = (window: Electron.BrowserWindow) => {
+    if (question?.shown === "native") return;
+    question?.stopWaiting();
+    if (window.isMinimized()) window.restore();
+    window.focus();
+    // Asked again by each press on X, so a page that hung after it showed the question is noticed.
+    const stopWaiting = options.after(PAGE_ANSWER_MS, () => {
+      if (question?.window !== window || question.shown === "native") return;
+      if (closing || window.isDestroyed()) question = null;
+      else askNatively(window);
+    });
+    question = { window, shown: "waiting", stopWaiting };
+    window.webContents.send(
+      ASK_CHANNEL,
+      options.offerSignIn ? startsAtSignIn(app, options.execPath) : null,
+    );
+  };
+
+  /** The question this page was asked, unless it was answered or a native box took over. */
+  const questionFor = (contents: Electron.WebContents) =>
+    question !== null &&
+    question.shown !== "native" &&
+    !question.window.isDestroyed() &&
+    question.window.webContents === contents
+      ? question
+      : null;
+
+  const pageCanShow = (contents: Electron.WebContents, can: boolean): boolean => {
+    const asked = questionFor(contents);
+    if (asked === null) return false;
+    asked.stopWaiting();
+    if (!can) {
+      askNatively(asked.window);
+      return false;
+    }
+    question = { ...asked, shown: "page" };
+    return true;
   };
 
   const onClose = (event: { preventDefault: () => void }, window: Electron.BrowserWindow) => {
@@ -317,7 +378,14 @@ export function startBackground(options: BackgroundOptions) {
     }
     window.webContents.on("did-create-window", (child) => openedByPage.add(child));
     window.on("close", (event) => onClose(event, window));
-    window.on("show", leaveHidden);
+    window.on("show", () => {
+      leaveHidden();
+      if (returnLink === null || !isOwnWindow(window)) return;
+      const argv = [returnLink];
+      returnLink = null;
+      // Upstream knows how to follow it, now that there is a window.
+      app.emit("second-instance", {}, argv, "", null);
+    });
     // Windows may ask every window to close while it shuts down; the popup must not stop that.
     window.on("query-session-end", () => {
       sessionEndingAt = now();
@@ -331,8 +399,11 @@ export function startBackground(options: BackgroundOptions) {
     });
   };
 
-  const answer = <A>(channel: string, handle: (on: unknown) => A) =>
-    electron.ipcMain.handle(channel, (event, on: unknown) => {
+  const answer = <A>(
+    channel: string,
+    handle: (value: unknown, sender: Electron.WebContents, extra: unknown) => A,
+  ) =>
+    electron.ipcMain.handle(channel, (event, value: unknown, extra: unknown) => {
       if (
         !isAppPage(
           event,
@@ -343,7 +414,7 @@ export function startBackground(options: BackgroundOptions) {
       ) {
         throw new Error(`Rejected ${channel} from a page that is not the app.`);
       }
-      return handle(on);
+      return handle(value, event.sender, extra);
     });
 
   const requireBoolean = (value: unknown): boolean => {
@@ -359,8 +430,10 @@ export function startBackground(options: BackgroundOptions) {
   app.on("will-quit", () => {
     if (!tray.isDestroyed()) tray.destroy();
   });
-  app.on("second-instance", () => {
-    if (hidden !== null) open();
+  app.on("second-instance", (_event, argv) => {
+    if (hidden === null) return;
+    returnLink = argv.find(options.isReturnLink) ?? null;
+    open();
   });
   tray.on("click", open);
   tray.on("balloon-click", open);
@@ -375,6 +448,13 @@ export function startBackground(options: BackgroundOptions) {
     render();
   });
   answer(READ_CHANNEL, state);
+  answer(SHOW_CHANNEL, (can, sender) => pageCanShow(sender, requireBoolean(can)));
+  answer(ANSWER_CHANNEL, (value, sender, signIn) => {
+    if (!isCloseAnswer(value)) throw new Error("Not an answer to the question.");
+    const start = requireBoolean(signIn);
+    const asked = questionFor(sender);
+    if (asked?.shown === "page") answerClose(asked.window, value, start);
+  });
   answer(KEEP_RUNNING_CHANNEL, (on) => {
     setKeepRunning(requireBoolean(on));
     return state();

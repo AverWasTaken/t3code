@@ -68,6 +68,51 @@ describe("brand", () => {
     NodeFS.rmSync(root, { recursive: true, force: true });
   });
 
+  it("returns a sign-in to the Peeps app only, and to no other scheme, host or page", async () => {
+    const root = copyTree();
+    NodeAssert.ok(brand(root, true).ok);
+    const file = NodePath.join(root, "packages/shared/src/providerAuthReturnUrl.ts");
+    // Only its check for this computer's own address is needed from there.
+    NodeFS.writeFileSync(
+      NodePath.join(NodePath.dirname(file), "preview.ts"),
+      'export const isLoopbackHost = (host: string) => ["localhost", "127.0.0.1", "[::1]"].includes(host);',
+    );
+    const branded = await import(NodeURL.pathToFileURL(file).href);
+    const upstream = NodePath.join(REPO, "packages/shared/src/providerAuthReturnUrl.ts");
+    const before = NodeFS.readFileSync(upstream, "utf8").split("\n");
+    const after = NodeFS.readFileSync(file, "utf8").split("\n");
+    NodeAssert.equal(after.length, before.length);
+    NodeAssert.equal(after.filter((line, index) => line !== before[index]).length, 1);
+    const to: (value: string) => string | undefined = branded.providerAuthReturnUrl;
+    for (const scheme of [PEEPS.scheme, PEEPS.devScheme]) {
+      NodeAssert.equal(
+        to(`${scheme}://app/settings/providers?instanceId=work&code=secret`),
+        `${scheme}://app/settings/providers?instanceId=work`,
+      );
+      NodeAssert.equal(to(`${scheme}://app/welcome?code=secret`), `${scheme}://app/welcome`);
+    }
+    for (const refused of [
+      "t3code://app/settings/providers",
+      "t3code-dev://app/welcome",
+      "peeps://attacker/welcome",
+      "peeps://app.evil/welcome",
+      "peeps://app:81/welcome",
+      "peeps://user@app/welcome",
+      "peeps://app/welcome/../evil",
+      "peeps://app/bots",
+      "peepsx://app/welcome",
+      "peeps.evil://app/welcome",
+      "https://app/welcome",
+      "https://attacker.example/welcome",
+      "file:///welcome",
+      "javascript:alert(1)//app/welcome",
+    ]) {
+      NodeAssert.equal(to(refused), undefined, refused);
+    }
+    NodeAssert.equal(to("http://127.0.0.1:3773/welcome"), "http://127.0.0.1:3773/welcome");
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  });
+
   it("clears the app's own sign-in entry on uninstall, never on an update", () => {
     const root = copyTree();
     NodeAssert.ok(brand(root, true).ok);
