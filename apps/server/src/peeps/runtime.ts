@@ -17,6 +17,7 @@ import * as Upstream from "./upstream.ts";
 
 const isDatabaseError = Schema.is(PeepsDatabaseError);
 
+const DAY_MS = 24 * 60 * 60_000;
 const MAX_BOTS = 100;
 const MAX_CHATS = 30;
 
@@ -89,13 +90,20 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("peeps could not tidy its data", { cause })),
   );
 
+  let tidied = 0;
+  /** At the start and once a day, since a server that stays on never opens the file again. */
+  const tidy = Effect.fn("Peeps.tidy")(function* (db: PeepsDatabase, now: DateTime.Utc) {
+    tidied = DateTime.toEpochMillis(now);
+    yield* Effect.try({ try: () => Audit.prune(db, now), catch: asBusy });
+    yield* forgetDeletedBots(db);
+  });
+
   const open = Effect.gen(function* () {
     const now = yield* DateTime.now;
     // Two callers can get here at once; the second one takes what the first opened.
     if (opened !== undefined && !isDatabaseError(opened)) return opened;
     const db = yield* Effect.try({ try: () => (opened = openDatabase(file)), catch: asBusy });
-    yield* Effect.try({ try: () => Audit.prune(db, now), catch: asBusy });
-    yield* forgetDeletedBots(db);
+    yield* tidy(db, now);
     return db;
   }).pipe(
     Effect.tapError((problem) => {
@@ -156,11 +164,15 @@ const make = Effect.gen(function* () {
 
   const now = Effect.map(DateTime.now, DateTime.formatIso);
 
-  const note = (entry: Audit.AuditEntry) =>
-    now.pipe(
-      Effect.flatMap((at) => query((db) => Audit.record(db, entry, at))),
-      Effect.ignore,
-    );
+  const note = Effect.fn("Peeps.note")(
+    function* (entry: Audit.AuditEntry) {
+      const at = yield* DateTime.now;
+      const db = yield* database;
+      if (DateTime.toEpochMillis(at) - tidied > DAY_MS) yield* tidy(db, at);
+      yield* query((current) => Audit.record(current, entry, DateTime.formatIso(at)));
+    },
+    (effect) => Effect.ignore(effect),
+  );
 
   /** The first time a bot's own chat uses Peeps, its folder is written down. */
   const notice = Effect.fn("Peeps.notice")(function* (project: Upstream.Project) {

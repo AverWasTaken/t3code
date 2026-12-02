@@ -55,6 +55,7 @@ export interface Project {
 /** An accepted command another agent (or the CLI) sent to a thread. */
 export interface AgentCommand {
   readonly type: string;
+  /** Not a number when it can't be read; then it counts as any time. */
   readonly at: number;
 }
 
@@ -105,7 +106,11 @@ const make = Effect.gen(function* () {
         Effect.map((shell) => shell?.activeRunId ?? null),
         wrap("a thread's run"),
       ),
-    /** A helper that an earlier turn started still works. The shell hides it while a turn runs. */
+    /**
+     * A built-in helper that an earlier turn may have started still works. T3 stamps the run a helper
+     * was first seen in, so one that another helper started counts as earlier. T3's own delegated
+     * children have a credential of their own. The shell hides all of them while a turn runs.
+     */
     hasEarlierHelpers: (id: ThreadId, runId: RunId) =>
       projections
         .getThreadRecords(id, ["turnItems", "providerThreads"], { turnItemTypes: ["subagent"] })
@@ -115,12 +120,15 @@ const make = Effect.gen(function* () {
               turnItems.some(
                 (item) =>
                   item.type === "subagent" &&
+                  item.origin === "provider_native" &&
                   isOrchestrationV2WorkActive(item.status) &&
                   item.runId !== runId,
               ) ||
               providerThreads.some((provider) =>
                 (provider.pendingBackgroundTasks ?? []).some(
-                  (task) => task.kind === "subagent" && task.runId !== runId,
+                  (task) =>
+                    task.kind === "subagent" &&
+                    (task.runId !== runId || task.parentTaskId !== undefined),
                 ),
               ),
           ),
@@ -176,7 +184,7 @@ const make = Effect.gen(function* () {
       ),
     /**
      * What agents did to a thread without leaving their name on a message. No upstream service lists
-     * receipts by thread. `peepsUpstream.test.ts` runs it against the real tables.
+     * receipts by thread. `identity.integration.test.ts` runs it against the real tables.
      */
     agentCommands: (threadId: ThreadId, types: readonly string[]) =>
       sql`

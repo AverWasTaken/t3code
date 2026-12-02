@@ -100,6 +100,15 @@ export function messageKind(message: Message, run: Run): MessageKind {
       : refused("another-agent-wrote");
   }
   if (message.createdBy === "user") {
+    // The owner's Resume: T3 writes its own notice into the owner's empty message.
+    if (
+      run.manualContinuationOfRunId !== undefined &&
+      run.userMessageId === message.id &&
+      message.notification?.source.kind === "system" &&
+      (message.creationSource === "web" || message.creationSource === "mobile")
+    ) {
+      return { kind: "owner" };
+    }
     if (
       message.notification !== undefined ||
       message.delegatedCompletion !== undefined ||
@@ -216,7 +225,7 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
     since: number,
   ) {
     const answers = yield* upstream.agentCommands(threadId, [ANSWERED]);
-    return answers.some((answer) => answer.at >= since);
+    return answers.some((answer) => !(answer.at < since));
   });
 
   /** An agent may rewrite a queued message, and the row still says the owner wrote it. */
@@ -239,7 +248,7 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
         run.startedAt === null ? Infinity : millis(run.startedAt),
         millis(message.createdAt),
       );
-      return edits.some((edit: AgentCommand) => edit.at >= since && edit.at <= until);
+      return edits.some((edit: AgentCommand) => !(edit.at < since) && !(edit.at > until));
     });
   });
 
@@ -285,15 +294,14 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
   });
 
   /**
-   * Work with no link to the run that started it, such as a finished background command: every
-   * earlier run could have started it, so all of them have to be clean.
+   * Work with no link to the run that started it, such as a finished background command: every run
+   * that has started could have left it, so all of them have to be clean. Not by `ordinal`, which is
+   * given when a message is queued: any agent may move its message ahead of the owner's.
    */
   const historyIsClean = Effect.fn("Peeps.historyIsClean")(function* (thread: Thread, run: Run) {
     const newest = yield* upstream.newestRuns(thread.id, MAX_HISTORY + 1);
     if (newest.length > MAX_HISTORY) return false;
-    const earlier = newest.filter(
-      (other) => other.ordinal < run.ordinal && other.startedAt !== null,
-    );
+    const earlier = newest.filter((other) => other.id !== run.id && other.startedAt !== null);
     if (earlier.length === 0) return true;
     if ((yield* upstream.agentCommands(thread.id, [EDIT, ANSWERED])).length > 0) return false;
     if ((yield* upstream.contextTransfers(thread.id)).some(mergedByAgent)) return false;
@@ -332,7 +340,7 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
       }
       if (parentId === run.id) continue;
       const parent = depth >= MAX_LINKS ? undefined : yield* upstream.run(thread.id, parentId);
-      if (parent === undefined || parent.ordinal >= run.ordinal) return "continues-other-work";
+      if (parent === undefined) return "continues-other-work";
       if ((yield* runIsClean(thread, parent, depth + 1)) !== null) return "continues-other-work";
     }
     return null;

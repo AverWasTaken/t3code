@@ -226,7 +226,8 @@ export const HOOKS: readonly Hook[] = [
   },
   {
     file: "apps/server/src/server.ts",
-    line: "    Layer.provide(Peeps.runtime),",
+    // Both lines: in another pipe the tools would be gone without a word.
+    line: "    Layer.provide(ProjectionStoreV2.layer),\n    Layer.provide(Peeps.runtime),",
     why: "gives the bot tools their runtime; without it there are none, and nothing says so",
   },
   {

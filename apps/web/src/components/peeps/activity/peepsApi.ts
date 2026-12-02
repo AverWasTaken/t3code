@@ -83,7 +83,9 @@ export const readAnswer = Effect.fn("peeps.readAnswer")(function* <A>(
   if (response.status === 503 && (yield* response.text).startsWith("No static directory")) {
     return { state: "older" } as const satisfies NoAnswer;
   }
-  if (response.status >= 500) yield* HttpClientResponse.filterStatusOk(response);
+  if (response.status !== 200 && response.status !== 404) {
+    yield* HttpClientResponse.filterStatusOk(response);
+  }
   if (!isOurs(body)) return { state: "older" } as const satisfies NoAnswer;
   if (response.status === 404) return { state: "not-a-bot" } as const satisfies NoAnswer;
   return yield* decode(body);

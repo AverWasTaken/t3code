@@ -70,6 +70,7 @@ describe("what a machine answers", () => {
       assert.equal(refused._tag, "EnvironmentAuthInvalidError");
       yield* Effect.flip(answerTo(200, { peeps: 1, state: "new-state" }));
       yield* Effect.flip(answerTo(500, { error: "boom" }));
+      yield* Effect.flip(answerTo(429, "slow down", "text/plain"));
       yield* Effect.flip(answerTo(503, "tunnel is down", "text/plain"));
     }),
   );

@@ -29,6 +29,7 @@ export const ENDS_WITH_NEXT_MESSAGE: ReadonlySet<string> = new Set([
   "answered-by-agent",
   "merged-by-agent",
   "pull-request-watch",
+  "schedule-not-trusted",
 ]);
 
 export const refusalWords = (why: string) =>
