@@ -24,11 +24,18 @@ export function BotActivityPanel({
 }) {
   const m = useMessages();
   const connected = useConnectedEnvironmentIds().includes(bot.environmentId);
+  const newest = useAtomValue(
+    botActivityQuery({
+      environmentId: bot.environmentId,
+      input: { projectId: bot.projectId, before: null },
+    }),
+  );
+  const answered = AsyncResult.getOrElse(newest, () => null)?.state === "ready";
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">{m(ACTIVITY_COPY.intro(bot.file.name))}</p>
       <ActivityPage bot={bot} before={null} connected={connected} onOpenThread={onOpenThread} />
-      {connected ? <Chats bot={bot} onOpenThread={onOpenThread} /> : null}
+      {connected && answered ? <Chats bot={bot} onOpenThread={onOpenThread} /> : null}
     </div>
   );
 }
