@@ -16,6 +16,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -72,6 +73,12 @@ export function refreshBotFile(
   appAtomRegistry.refresh(botFileAtomFor(project));
 }
 
+/** The machine itself said no. A lost connection fails too, but that passes by itself. */
+function machineRefused(result: AsyncResult.AsyncResult<unknown, { readonly _tag: string }>) {
+  const tag = Option.getOrUndefined(AsyncResult.error(result))?._tag;
+  return tag === "ProjectReadFileError" || tag === "EnvironmentAuthorizationError";
+}
+
 const botsAtom = Atom.make((get): readonly PeepsBot[] =>
   get(botProjectsAtom).flatMap((project): PeepsBot[] => {
     const result = get(botFileAtomFor(project));
@@ -97,8 +104,7 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
         createdAt: project.createdAt,
       },
     });
-    // Still asking, or the machine could not give the file. It keeps being asked.
-    if (read === null) return [{ ...placeholder(false), broken: AsyncResult.isFailure(result) }];
+    if (read === null) return [{ ...placeholder(false), broken: machineRefused(result) }];
     // A folder in the bots folder without bot.json is not a bot (yet).
     if (read.exists === false) return [];
     const file = parseBotFile(read.contents, randomFaceSpec);
