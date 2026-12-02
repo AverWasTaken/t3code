@@ -1,6 +1,6 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../../test/render";
@@ -79,8 +79,12 @@ function setup(projects: readonly unknown[], threads: readonly unknown[]) {
 }
 
 function Lists() {
-  const threads = usePeepsVisibleThreadShells(useAtomValue(stub.threads as Atom.Atom<never[]>));
-  const projects = usePeepsVisibleProjects(useAtomValue(stub.projects as Atom.Atom<never[]>));
+  const threads = usePeepsVisibleThreadShells(
+    useAtomValue(stub.threads as unknown as Atom.Atom<never[]>),
+  );
+  const projects = usePeepsVisibleProjects(
+    useAtomValue(stub.projects as unknown as Atom.Atom<never[]>),
+  );
   return (
     <>
       <p data-testid="threads">{threads.map((entry) => entry.title).join(", ")}</p>
@@ -91,18 +95,32 @@ function Lists() {
 
 it("keeps the owner's and the bot's threads listed when a bot is the only project", async () => {
   setup([botProject], [MAIN, BY_HAND, BY_BOT, RUN]);
-  await using screen = await render(<Lists />);
-  await expect
-    .element(screen.getByTestId("threads"))
-    .toHaveTextContent(/^Made by hand, Made by the bot$/);
-  await expect.element(screen.getByTestId("projects")).toHaveTextContent(/^$/);
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <Lists />
+    </RegistryContext>,
+  );
+  await vi.waitFor(() =>
+    expect(screen.getByTestId("threads").element().textContent).toBe(
+      "Made by hand, Made by the bot",
+    ),
+  );
+  await vi.waitFor(() => expect(screen.getByTestId("projects").element().textContent).toBe(""));
 });
 
 it("hides nothing when there are no bots", async () => {
   setup([codeProject], [thread("a", "One", CODE), thread("b", "Two", CODE)]);
-  await using screen = await render(<Lists />);
-  await expect.element(screen.getByTestId("threads")).toHaveTextContent(/^One, Two$/);
-  await expect.element(screen.getByTestId("projects")).toHaveTextContent(/^code-project$/);
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <Lists />
+    </RegistryContext>,
+  );
+  await vi.waitFor(() =>
+    expect(screen.getByTestId("threads").element().textContent).toBe("One, Two"),
+  );
+  await vi.waitFor(() =>
+    expect(screen.getByTestId("projects").element().textContent).toBe("code-project"),
+  );
 });
 
 it("never sends a new thread to a bot's folder", () => {
