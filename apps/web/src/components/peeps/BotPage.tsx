@@ -59,7 +59,7 @@ const BOT_PAGE_COPY = {
   startChat: msg("Start a chat"),
   offlineTitle: (machine: string) => msg`${{ machine }} is offline`,
   offlineTitleUnnamed: msg("This bot's machine is offline"),
-  offline: msg("The chat is safe there. It opens here again once the machine is back."),
+  offline: msg("Your chat is safe on that machine. It will open again once it's back online."),
   loadingChat: msg("Loading chat…"),
   backToChat: msg("Back to chat"),
   openFull: msg("Open full thread"),
