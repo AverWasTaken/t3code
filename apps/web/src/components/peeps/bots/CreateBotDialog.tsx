@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Atom } from "effect/reactivity";
 
@@ -14,7 +13,6 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { Button } from "~/components/ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Dialog } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
@@ -37,7 +35,7 @@ import {
 import { BotFace } from "../faces/BotFace";
 import { FacePicker } from "../faces/FacePicker";
 import { randomFaceSpec, type FaceSpec } from "../faces/faceSpec";
-import { BotModelOptions, BotModelPicker, useBotModelHasOptions } from "./BotModelPicker";
+import { BotEffortField, BotModelPicker } from "./BotModelPicker";
 import { BOT_TEMPLATES, type BotTemplate } from "./botTemplates";
 import { createBot, defaultBotModel } from "./createBot";
 
@@ -57,10 +55,9 @@ const CREATE_BOT_COPY = {
   ),
   purposeHint: msg("One or two sentences. The bot reads this every time it starts work."),
   templatesLabel: msg("Or start from a ready-made bot"),
-  advanced: msg({ context: "section with more model settings" })`Advanced`,
   machineLabel: msg("Runs on"),
   modelLabel: msg("Model"),
-  optionsLabel: msg("Model options"),
+  effortLabel: msg({ context: "how hard the model thinks" })`Effort`,
   back: msg("Back"),
   next: msg("Next"),
   create: msg("Create bot"),
@@ -190,7 +187,13 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
           ) : step === 0 ? (
             <section className="space-y-3">
               <p className="text-sm text-muted-foreground">{m(CREATE_BOT_COPY.faceHint)}</p>
-              <FacePicker value={face} onChange={setFace} nameHint={name} seedText={seedText} />
+              <FacePicker
+                value={face}
+                onChange={setFace}
+                nameHint={name}
+                seedText={seedText}
+                simple
+              />
             </section>
           ) : step === 1 ? (
             <section className="flex items-center gap-4">
@@ -328,61 +331,43 @@ function BotModelFields({
     fallback: defaultBotModel(machine),
     onChange: onModelChange,
   };
-  const hasOptions = useBotModelHasOptions(picker);
   return (
-    <>
-      <div className="flex flex-wrap gap-x-6 gap-y-4">
-        {machines.length > 1 ? (
-          <div className="w-full min-w-0 space-y-1.5 sm:w-auto">
-            <Label render={<span />}>{m(CREATE_BOT_COPY.machineLabel)}</Label>
-            <Select
-              value={machine}
-              onValueChange={(value) => {
-                if (value !== null) onMachineChange(value as EnvironmentId);
-              }}
+    <div className="flex flex-wrap gap-x-6 gap-y-4">
+      {machines.length > 1 ? (
+        <div className="w-full min-w-0 space-y-1.5 sm:w-auto">
+          <Label render={<span />}>{m(CREATE_BOT_COPY.machineLabel)}</Label>
+          <Select
+            value={machine}
+            onValueChange={(value) => {
+              if (value !== null) onMachineChange(value as EnvironmentId);
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              className="w-full sm:w-56"
+              aria-label={m(CREATE_BOT_COPY.machineLabel)}
             >
-              <SelectTrigger
-                size="sm"
-                className="w-full sm:w-56"
-                aria-label={m(CREATE_BOT_COPY.machineLabel)}
-              >
-                <SelectValue>
-                  {machines.find((entry) => entry.environmentId === machine)?.label}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {machines.map((entry) => (
-                  <SelectItem key={entry.environmentId} value={entry.environmentId}>
-                    {entry.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-        ) : null}
-        <div className="min-w-0 space-y-1.5">
-          <Label render={<span />}>{m(CREATE_BOT_COPY.modelLabel)}</Label>
-          <div className="flex min-w-0">
-            <BotModelPicker key={machine} {...picker} />
-          </div>
+              <SelectValue>
+                {machines.find((entry) => entry.environmentId === machine)?.label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {machines.map((entry) => (
+                <SelectItem key={entry.environmentId} value={entry.environmentId}>
+                  {entry.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+      ) : null}
+      <div className="min-w-0 space-y-1.5">
+        <Label render={<span />}>{m(CREATE_BOT_COPY.modelLabel)}</Label>
+        <div className="flex min-w-0">
+          <BotModelPicker key={machine} {...picker} />
         </div>
       </div>
-      {hasOptions ? (
-        <Collapsible>
-          <CollapsibleTrigger className="group/advanced inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-            <ChevronDownIcon className="size-3.5 transition-transform group-data-panel-open/advanced:rotate-180" />
-            {m(CREATE_BOT_COPY.advanced)}
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
-            <div className="space-y-1.5 pt-3">
-              <Label render={<span />}>{m(CREATE_BOT_COPY.optionsLabel)}</Label>
-              <div className="flex min-w-0">
-                <BotModelOptions key={machine} {...picker} />
-              </div>
-            </div>
-          </CollapsiblePanel>
-        </Collapsible>
-      ) : null}
-    </>
+      <BotEffortField key={`${machine}:effort`} label={m(CREATE_BOT_COPY.effortLabel)} {...picker} />
+    </div>
   );
 }

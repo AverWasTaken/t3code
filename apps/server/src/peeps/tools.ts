@@ -43,9 +43,6 @@ const BotListTool = Tool.make("bot_list", {
 const PeepsToolkit = Toolkit.make(BotListTool);
 
 /** What the agent is told. Never more than it needs to explain the refusal to the owner. */
-const UNTIL =
-  "so bot tools are off in this chat until the owner allows them again on the bot's Activity tab or starts a new chat.";
-
 const refusalText: Record<Refusal, string> = {
   "not-a-bot": "This chat is not a bot's chat.",
   unconfirmed:
@@ -55,24 +52,9 @@ const refusalText: Record<Refusal, string> = {
   "thread-gone": "This chat is archived or deleted.",
   subagent: "A helper's chat can't use bot tools. Do it from the bot's own chat.",
   "not-started-by-you":
-    "Bot tools only work in chats the owner started. The owner didn't start this one, or part of it was imported.",
-  "from-another-machine": "Another machine took part in this chat, so bot tools are off in it.",
-  "shared-with-guests": "Bot tools don't work in a chat guests can write in.",
-  "schedule-not-trusted": `A schedule the owner hasn't confirmed ran here, ${UNTIL}`,
-  "no-running-turn": "Bot tools only work while the bot is working in this chat.",
-  "another-agent-wrote": `Another chat wrote into this one, ${UNTIL}`,
-  "queue-edited-by-agent":
-    "Another chat edited a message waiting in this one, so bot tools are off here. A new chat starts clean.",
-  "answered-by-agent":
-    "Another chat answered a question in this one, so bot tools are off here. A new chat starts clean.",
-  "merged-by-agent":
-    "Another chat was merged into this one, so bot tools are off here. A new chat starts clean.",
-  "fork-not-clean":
-    "This chat was forked from one where bot tools don't work, so they are off here. A new chat starts clean.",
-  "helper-not-clean":
-    "Another chat wrote to one of this chat's helpers, so bot tools are off here. A new chat starts clean.",
-  "pull-request-watch": `A pull request update wrote into this chat, ${UNTIL}`,
-  "continues-other-work": `Something the owner didn't start wrote into this chat earlier, ${UNTIL}`,
+    "Bot tools only work in the bot's own chats and scheduled runs. This is another one.",
+  "from-another-machine":
+    "This chat was started from another machine, so bot tools don't work in it.",
   unreadable: "Peeps can't check this chat right now, so bot tools are off.",
 };
 

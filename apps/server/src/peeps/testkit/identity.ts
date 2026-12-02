@@ -10,7 +10,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type RunId,
-  ScheduledTask,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -42,9 +41,7 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import type { Refusal } from "../identity.ts";
 import * as Peeps from "../Peeps.ts";
-import { PeepsRuntime } from "../runtime.ts";
 
 export const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
@@ -55,10 +52,6 @@ const adapter = {
   openSession: () => Effect.die("No provider process needed here"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
-export const tasks = new Map<string, ScheduledTask>();
-const layerSchedules = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
-  list: () => Effect.sync(() => ({ tasks: [...tasks.values()] })),
-});
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
   prefix: "peeps-identity-",
@@ -89,7 +82,7 @@ export const layerTest = Layer.mergeAll(
       ),
       layerOrchestrator,
       layerThreads,
-      layerSchedules,
+      Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
       Layer.mock(ThreadSearch.ThreadSearch)({}),
       layerDatabase,
@@ -306,15 +299,6 @@ export const call = (
 
 export const EARLY = "1970-01-01T00:00:00.001Z";
 
-export const pendingHelpers = (threadId: ThreadId, tasks: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql`
-      UPDATE orchestration_v2_projection_provider_threads
-      SET payload_json = json_set(payload_json, '$.pendingBackgroundTasks', json(${tasks}))
-      WHERE json_extract(payload_json, '$.appThreadId') = ${threadId}`,
-  );
-
 /** What `bot_list` says: "ok", the refusal, or "hidden" when the thread has no such tool. */
 export const botList = Effect.fn("test.botList")(function* (
   scope: McpInvocationContext.McpInvocationScope,
@@ -324,57 +308,11 @@ export const botList = Effect.fn("test.botList")(function* (
   return result.success.isError === true ? ("refused" as const) : ("ok" as const);
 });
 
-/** Why, from the audit the bot's own page shows. */
-export const lastRefusal = Effect.fn("test.lastRefusal")(function* (projectId: ProjectId) {
-  const runtime = yield* PeepsRuntime;
-  const project = yield* runtime.bot(projectId);
-  if (project === null) return null;
-  const { items } = yield* runtime.activityOf(project, { before: null, limit: 10 });
-  return (items.find((item) => item.kind === "bot.refused")?.result ?? null) as Refusal | null;
-});
-
-export const expectRefused = Effect.fn("test.expectRefused")(function* (
-  projectId: ProjectId,
-  threadId: ThreadId,
-  why: Refusal,
-) {
-  assert.equal(yield* botList(scopeOf(threadId)), "refused", why);
-  assert.equal(yield* lastRefusal(projectId), why);
-});
-
 export const ownerChat = Effect.fn("test.ownerChat")(function* () {
   const projectId = yield* addBot();
   const threadId = yield* addThread(projectId);
   return { projectId, threadId };
 });
-
-export const task = (
-  projectId: ProjectId,
-  patch: Partial<ScheduledTask> & { readonly id: string },
-): ScheduledTask =>
-  ({
-    title: "Daily",
-    prompt: "check my PRs",
-    enabled: true,
-    schedule: { type: "interval", everyMs: 60_000 },
-    projectId,
-    threadId: null,
-    threadMode: "new_thread",
-    workspaceStrategy: { type: "root" },
-    modelSelection: { instanceId, model: "gpt-5" },
-    runtimeMode: "auto",
-    interactionMode: "default",
-    createdBy: "agent",
-    creationSource: "mcp",
-    createdAt: "2026-12-02T00:00:00.000Z",
-    updatedAt: "2026-12-02T00:00:00.000Z",
-    nextRunAt: null,
-    lastRunAt: null,
-    lastRunStatus: "never",
-    lastRunError: null,
-    runCount: 0,
-    ...patch,
-  }) as unknown as ScheduledTask;
 
 /** A question the bot asked; its answer comes back as a message. */
 export const ask = Effect.fn("test.ask")(function* (threadId: ThreadId) {
@@ -436,72 +374,4 @@ export const ask = Effect.fn("test.ask")(function* (threadId: ThreadId) {
     ] as Parameters<typeof sink.write>[0]["events"],
   });
   return requestId;
-});
-
-export const background = {
-  createdBy: "agent",
-  creationSource: "provider",
-  notification: { source: { kind: "command" }, outcome: "completed", summary: "done" },
-};
-
-/** The two rows Claude's adapter writes for a helper. */
-export const claudeHelper = Effect.fn("test.claudeHelper")(function* (
-  threadId: ThreadId,
-  runId: RunId,
-  parentNodeId: string,
-) {
-  const sink = yield* EventSink.EventSinkV2;
-  const now = yield* DateTime.now;
-  const id = next("node");
-  const base = { threadId, runId, nodeId: id, occurredAt: now };
-  const ref = { driver: "claudeAgent", nativeId: id, strength: "strong" };
-  const both = {
-    threadId,
-    runId,
-    origin: "provider_native",
-    driver: "claudeAgent",
-    providerInstanceId: instanceId,
-    providerThreadId: null,
-    childThreadId: null,
-    prompt: "p",
-    title: "t",
-    status: "running",
-    result: null,
-    startedAt: now,
-    completedAt: null,
-    updatedAt: now,
-  };
-  yield* sink.write({
-    events: [
-      {
-        ...base,
-        id: EventId.make(next("event")),
-        type: "subagent.updated",
-        payload: {
-          ...both,
-          id,
-          parentNodeId,
-          createdBy: "agent",
-          nativeTaskRef: ref,
-          model: null,
-        },
-      },
-      {
-        ...base,
-        id: EventId.make(next("event")),
-        type: "turn-item.updated",
-        payload: {
-          ...both,
-          id: TurnItemId.make(next("item")),
-          nodeId: id,
-          providerTurnId: null,
-          nativeItemRef: ref,
-          parentItemId: null,
-          ordinal: 50,
-          type: "subagent",
-          subagentId: id,
-        },
-      },
-    ] as unknown as Parameters<typeof sink.write>[0]["events"],
-  });
 });

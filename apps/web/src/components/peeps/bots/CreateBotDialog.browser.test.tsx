@@ -12,7 +12,7 @@ import type { CreateBotInput } from "./createBot";
 const state = vi.hoisted(() => ({
   machines: [] as { environmentId: string; label: string }[],
   created: [] as unknown[],
-  hasOptions: true,
+  hasEffort: true,
 }));
 
 vi.mock("~/state/environments", () => ({
@@ -38,23 +38,23 @@ vi.mock("./BotModelPicker", () => {
     onChange: (model: unknown) => void;
   };
   return {
-    useBotModelHasOptions: () => state.hasOptions,
     BotModelPicker: ({ value, fallback, onChange }: Props) => (
       <button type="button" onClick={() => onChange({ instanceId: "codex", model: "picked" })}>
         {`model ${(value ?? fallback)?.model}`}
       </button>
     ),
-    BotModelOptions: () => <button type="button">effort</button>,
+    BotEffortField: ({ label }: { label: string }) =>
+      state.hasEffort ? <button type="button">{label}</button> : null,
   };
 });
 
 const DESK = { environmentId: EnvironmentId.make("desk"), label: "Desk" };
 const SERVER = { environmentId: EnvironmentId.make("server"), label: "Server" };
 
-async function openJobStep({ machines = [DESK], hasOptions = true } = {}) {
+async function openJobStep({ machines = [DESK], hasEffort = true } = {}) {
   state.machines = machines;
   state.created = [];
-  state.hasOptions = hasOptions;
+  state.hasEffort = hasEffort;
   const { CreateBotDialogHost, openCreateBot } = await import("./CreateBotDialog");
   openCreateBot();
   const screen = await render(
@@ -62,6 +62,7 @@ async function openJobStep({ machines = [DESK], hasOptions = true } = {}) {
       <CreateBotDialogHost />
     </RegistryContext>,
   );
+  expect(page.getByText("Advanced").elements()).toHaveLength(0);
   await userEvent.click(page.getByRole("button", { name: "Next" }));
   await userEvent.type(page.getByLabelText("What should we call it?"), "Wren{Enter}");
   await expect.element(page.getByLabelText("What is it for?")).toHaveFocus();
@@ -99,16 +100,15 @@ it("starts the job empty when Enter leaves the name step", async () => {
   await expect.element(page.getByLabelText("What is it for?")).toHaveValue("");
 });
 
-it("keeps effort under Advanced, and drops Advanced when there is none", async () => {
+it("shows effort beside the model, and nothing for a model without one", async () => {
   {
     await using _ = await openJobStep();
-    expect(page.getByText("effort").elements()).toHaveLength(0);
-    await userEvent.click(page.getByRole("button", { name: "Advanced" }));
-    await expect.element(page.getByText("effort")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Effort" })).toBeVisible();
+    expect(page.getByText("Advanced").elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "Close" }));
   }
-  await using _ = await openJobStep({ hasOptions: false });
-  expect(page.getByRole("button", { name: "Advanced" }).elements()).toHaveLength(0);
+  await using _ = await openJobStep({ hasEffort: false });
+  expect(page.getByRole("button", { name: "Effort" }).elements()).toHaveLength(0);
 });
 
 it("asks for the machine beside the model, and starts over from that machine's default", async () => {

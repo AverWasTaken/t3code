@@ -32,7 +32,6 @@ import { Textarea } from "~/components/ui/textarea";
 import { BotModeSelect, useBotModeLabel } from "./BotModeSelect";
 import { BotAdvanced, BotPanelSection } from "./BotPanelSection";
 import { useBotThreads, useBotThreadsByStart, type PeepsBot } from "./botState";
-import { ScheduleTrust } from "./ScheduleTrust";
 import {
   CAREFUL_MODE,
   EMPTY_WEB_DRAFT,
@@ -347,7 +346,6 @@ export function BotWebAddressPanel({
           onOpenThread={onOpenThread}
         />
       )}
-      {task === null || !connected ? null : <ScheduleTrust bot={bot} task={task} />}
       <BotAdvanced label={m(WEB_COPY.advanced)}>
         <div className="space-y-1.5">
           <label className="flex items-center gap-2 text-xs pointer-coarse:min-h-11">

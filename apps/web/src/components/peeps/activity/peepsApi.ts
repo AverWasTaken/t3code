@@ -4,7 +4,7 @@ import {
   createEnvironmentQueryAtomFamily,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentAuthInvalidError, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import { EnvironmentAuthInvalidError, type ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -51,67 +51,6 @@ const IdentityAnswer = Schema.Union([
     folder: Schema.optional(Schema.String),
     path: Schema.optional(Schema.String),
     knownFolder: Schema.optional(Schema.NullOr(Schema.String)),
-    chats: Schema.Array(
-      Schema.Struct({
-        threadId: Schema.String,
-        counts: Schema.Boolean,
-        why: Schema.NullOr(Schema.String),
-        canAsk: Schema.optional(Schema.Boolean),
-      }),
-    ),
-  }),
-  Unavailable,
-]);
-
-const ChatAnswer = Schema.Union([
-  Schema.Struct({
-    ...Ours,
-    state: Schema.Literal("ready"),
-    items: Schema.Array(
-      Schema.Struct({
-        key: Schema.String,
-        why: Schema.String,
-        at: Schema.NullOr(Schema.String),
-        from: Schema.String,
-        bot: Schema.NullOr(Schema.String),
-        name: Schema.NullOr(Schema.String),
-        text: Schema.NullOr(Schema.String),
-      }),
-    ),
-    digest: Schema.String,
-    blocked: Schema.NullOr(Schema.String),
-    why: Schema.NullOr(Schema.String),
-  }),
-  Unavailable,
-]);
-export type ChatQuestion = Extract<typeof ChatAnswer.Type, { readonly state: "ready" }>;
-
-/** What the owner agrees to when they trust a schedule: T3's own fields, as the server compares them. */
-export const ScheduleTerms = Schema.Struct({
-  prompt: Schema.String,
-  projectId: Schema.String,
-  threadId: Schema.NullOr(Schema.String),
-  threadMode: Schema.String,
-  runtimeMode: Schema.String,
-  interactionMode: Schema.String,
-  workspaceStrategy: Schema.Unknown,
-  modelSelection: Schema.Unknown,
-  schedule: Schema.Unknown,
-});
-export type ScheduleTerms = typeof ScheduleTerms.Type;
-
-const SchedulesAnswer = Schema.Union([
-  Schema.Struct({
-    ...Ours,
-    state: Schema.Literal("ready"),
-    schedules: Schema.Array(
-      Schema.Struct({
-        taskId: Schema.String,
-        terms: ScheduleTerms,
-        state: Schema.String,
-        canBeTrusted: Schema.Boolean,
-      }),
-    ),
   }),
   Unavailable,
 ]);
@@ -192,9 +131,6 @@ const ask = <A>(
 const botPath = (projectId: ProjectId, part: string) =>
   `/api/peeps/bots/${encodeURIComponent(projectId)}/${part}`;
 
-const chatPath = (projectId: ProjectId, threadId: ThreadId, part: string) =>
-  botPath(projectId, `chats/${encodeURIComponent(threadId)}/${part}`);
-
 const PAGE = 100;
 
 export const botActivityQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
@@ -216,27 +152,6 @@ export const botIdentityQuery = createEnvironmentQueryAtomFamily(connectionAtomR
     ask(botPath(input.projectId, "identity"), Schema.decodeUnknownEffect(IdentityAnswer)),
 });
 
-/** What others wrote into a chat that the owner has not agreed to. */
-export const chatForeignQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
-  label: "peeps:chat-foreign",
-  staleTimeMs: 5_000,
-  // Only while the chat or its question is on screen.
-  refreshIntervalMs: 60_000,
-  execute: (input: { readonly projectId: ProjectId; readonly threadId: ThreadId }) =>
-    ask(
-      chatPath(input.projectId, input.threadId, "foreign"),
-      Schema.decodeUnknownEffect(ChatAnswer),
-    ),
-});
-
-export const botSchedulesQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
-  label: "peeps:bot-schedules",
-  staleTimeMs: 2_000,
-  refreshIntervalMs: 30_000,
-  execute: (input: { readonly projectId: ProjectId }) =>
-    ask(botPath(input.projectId, "schedules"), Schema.decodeUnknownEffect(SchedulesAnswer)),
-});
-
 const decodeDone = Schema.decodeUnknownEffect(DoneAnswer);
 
 export const confirmBotCommand = createEnvironmentCommand(connectionAtomRuntime, {
@@ -249,24 +164,6 @@ export const confirmBotCommand = createEnvironmentCommand(connectionAtomRuntime,
     ask(botPath(input.projectId, "confirm"), decodeDone, {
       folder: input.folder,
       known: input.known,
-    }),
-});
-
-export const coverChatCommand = createEnvironmentCommand(connectionAtomRuntime, {
-  label: "peeps:cover-chat",
-  execute: (input: {
-    readonly projectId: ProjectId;
-    readonly threadId: ThreadId;
-    readonly digest: string;
-  }) =>
-    ask(chatPath(input.projectId, input.threadId, "cover"), decodeDone, { digest: input.digest }),
-});
-
-export const trustScheduleCommand = createEnvironmentCommand(connectionAtomRuntime, {
-  label: "peeps:trust-schedule",
-  execute: (input: { readonly taskId: string; readonly seen: ScheduleTerms }) =>
-    ask(`/api/peeps/schedules/${encodeURIComponent(input.taskId)}/trust`, decodeDone, {
-      seen: input.seen,
     }),
 });
 

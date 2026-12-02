@@ -82,52 +82,30 @@ later section look the same, so the owner is offered that section again (never g
 no timer, and the database file is made the first time a bot's own chat uses a bot tool. A bot tool that can't check who
 asks refuses.
 
-**Is this the bot?** (`identity.ts`, `history.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked)
+**Is this the bot?** (`identity.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked). Only who a chat belongs to,
+never what is written in it:
 
 - The project: active, directly inside `<home>/bots`, and the owner's. Peeps wrote it down with this folder, or every command in
   the project's receipts (T3 keeps those for good, events for about a day) is one of the app's: a bare uuid, back to
-  `project.create`. Anything else is "unconfirmed", another folder than the one written down is "moved"; both end with the owner's
-  click, which shows the folders and is refused when they changed meanwhile or another live project has that folder. Only that click and a
-  successful tool call write a bot down: counting or a preset must not, or an agent could have itself confirmed.
-- The chat: the owner started it. `createdBy` alone is not enough; the command that made the thread must not be an agent's
-  (`mcp:`, `command:mcp:`). A thread a schedule started counts only while the owner trusts that schedule, whoever T3 says
-  made it. Never a helper's, a linked machine's, a workflow's, one T3 imported from its first version, or one shared with guests.
-- What is in the chat, **all of it**: every message of every run that isn't merely waiting or taken out of the queue (a turn stopped before it
-  started counts: T3 hands its words over with the next one) is the owner's, a trusted schedule's, or the bot's own:
-  its background work, its provider's monitor, what it sent itself, helpers T3 started for it that nobody else wrote to, and
-  another chat of the same bot in which all of this holds too. A fork or the owner's merge counts by the chat behind it (a fork: by what had run when it was made; a side chat: by all of it, since T3 reads its parent when it starts).
-  A turn can't be judged by itself: the model remembers, Claude folds the result of old background work into the running turn without
-  a row, and every provider's helpers share the chat's credential (Codex and ACP even rewrite whose run a helper belongs to).
-- The way out is a new chat, or the owner's "Use bot tools in this chat again" (`coverChat`). The list and the verdict are one function. The
-  click is for a chat of the bot it names (a bot can write any chat into `bot.json`), carries a digest of what was listed, is refused while the chat or its background work runs, and stores each message's id and a
-  hash of its content, so a later edit makes it foreign again. It counts for that chat only. Everything that isn't plain, complete text
-  can't be covered: attachments, attached context, an agent's edit of a waiting message or answer to a question (T3 keeps neither the
-  old words nor the target), imports, merges, forks, spoiled helpers.
+  `project.create`. Anything else is "unconfirmed", another folder than the one written down is "moved". Without this an agent could
+  point any project at a bot's folder. Nothing is said in the chat; the bot's Activity tab then has a line and a click under Advanced, which
+  shows the folders and is refused when they changed meanwhile or another live project has that folder. Only that click and a
+  successful tool call write a bot down: counting must not, or an agent could have itself confirmed.
+- The chat: the owner started it, or a schedule of the bot's project did. `createdBy` alone is not enough; the command that made the
+  thread must not be an agent's (`mcp:`, `command:mcp:`). Never a helper's, a linked machine's, a workflow's, or one T3 imported from
+  its first version. An archived or deleted chat is none.
 
-Traps in T3's data (attacks in `identity.integration.test.ts` and `history.integration.test.ts`, which also pin the fields and commands they
-hang on; the pins go by name, and T3's internal commands are not exported, so a merge that adds a way to write into a thread needs a look):
+**Removed by the owner on 2026-12-02: judging what came into a chat.** Until then a message from another chat, agent or machine, a pull request
+watch, an edited queue or answer, a merge, or an unconfirmed schedule turned bot tools off in that chat, with a notice and a click to
+allow them again, and schedules were "trusted" one by one. The chat and the turn were both tried as the unit. The owner wants none of it: a bot's
+own chats and scheduled runs always have the bot tools. Do not bring it back in another form. Limits for tools that act (bot messages) have to
+work without switching tools off and without asking again and again: by permission level, the lowest mode of the chain, counts and
+pauses, and a question about the one thing that is about to happen. So whatever is written into a bot's chat can have the
+bot use its tools, and a tool that acts must be safe with that. `confirmed_schedule`, `confirmed_before` and `covered` in the database are
+left as they were and not read (also not tidied); activity lines of that time stay in the file and are not listed.
 
-- `createdBy: "user"` is also on scheduled runs of owner-made tasks (which any agent may edit), on guest text, on imports
-  and on answers to questions.
-- `t3_queue edit` rewrites the owner's waiting message and the row still says the owner wrote it; `t3_pending_request respond` leaves no
-  name at all. Both are found in the command receipts. The parent's own answer to its helper's question looks the same, so it ends bot tools too.
-- A pull request watch, which any agent can put on any thread, has the same kind as a provider's own monitor; the latter is
-  `creationSource: "provider"` without a pull request.
-- T3 writes `forkedFrom` on a helper's chat too. `run.userMessageId` changes when a turn is restarted; messages are read by run.
-- A run's `ordinal` is given when its message is queued, and any agent may move messages in the queue.
-
-What it can't see: a provider's own helper agents and shells count as the bot; `/goal`, model, title, skills and MCP servers an agent
-sets; pages, files and chats the bot reads itself; a conversation the owner imported over ACP (no message rows); an agent that drives
-a browser signed in as the owner; and a shell can do anything (PLAN 3.10). Identity only keeps others from speaking as a bot.
-
-**Trusted schedules** (`confirmed_schedule`, the whole terms). What **ran** is compared with what was trusted, never the live row, which any agent
-can edit, fire and edit back: the words; for a chat the schedule started also the model, the modes of the first attempt (`startedModes`) and
-`worktreePath === null`. In a chat that already exists T3 uses that chat's mode and model, so there only the words and the chat. Only runs in the bot's own folder
-can be trusted: T3 makes up a worktree's path and branch for each run. The live row only decides what the page says ("not confirmed", "changed").
-Saving on the bot's page trusts what was sent, if the answer is that; T3's own Settings and the phone app can't, so those say "Changed since you confirmed it". A
-web address is trusted by the click only. Confirming a schedule anew keeps the earlier terms (`confirmed_before`) for messages written before that moment (the last 50). Left open: an agent can fire a
-trusted schedule early or often (the breaker counts), switch `fresh_session` on or off for a run, choose the model of the chat it runs in, and with full
-access move the bot's folder away, fire, and move it back.
+Where a thread comes from is judged by what must not be there, so a test in `identity.integration.test.ts` pins the fields; a merge that adds one
+needs a look. What it can't see: a provider's own helper agents and shells count as the bot, and a shell can do anything (PLAN 3.10).
 
 **Offering the tools.** `McpServer.visibility` asks on every list and call; it only hides. Harnesses that search for tools
 (`tool_search`) may find the name from any thread; calling it there still says there is no such tool. `bot_list` gives names,

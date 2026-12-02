@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import { isReasoningSelect, selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
+import { ProviderDriverKind, type EnvironmentId, type ModelSelection } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 
 import { useEnvironmentSettings } from "../../../hooks/useSettings";
@@ -7,8 +8,10 @@ import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../../mode
 import { providerInstanceEntriesFor } from "../../../providerInstances";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../../state/server";
 import { ProviderModelPicker } from "../../chat/ProviderModelPicker";
-import { getTraitsSectionVisibility, TraitsPicker } from "../../chat/TraitsPicker";
+import { TraitsPicker, useTraitsSelection } from "../../chat/TraitsPicker";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../../settings/settingsLayout";
+import { Label } from "../../ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 
 interface BotModelProps {
   readonly environmentId: EnvironmentId;
@@ -68,20 +71,48 @@ export function BotModelPicker(props: BotModelProps) {
   );
 }
 
-/** Whether the chosen model has an effort, thinking, or other option to set. */
-export function useBotModelHasOptions(
-  props: Pick<BotModelProps, "environmentId" | "value" | "fallback">,
-): boolean {
+/** Only the chosen model's effort, under its own label. Nothing for a model without one. */
+export function BotEffortField(props: BotModelProps & { readonly label: string }) {
   const { shown, entry, options } = useBotModelChoice(props);
-  if (shown === null || entry === undefined) return false;
-  return getTraitsSectionVisibility({
-    provider: entry.driverKind,
-    models: entry.models,
-    model: shown.model,
+  const traits = useTraitsSelection({
+    provider: entry?.driverKind ?? ProviderDriverKind.make("none"),
+    models: entry?.models ?? [],
+    model: shown?.model,
     modelOptions: options,
     allowPromptInjectedEffort: false,
     includePlanAgent: selectsPlanAgent(options),
-  }).hasAnyControls;
+    onModelOptionsChange: (next) => {
+      if (shown !== null) {
+        props.onChange(createModelSelection(shown.instanceId, shown.model, next));
+      }
+    },
+  });
+  const effort = traits.selectDescriptors.find(isReasoningSelect);
+  const choices = effort === undefined ? [] : selectableProviderOptionChoices(effort);
+  if (effort === undefined || traits.modelIsUnavailable || choices.length === 0) return null;
+  const value = traits.selectValue(effort);
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Label render={<span />}>{props.label}</Label>
+      <Select
+        value={value}
+        onValueChange={(next) => {
+          if (next !== null) traits.changeSelect(effort, next);
+        }}
+      >
+        <SelectTrigger size="sm" className="w-36" aria-label={props.label}>
+          <SelectValue>{traits.currentLabel(effort)}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          {choices.map((choice) => (
+            <SelectItem key={choice.id} value={choice.id}>
+              {choice.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
+  );
 }
 
 /** The chosen model's effort, thinking, and other options. Shows nothing when it has none. */

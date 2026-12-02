@@ -33,12 +33,12 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 
 import { BotActivityPanel } from "./activity/BotActivityPanel";
-import { BotToolsNotice } from "./activity/BotToolsNotice";
 import { BotFace } from "./faces/BotFace";
 import type { FaceMood } from "./faces/faceSpec";
 import { BOT_MOOD_WORD } from "./bots/botCopy";
 import { botChatPane, botConnection } from "./bots/botChatPane";
 import { resolveBotMood } from "./bots/botMood";
+import { useBotPanelOpen } from "./bots/botPanel";
 import { BotSchedulePanel } from "./bots/BotSchedulePanel";
 import { BotSettingsPanel } from "./bots/BotSettingsPanel";
 import { BotWaitingNotice } from "./bots/BotWaitingNotice";
@@ -105,8 +105,7 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
   const identities = useEnvironmentIdentities();
   const machineLabel =
     identities.find((entry) => entry.environmentId === bot.environmentId)?.label ?? "";
-  // Where the panel covers the chat, a bot should still open on its chat.
-  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia(NARROW_QUERY).matches);
+  const [panelOpen, setPanelOpen] = useBotPanelOpen();
   const [tab, setTab] = useState<Tab>("schedule");
   const [openThreadId, setOpenThreadId] = useState<ThreadId | null>(null);
   const mainThreadId = (bot.file.mainThreadId as ThreadId | null) ?? null;
@@ -114,7 +113,8 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
 
   const openThread = (threadId: ThreadId) => {
     setOpenThreadId(threadId);
-    if (window.matchMedia(NARROW_QUERY).matches) setPanelOpen(false);
+    // There the panel covers the chat.
+    if (panelOpen && window.matchMedia(NARROW_QUERY).matches) setPanelOpen(false);
   };
 
   // The bot's files are the source of truth and may have been edited outside the app.
@@ -153,7 +153,6 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
-      <BotToolsNotice bot={bot} threadId={shownThreadId} onNewChat={() => setOpenThreadId(null)} />
       <BotWaitingNotice
         bot={bot}
         // On a narrow screen the panel covers the chat, so its question is not on screen either.
@@ -211,11 +210,7 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
                   onOpen={openThread}
                 />
               ) : tab === "activity" ? (
-                <BotActivityPanel
-                  bot={bot}
-                  onOpenThread={openThread}
-                  onNewChat={() => setOpenThreadId(null)}
-                />
+                <BotActivityPanel bot={bot} onOpenThread={openThread} />
               ) : (
                 // Starts over once the file is read, so a remembered one is never saved over it.
                 <BotSettingsPanel key={`${bot.file.id}:${bot.loaded}`} bot={bot} />
