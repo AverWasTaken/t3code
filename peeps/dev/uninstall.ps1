@@ -2,13 +2,16 @@
 # everything else on the PC stay as they are.
 param([Parameter(Mandatory)][string]$Root, [switch]$Yes)
 . (Join-Path $PSScriptRoot 'common.ps1')
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $title = 'Uninstall Peeps Dev'
+# a message from a script without a window of its own can open behind everything else
+$front = New-Object Windows.Forms.Form
+$front.TopMost = $true
 $testData = if ($env:PEEPS_DEV_HOME) { $env:PEEPS_DEV_HOME } else { Join-Path $env:USERPROFILE '.peeps-dev' }
 if (-not $Yes) {
   $answer = [Windows.Forms.MessageBox]::Show(
-    "Remove Peeps Dev and everything you did in it?`n`nYour normal Peeps and its bots and threads are not touched.",
+    $front, "Remove Peeps Dev and everything you did in it?`n`nYour normal Peeps and its bots and threads are not touched.",
     $title, 'YesNo', 'Question', 'Button2')
   if ($answer -ne 'Yes') { exit }
 }
@@ -23,10 +26,23 @@ function Remove-Folder([string]$Path) {
   # rd removes links without following them, and copes with the long paths in node_modules
   for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $Path); $i++) {
     & { $ErrorActionPreference = 'SilentlyContinue'; & cmd.exe /d /c "rd /s /q `"\\?\$Path`" 2>nul" | Out-Null }
+    [Windows.Forms.Application]::DoEvents()
     if (Test-Path -LiteralPath $Path) { Start-Sleep -Seconds 1 }
   }
   -not (Test-Path -LiteralPath $Path)
 }
+
+$front.Text = $title
+$front.ClientSize = New-Object Drawing.Size 340, 70
+$front.FormBorderStyle = 'FixedDialog'
+$front.ControlBox = $false
+$front.StartPosition = 'CenterScreen'
+$busy = New-Object Windows.Forms.Label
+$busy.Text = 'Removing Peeps Dev. This takes about a minute.'
+$busy.Dock = 'Fill'
+$busy.TextAlign = 'MiddleCenter'
+$front.Controls.Add($busy)
+if (-not $Yes) { $front.Show(); $front.Refresh() }
 
 $failed = @()
 try {
@@ -68,10 +84,11 @@ try {
   $failed += $_.Exception.Message
 }
 
+$front.Hide()
 if (-not $Yes) {
   if ($failed.Count -eq 0) {
-    [void][Windows.Forms.MessageBox]::Show('Peeps Dev has been removed.', $title, 'OK', 'Information')
+    [void][Windows.Forms.MessageBox]::Show($front, 'Peeps Dev has been removed.', $title, 'OK', 'Information')
   } else {
-    [void][Windows.Forms.MessageBox]::Show("Some files could not be removed because another program is using them. Restart your PC and run this again.`n`n$($failed -join "`n")", $title, 'OK', 'Warning')
+    [void][Windows.Forms.MessageBox]::Show($front, "Some files could not be removed because another program is using them. Restart your PC and run this again.`n`n$($failed -join "`n")", $title, 'OK', 'Warning')
   }
 } elseif ($failed.Count -gt 0) { throw ($failed -join '; ') }
