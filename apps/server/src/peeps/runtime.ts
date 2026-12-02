@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -13,6 +14,7 @@ import * as Audit from "./audit.ts";
 import { botFolderName, isBotProject } from "./botFolder.ts";
 import { openDatabase, PeepsDatabaseError, type PeepsDatabase } from "./database.ts";
 import type { Foreign } from "./history.ts";
+import { makeLimits } from "./limits.ts";
 import { makeIdentity, type BotStanding, type Refusal } from "./identity.ts";
 import {
   canBeTrusted,
@@ -32,6 +34,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const MAX_BOTS = 100;
 const MAX_CHATS = 30;
 const MAX_FOREIGN = 50;
+const TICK = "15 seconds";
 
 export interface ListedBot {
   readonly id: string;
@@ -122,7 +125,8 @@ const make = Effect.gen(function* () {
         try: () =>
           db.all<{ id: string }>(
             `SELECT project_id AS id FROM bot UNION SELECT project_id FROM confirmed_schedule
-             UNION SELECT project_id FROM covered`,
+             UNION SELECT project_id FROM covered UNION SELECT project_id FROM bot_policy
+             UNION SELECT project_id FROM bot_pause UNION SELECT project_id FROM start`,
           ),
         catch: asBusy,
       });
@@ -133,6 +137,7 @@ const make = Effect.gen(function* () {
             db.run("DELETE FROM bot WHERE project_id = ?", id);
             db.run("DELETE FROM confirmed_schedule WHERE project_id = ?", id);
             db.run("DELETE FROM covered WHERE project_id = ?", id);
+            limits.forget(db, id);
           }
         },
         catch: asBusy,
@@ -215,6 +220,22 @@ const make = Effect.gen(function* () {
         return new Map(rows.map((row) => [row.item, row.sha]));
       }),
   });
+
+  const limits = makeLimits(upstream, { query, look, trusted });
+
+  // Not before T3 has put its own runs in order after a start.
+  yield* upstream.ready.pipe(
+    Effect.andThen(
+      limits.tick.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("peeps could not check its bots", { cause }),
+        ),
+        Effect.repeat(Schedule.spaced(TICK)),
+      ),
+    ),
+    Effect.catchCause(() => Effect.void),
+    Effect.forkScoped,
+  );
 
   /** The owner's clicks, one at a time: each one checks what it is about and then writes. */
   const clicks = yield* Semaphore.make(1);
@@ -393,6 +414,7 @@ const make = Effect.gen(function* () {
     }),
 
     listBots,
+    limits,
 
     /** What the owner sees before they agree to what others wrote into a chat. Never writes. */
     chatQuestion,

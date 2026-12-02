@@ -1,8 +1,11 @@
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  CommandId,
+  MessageId,
   isOrchestrationV2WorkActive,
   ProjectId,
+  ScheduledTaskId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ConversationMessage,
@@ -16,8 +19,10 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -33,7 +38,9 @@ import * as ServerConfig from "../config.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 
 // This file is the only one in Peeps that imports upstream services, so an upstream change breaks here.
 export * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -95,6 +102,28 @@ const toProject = (row: ProjectStore.ProjectRow): Project => ({
   deleted: row.deletedAt !== null,
 });
 
+/** A message that may have started or steered a turn, as little of it as counting needs. */
+export interface NewMessage {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly at: number;
+}
+
+export interface WorkingRun {
+  readonly id: RunId;
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly queued: boolean;
+}
+
+const MessageRow = Schema.Struct({ id: Schema.String, thread: Schema.String, at: Schema.String });
+const RunRow = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  project: Schema.String,
+  status: Schema.String,
+});
+
 /** Two plain columns, so the raw reads share one check that the tables still look as expected. */
 const Row = Schema.Struct({ type: Schema.String, at: Schema.String });
 
@@ -104,12 +133,101 @@ const make = Effect.gen(function* () {
   const events = yield* EventStore.EventStoreV2;
   const schedules = yield* ScheduledTaskService.ScheduledTaskService;
   const sql = yield* SqlClient.SqlClient;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const { baseDir, stateDir } = yield* ServerConfig.ServerConfig;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
   const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row));
+  const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow));
+  const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow));
 
   return {
     baseDir,
     stateDir,
+    /** T3 has put its own runs in order after a start. */
+    ready: startup.awaitCommandReady.pipe(wrap("whether the server is ready")),
+    /**
+     * Threads something happened in, deleted and archived ones too: an agent may archive its thread,
+     * and what it started still counts.
+     */
+    threadsTouched: (ids: readonly ProjectId[], since: string) =>
+      sql`
+        SELECT thread_id AS "type", project_id AS "at"
+        FROM orchestration_v2_projection_threads
+        WHERE ${sql.in("project_id", ids)} AND updated_at >= ${since}
+      `.pipe(
+        Effect.flatMap(decodeRows),
+        Effect.map((rows): readonly ThreadId[] => rows.map((row) => row.type as ThreadId)),
+        wrap("the bots' threads"),
+      ),
+    /** Messages the owner did not plainly type. The owner's are left to the database. */
+    newMessages: (threadIds: readonly ThreadId[], since: string) =>
+      sql`
+        SELECT message_id AS "id", thread_id AS "thread", created_at AS "at"
+        FROM orchestration_v2_projection_messages
+        WHERE ${sql.in("thread_id", threadIds)} AND role = 'user' AND created_at >= ${since}
+          AND NOT (
+            json_extract(payload_json, '$.createdBy') = 'user'
+            AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
+            AND json_extract(payload_json, '$.scheduledTaskId') IS NULL
+            AND json_extract(payload_json, '$.senderThreadId') IS NULL
+            AND json_extract(payload_json, '$.linkedSender') IS NULL
+            AND json_extract(payload_json, '$.context.guest') IS NULL
+          )
+      `.pipe(
+        Effect.flatMap(decodeMessages),
+        Effect.map((rows): readonly NewMessage[] =>
+          rows.map((row) => ({
+            id: row.id,
+            threadId: row.thread as ThreadId,
+            at: Date.parse(row.at),
+          })),
+        ),
+        wrap("the bots' messages"),
+      ),
+    /** Runs of these projects that work or wait their turn, in archived threads too. */
+    workingRuns: (ids: readonly ProjectId[]) =>
+      ids.length === 0
+        ? Effect.succeed<readonly WorkingRun[]>([])
+        : sql`
+            SELECT run.run_id AS "id", run.thread_id AS "thread", thread.project_id AS "project",
+                   run.status AS "status"
+            FROM orchestration_v2_projection_threads AS thread
+            JOIN orchestration_v2_projection_runs AS run ON run.thread_id = thread.thread_id
+            WHERE ${sql.in("thread.project_id", ids)}
+              AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+          `.pipe(
+            Effect.flatMap(decodeRuns),
+            Effect.map((rows): readonly WorkingRun[] =>
+              rows.map((row) => ({
+                id: row.id as RunId,
+                threadId: row.thread as ThreadId,
+                projectId: row.project as ProjectId,
+                queued: row.status === "queued",
+              })),
+            ),
+            wrap("running bots"),
+          ),
+    /** Ends one turn, or takes one out of the queue. The words stay in the chat. */
+    stopRun: (run: WorkingRun, commandId: string, reason: string) =>
+      threads
+        .interruptThread({
+          projectId: run.projectId,
+          threadId: run.threadId,
+          runId: run.id,
+          commandId: CommandId.make(commandId),
+          reason,
+        })
+        .pipe(
+          Effect.map((result) => result.type === "interrupt_requested"),
+          wrap("a turn to stop"),
+        ),
+    /** Changes on and off only; T3 keeps everything else of the schedule as it is. */
+    switchTask: (id: string, enabled: boolean) =>
+      schedules
+        .setEnabled({ id: ScheduledTaskId.make(id), enabled })
+        .pipe(Effect.asVoid, wrap("a schedule to switch")),
     thread: (id: ThreadId) => projections.findThread(id).pipe(wrap("a thread")),
     activeRunId: (id: ThreadId) =>
       projections.getThreadShell(id).pipe(
@@ -133,6 +251,29 @@ const make = Effect.gen(function* () {
         ),
         wrap("a thread's messages"),
       ),
+    runMessages: (threadId: ThreadId, runId: RunId) =>
+      projections
+        .getThreadRecords(threadId, ["messages"], {
+          messageRunIds: [runId],
+          messageRoles: ["user"],
+        })
+        .pipe(
+          Effect.map(({ messages }): readonly Message[] =>
+            messages.filter((message) => message.role === "user" && message.runId === runId),
+          ),
+          wrap("a run's messages"),
+        ),
+    messagesById: (threadId: ThreadId, ids: readonly string[]) =>
+      projections
+        .getThreadRecords(threadId, ["messages"], {
+          messageIds: ids.map((id) => MessageId.make(id)),
+        })
+        .pipe(
+          Effect.map(({ messages }): readonly Message[] =>
+            messages.filter((message) => ids.includes(message.id)),
+          ),
+          wrap("a thread's messages"),
+        ),
     /** The modes the run's first turn had, undefined when T3 did not write them down. */
     startedModes: (threadId: ThreadId, runId: RunId) =>
       projections.getThreadRecords(threadId, ["attempts"], { runIds: [runId] }).pipe(
@@ -231,6 +372,7 @@ const make = Effect.gen(function* () {
         Effect.map((rows) => rows.map((row) => ({ type: row.type, id: row.at }))),
         wrap("a project's commands"),
       ),
+    hasBotsFolder: fs.exists(path.join(baseDir, "bots")).pipe(Effect.orElseSucceed(() => true)),
     projects: projects.list().pipe(
       Effect.map((rows): readonly Project[] => rows.map(toProject)),
       wrap("the projects"),

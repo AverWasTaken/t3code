@@ -50,4 +50,42 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (thread_id, item)
   ) STRICT;
   `,
+  `
+  CREATE TABLE bot_policy (
+    project_id TEXT PRIMARY KEY,
+    preset TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    messages TEXT NOT NULL,
+    schedules TEXT NOT NULL,
+    turns_a_day INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE bot_pause (
+    project_id TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    count INTEGER,
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE paused_schedule (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    was TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id)
+  ) STRICT;
+  CREATE TABLE start (
+    message_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    source_name TEXT,
+    at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX start_project ON start (project_id, at);
+  CREATE TABLE counted_from (
+    project_id TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+  ) STRICT;
+  `,
 ];

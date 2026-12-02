@@ -8,7 +8,13 @@ export type AuditKind =
   | "bot.list"
   | "bot.refused"
   | "chat.covered"
-  | "schedule.trusted";
+  | "schedule.trusted"
+  | "schedule.off"
+  | "policy.set"
+  | "bot.paused"
+  | "bot.resumed"
+  | "run.stopped"
+  | "message.dropped";
 
 export interface AuditEntry {
   readonly projectId: string;
@@ -27,6 +33,7 @@ export interface AuditRow {
   readonly threadId: string | null;
   readonly kind: string;
   readonly result: string;
+  readonly target: string | null;
 }
 
 const KEEP_DAYS = 90;
@@ -60,7 +67,7 @@ export function page(
 ) {
   const limit = Math.max(1, Math.min(MAX_PAGE, options.limit));
   const rows = db.all<AuditRow>(
-    `SELECT id, at, thread_id AS "threadId", kind, result FROM audit
+    `SELECT id, at, thread_id AS "threadId", kind, result, target FROM audit
      WHERE project_id = ? AND id < ? ORDER BY id DESC LIMIT ?`,
     projectId,
     options.before ?? Number.MAX_SAFE_INTEGER,

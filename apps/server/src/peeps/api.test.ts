@@ -32,8 +32,26 @@ const project = {
   deleted: false,
 };
 const asked: string[] = [];
+const clicks: string[] = [];
 let database: "ready" | "newer" = "ready";
+const clicked = (what: string) =>
+  Effect.sync(() => {
+    clicks.push(what);
+    return { result: "ok" } as const;
+  });
+const limits = {
+  setPreset: (id: string, preset: string) => clicked(`preset ${id} ${preset}`),
+  setPolicyText: (id: string, text: string) => clicked(`policy ${id} ${text}`),
+  pause: (id: string) => clicked(`pause ${id}`),
+  resume: (id: string) => clicked(`resume ${id}`),
+  leaveOff: (id: string, taskId: string) => clicked(`leave ${id} ${taskId}`),
+  pauseAll: Effect.suspend(() => clicked("pause all")),
+  resumeAll: Effect.suspend(() => clicked("resume all")),
+  summary: () => Effect.succeed([]),
+  standing: () => Effect.succeed({}),
+} as unknown as PeepsRuntime["Service"]["limits"];
 const layerRuntime = Layer.mock(PeepsRuntime)({
+  limits,
   bot: (id) => Effect.succeed(id === project.id ? project : null),
   activityOf: (_, options) =>
     Effect.suspend(() => {
@@ -52,8 +70,8 @@ const layerRuntime = Layer.mock(PeepsRuntime)({
     }),
 });
 
-const clicks: string[] = [];
 const layerClicks = Layer.mock(PeepsRuntime)({
+  limits,
   bot: (id) => Effect.succeed(id === project.id ? project : null),
   confirmBot: (_, seen) =>
     Effect.sync(() => {
@@ -165,6 +183,8 @@ it.live("every route needs a sign-in, and one that may read", () =>
       for (const path of [
         `${PATH}/activity`,
         `${PATH}/identity`,
+        `${PATH}/standing`,
+        "/api/peeps/bots",
         "/api/peeps/anything",
         "/api/peeps/",
       ]) {
@@ -274,6 +294,13 @@ const SEEN = {
 };
 const CLICKS = [
   [`${PATH}/confirm`, { folder: "pip", known: null }],
+  [`${PATH}/preset`, { preset: "careful", seen: null }],
+  [`${PATH}/policy`, { text: "x", seen: null }],
+  [`${PATH}/pause`, {}],
+  [`${PATH}/resume`, {}],
+  [`${PATH}/leave-off`, { taskId: "scheduled-task:1" }],
+  ["/api/peeps/pause-all", {}],
+  ["/api/peeps/resume-all", {}],
   ["/api/peeps/chats/thread%3A1/cover", { digest: "abc" }],
   ["/api/peeps/schedules/scheduled-task%3A1/trust", { seen: SEEN }],
 ] as const;
@@ -317,7 +344,7 @@ it.live("a click needs a session that may act, its own origin and JSON", () =>
           const form = { ...bearer(owner), "content-type": "text/plain" };
           assert.equal(yield* status(form), 400, "another site's form");
           assert.equal(yield* status(bearer(owner), "{"), 400, path);
-          assert.equal(yield* status(bearer(owner), "{}"), 400, path);
+          if (body !== "{}") assert.equal(yield* status(bearer(owner), "{}"), 400, path);
           assert.equal(yield* status(bearer(owner), `{"x":"${"x".repeat(600_000)}"}`), 400, path);
           assert.lengthOf(clicks, 0, "nothing got through");
           assert.equal(yield* status(bearer(owner)), 200, path);

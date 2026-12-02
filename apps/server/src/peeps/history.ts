@@ -59,7 +59,7 @@ const OWN_WORK: ReadonlySet<string> = new Set([
 ]);
 
 /** Who a message speaks for, from T3's own fields. Anything that is not clearly allowed is refused. */
-function messageKind(message: Message, run: Run): MessageKind {
+export function messageKind(message: Message, run: Run): MessageKind {
   const refused = (why: Refusal): MessageKind => ({ kind: "refused", why });
   if (message.linkedSender !== undefined || message.workflowScript !== undefined) {
     return refused("another-agent-wrote");
