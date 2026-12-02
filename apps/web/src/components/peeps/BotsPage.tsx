@@ -15,7 +15,7 @@ import { BOT_MOOD_COPY } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 
-export const BOTS_PAGE_COPY = {
+const BOTS_PAGE_COPY = {
   title: msg("Bots", { $context: "page of named AI helpers" }),
   newBot: msg("New bot"),
   emptyTitle: msg("Make a bot"),

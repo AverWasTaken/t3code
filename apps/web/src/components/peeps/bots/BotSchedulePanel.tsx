@@ -36,7 +36,7 @@ import {
 import { findBotTemplate } from "./botTemplates";
 import { defaultBotModel } from "./createBot";
 
-export const BOT_SCHEDULE_COPY = {
+const BOT_SCHEDULE_COPY = {
   heading: msg("Schedule"),
   intro: msg("Have the bot repeat a job on its own. Each run starts a new thread."),
   promptLabel: msg("What should it do each time?"),

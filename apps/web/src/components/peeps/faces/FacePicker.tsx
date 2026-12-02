@@ -24,7 +24,7 @@ import {
 } from "./faceSpec";
 
 // Every visible string in the picker, in one place for copy review.
-export const FACE_PICKER_COPY = {
+const FACE_PICKER_COPY = {
   previewLabel: msg("Face for {name}"),
   previewLabelUnnamed: msg("Bot face"),
   styleLabel: msg("Face style"),

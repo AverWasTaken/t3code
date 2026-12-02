@@ -17,7 +17,7 @@ export type BotScheduleDraft =
     }
   | { readonly kind: "hours"; readonly everyHours: number };
 
-export const WEEKDAYS = [1, 2, 3, 4, 5] as const;
+const WEEKDAYS = [1, 2, 3, 4, 5] as const;
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
 export const DEFAULT_BOT_SCHEDULE: BotScheduleDraft = {

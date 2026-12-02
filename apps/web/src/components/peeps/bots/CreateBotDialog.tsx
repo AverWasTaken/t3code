@@ -41,7 +41,7 @@ import { BotModelPicker } from "./BotModelPicker";
 import { BOT_TEMPLATES, type BotTemplate } from "./botTemplates";
 import { createBot, defaultBotModel } from "./createBot";
 
-export const CREATE_BOT_COPY = {
+const CREATE_BOT_COPY = {
   title: msg("New bot"),
   steps: [
     msg("Face", { $context: "create-bot step: pick the bot's face" }),

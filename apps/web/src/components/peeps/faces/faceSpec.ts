@@ -45,10 +45,10 @@ const STYLE_BY_DIR = { A: "mochi", B: "jelly", C: "critter" } as const satisfies
   FaceStyle
 >;
 
-export const faceDirOf = (style: FaceStyle): FaceDir => DIR_BY_STYLE[style];
+const faceDirOf = (style: FaceStyle): FaceDir => DIR_BY_STYLE[style];
 export const faceStyleOf = (spec: Pick<FaceSpec, "dir">): FaceStyle => STYLE_BY_DIR[spec.dir];
 
-export function hash(text: string): number {
+function hash(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -57,7 +57,7 @@ export function hash(text: string): number {
   return h >>> 0;
 }
 
-export function rng(seed: number): () => number {
+function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -69,7 +69,7 @@ export function rng(seed: number): () => number {
 }
 
 // Strawberry, peach, apricot, lemon, matcha, mint, sky, periwinkle, lilac, bubblegum.
-export const FACE_HUES = [18, 45, 72, 100, 140, 175, 222, 265, 302, 345] as const;
+const FACE_HUES = [18, 45, 72, 100, 140, 175, 222, 265, 302, 345] as const;
 
 type FaceShapeFields = Omit<FaceSpec, "v" | "seed" | "dir" | "hue" | "speed">;
 
@@ -122,9 +122,6 @@ function generate(seed: number, dir: FaceDir): FaceSpec {
   return { v: 2, seed, dir, hue, ...GENERATORS[dir](r), speed: 1 };
 }
 
-export const specFromSeed = (seed: number, style: FaceStyle): FaceSpec =>
-  generate(seed >>> 0, faceDirOf(style));
-
 const nameSeed = (name: string, dir: FaceDir, variant: number) =>
   hash(dir + ":" + name.trim().toLowerCase() + (variant ? "#" + variant : ""));
 
@@ -147,13 +144,6 @@ export const randomFaceSpec = (seedText: string): FaceSpec =>
 /** Variant `n` of a stored face in the same style, for when the seed text is gone. */
 export const rerollFaceSpec = (spec: FaceSpec, n: number): FaceSpec =>
   generate(hash(`${spec.dir}:${spec.seed}#${n}`), spec.dir);
-
-export const faceVariants = (
-  seedText: string,
-  style: FaceStyle,
-  start: number,
-  count: number,
-): FaceSpec[] => Array.from({ length: count }, (_, i) => specFromName(seedText, style, start + i));
 
 type NumericField =
   | "width"
@@ -245,16 +235,16 @@ export function bodyColor(spec: Pick<FaceSpec, "hue">, faded = false): string {
   return `oklch(${lemon ? 0.89 : 0.84} ${lemon ? 0.12 : 0.1} ${spec.hue})`;
 }
 
-export const edgeColor = (spec: Pick<FaceSpec, "hue">) => `oklch(0.6 0.11 ${spec.hue})`;
+const edgeColor = (spec: Pick<FaceSpec, "hue">) => `oklch(0.6 0.11 ${spec.hue})`;
 
-export const FACE_INK = "#2b2230";
+const FACE_INK = "#2b2230";
 const TONGUE = "#f08aa0";
 const BLUSH = "oklch(0.74 0.14 12)";
 
-export const CX = 50;
-export const CY = 60;
-export const R = 31;
-export const RAYS = 48;
+const CX = 50;
+const CY = 60;
+const R = 31;
+const RAYS = 48;
 
 export function bodyPoints(spec: Pick<FaceSpec, "round" | "width" | "sit" | "drop">): Float32Array {
   const out = new Float32Array(RAYS * 2);
@@ -318,7 +308,7 @@ const pose = (p: Partial<FacePose> & Pick<FacePose, "eyes" | "mouth">): FacePose
   ...p,
 });
 
-export const FACE_POSES: Record<FaceMood, FacePose> = {
+const FACE_POSES: Record<FaceMood, FacePose> = {
   idle: pose({ eyes: "open", mouth: "rest" }),
   thinking: pose({ eyes: "open", mouth: "o", gaze: [0.55, -0.75] }),
   working: pose({ eyes: "open", mouth: "rest", gaze: [0, 0.45] }),
@@ -590,7 +580,7 @@ function topperGroups(spec: FaceSpec, pts: Float32Array, lod: FaceLod, fill: str
 const HEAD_RADIUS = 24;
 
 /** Where a feature lands for a gaze; pure so an animation clock can call it per frame. */
-export function projectFeature(
+function projectFeature(
   feature: Pick<FaceFeature, "kind" | "x0" | "y0">,
   gaze: readonly [number, number],
   eyeScale = 1,
@@ -612,7 +602,7 @@ export function projectFeature(
   };
 }
 
-export const leanTransform = (gaze: readonly [number, number]) =>
+const leanTransform = (gaze: readonly [number, number]) =>
   `translate(${(gaze[0] * 1.4).toFixed(2)} ${(gaze[1] * 0.7).toFixed(2)})`;
 
 export function faceGeometry(spec: FaceSpec, mood: FaceMood, lod: FaceLod): FaceGeometry {

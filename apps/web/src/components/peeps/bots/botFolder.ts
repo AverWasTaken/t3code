@@ -1,6 +1,6 @@
 /** Folder and path rules for bots. Paths belong to the bot's machine, which may be Windows. */
 
-export const BOTS_FOLDER_NAME = "bots";
+const BOTS_FOLDER_NAME = "bots";
 
 const separatorOf = (path: string) => (path.includes("\\") && !path.includes("/") ? "\\" : "/");
 

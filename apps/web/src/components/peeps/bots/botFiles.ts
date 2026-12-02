@@ -7,9 +7,9 @@ export interface BotFolderFile {
 }
 
 export const SOUL_FILE_NAME = "SOUL.md";
-export const MEMORY_FILE_NAME = "MEMORY.md";
-export const AGENTS_FILE_NAME = "AGENTS.md";
-export const CLAUDE_FILE_NAME = "CLAUDE.md";
+const MEMORY_FILE_NAME = "MEMORY.md";
+const AGENTS_FILE_NAME = "AGENTS.md";
+const CLAUDE_FILE_NAME = "CLAUDE.md";
 
 const DEFAULT_HOW_I_WORK = [
   "I check my memory before I start, so I don't ask the same thing twice.",
@@ -46,7 +46,7 @@ export function soulMarkdown(input: {
 }
 
 /** Standing instructions. Codex reads only this file, so it points at the soul and memory. */
-export function agentsMarkdown(name: string): string {
+function agentsMarkdown(name: string): string {
   return `# Standing instructions
 
 You are ${name}, a Peeps bot. This folder is your home: it holds who you are and what you remember.
@@ -78,10 +78,10 @@ A message from one of your schedules starts a fresh thread in this folder. Do th
 }
 
 /** Claude reads CLAUDE.md and its imports when a session starts. */
-export const claudeMarkdown = () =>
+const claudeMarkdown = () =>
   [`@${AGENTS_FILE_NAME}`, `@${SOUL_FILE_NAME}`, `@${MEMORY_FILE_NAME}`, ""].join("\n");
 
-export function memoryMarkdown(createdOn: string, purpose: string): string {
+function memoryMarkdown(createdOn: string, purpose: string): string {
   const firstLine = purpose.trim().split("\n")[0] ?? "";
   return `# Memory\n\n- ${createdOn}: I was created. What I am for: ${firstLine}\n`;
 }

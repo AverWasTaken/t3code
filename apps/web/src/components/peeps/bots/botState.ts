@@ -32,7 +32,7 @@ export interface PeepsBot {
   readonly broken: boolean;
 }
 
-export const botKey = (environmentId: EnvironmentId, projectId: ProjectId) =>
+const botKey = (environmentId: EnvironmentId, projectId: ProjectId) =>
   `${environmentId}:${projectId}`;
 
 /** `bot.json` reads. Refreshed after the app writes the file and when a bot page opens. */
@@ -61,7 +61,7 @@ const botsRootAtom = Atom.family((environmentId: EnvironmentId) =>
   ).pipe(Atom.withLabel(`peeps:bots-root:${environmentId}`)),
 );
 
-export const isBotProject = (
+const isBotProject = (
   project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
   botsRoot: string | null,
 ) => isInBotsRoot(project.workspaceRoot, botsRoot);
@@ -81,7 +81,7 @@ const botProjectKeysAtom = Atom.make(
     new Set(get(botProjectsAtom).map((project) => botKey(project.environmentId, project.id))),
 ).pipe(Atom.withLabel("peeps:bot-project-keys"));
 
-export const botsAtom = Atom.make((get): readonly PeepsBot[] =>
+const botsAtom = Atom.make((get): readonly PeepsBot[] =>
   get(botProjectsAtom).flatMap((project): PeepsBot[] => {
     const result = get(botFileAtomFor(project));
     const read = AsyncResult.getOrElse(result, () => null);
@@ -122,13 +122,6 @@ export function useBot(environmentId: EnvironmentId, projectId: ProjectId): Peep
     bots.find((bot) => bot.environmentId === environmentId && bot.projectId === projectId) ?? null
   );
 }
-
-export const useBotsRoot = (environmentId: EnvironmentId | null) =>
-  useAtomValue(environmentId === null ? EMPTY_ROOT_ATOM : botsRootAtom(environmentId));
-
-const EMPTY_ROOT_ATOM = Atom.make((): string | null => null).pipe(
-  Atom.withLabel("peeps:bots-root:none"),
-);
 
 /** Threads of one bot, newest first. */
 export function useBotThreads(bot: Pick<PeepsBot, "environmentId" | "projectId"> | null) {

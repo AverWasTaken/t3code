@@ -37,7 +37,7 @@ import { BotSettingsPanel } from "./bots/BotSettingsPanel";
 import { refreshBotFile, useBot, useBotMood, useBotThreads, type PeepsBot } from "./bots/botState";
 import { defaultBotModel, saveBotFile } from "./bots/createBot";
 
-export const BOT_PAGE_COPY = {
+const BOT_PAGE_COPY = {
   missing: msg("This bot is no longer on this machine, or its machine is offline."),
   allBots: msg("All bots"),
   panel: msg("Schedule, runs, and settings"),

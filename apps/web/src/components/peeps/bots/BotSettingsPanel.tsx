@@ -20,7 +20,7 @@ import { SOUL_FILE_NAME } from "./botFiles";
 import { botFileQuery, type PeepsBot } from "./botState";
 import { defaultBotModel, saveBotFile, writeBotFile } from "./createBot";
 
-export const BOT_SETTINGS_COPY = {
+const BOT_SETTINGS_COPY = {
   face: msg("Face"),
   name: msg("Name"),
   soul: msg("Personality and job"),
