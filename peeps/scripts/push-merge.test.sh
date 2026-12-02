@@ -99,7 +99,7 @@ refuse "changed file" "is not the plain merge of its parents"
 setup; upstream up.txt new; merge; echo evil > "$dir/runner/.github/workflows/evil.yml"; amend; tested
 refuse "added workflow" "is not the plain merge of its parents"
 
-setup; upstream up.txt new; merge; commit "$dir/runner" evil.txt "evil [skip ci]" > /dev/null; tested
+setup; upstream up.txt new; merge; commit "$dir/runner" evil.txt evil > /dev/null; git -C "$dir/runner" commit -q --amend -m evil -m "[skip ci]"; tested
 refuse "commit on top" "does not have two parents"
 
 setup; upstream up.txt new; merge; git -C "$dir/runner" commit -q --amend -m "no marker"; tested
@@ -108,20 +108,35 @@ refuse "message without [skip ci]" "lacks [skip ci]"
 setup; upstream a.txt theirs; person a.txt ours; git -C "$dir/runner" fetch -q origin peeps; git -C "$dir/runner" checkout -q FETCH_HEAD; base="$(tip)"
 git -C "$dir/runner" fetch -q upstream main; up="$(git -C "$dir/runner" rev-parse FETCH_HEAD)"
 git -C "$dir/runner" merge -q "$up" > /dev/null || true
-echo mixed > "$dir/runner/a.txt"; git -C "$dir/runner" add -A; git -C "$dir/runner" commit -qm "resolved [skip ci]"; tested
+echo mixed > "$dir/runner/a.txt"; git -C "$dir/runner" add -A; git -C "$dir/runner" commit -qm resolved -m "[skip ci]"; tested
 refuse "hand-resolved conflict" "a conflict in a file that isn't generated"
 
 setup; git -C "$dir/up" checkout -q -b side; commit "$dir/up" side.txt side > /dev/null; git -C "$dir/up" push -q origin side
 git -C "$dir/runner" fetch -q upstream side; up="$(git -C "$dir/runner" rev-parse FETCH_HEAD)"
-git -C "$dir/runner" merge -q --no-ff -m "x [skip ci]" "$up"; tested
+git -C "$dir/runner" merge -q --no-ff -m x -m "[skip ci]" "$up"; tested
 refuse "parent that is not on upstream main" "is on neither upstream main nor peeps"
 
 setup; upstream up.txt new; git -C "$dir/runner" fetch -q upstream main; up="$(git -C "$dir/runner" rev-parse FETCH_HEAD)"
-commit "$dir/runner" evil.txt evil > /dev/null; git -C "$dir/runner" merge -q --no-ff -m "x [skip ci]" "$up"; tested
+commit "$dir/runner" evil.txt evil > /dev/null; git -C "$dir/runner" merge -q --no-ff -m x -m "[skip ci]" "$up"; tested
 refuse "parent that was never on peeps" "was never on peeps"
 
-setup; upstream .github/workflows/peeps-evil.yml new; merge
-refuse "upstream adds a peeps workflow" "upstream changes Peeps' own scripts or workflows"
+setup; upstream .github/workflows/evil.yml new; upstream .github/workflows/peeps-evil.yml new; upstream up.txt new; merge; bundle; verify; push
+check "workflows upstream adds are left out" "$rc $(git -C "$dir/remote" ls-tree -r --name-only peeps .github | tr '\n' ' ')$(tip)" "0 .github/workflows/peeps-push.yml $merged"
+upstream .github/workflows/evil.yml changed; merge; base="$(tip)"; bundle; verify; push
+check "later edits to them too" "$rc $(git -C "$dir/remote" ls-tree -r --name-only peeps .github | tr '\n' ' ')$(tip)" "0 .github/workflows/peeps-push.yml $merged"
+setup; upstream .github/workflows/evil.yml new; merge
+git -C "$dir/runner" checkout -q "$up" -- .github/workflows/evil.yml; amend; tested
+refuse "a workflow upstream adds, kept" "it adds a workflow file"
+setup; mkdir -p "$dir/up/.github/workflows"; upstream .github/workflows/old.yml old; git -C "$dir/person" pull -q --no-rebase --no-edit "$dir/upstream" main; git -C "$dir/person" push -q origin peeps
+base="$(tip)"; git -C "$dir/runner" fetch -q origin peeps; git -C "$dir/runner" checkout -q FETCH_HEAD
+git -C "$dir/up" mv .github/workflows/old.yml .github/workflows/renamed.yml; upstream up.txt new; merge; bundle; verify
+check "a workflow upstream renames is left out" "$rc $(git -C "$dir/runner" ls-tree -r --name-only HEAD .github | tr '\n' ' ')" "0 .github/workflows/peeps-push.yml "
+
+setup; upstream up.txt new; merge
+printf 'tree %s\nparent %s\nparent %s\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\nencoding UTF-7\n\n+AFs-skip ci+AF0-\n' "$(git -C "$dir/runner" rev-parse 'HEAD^{tree}')" "$base" "$up" > "$dir/raw"
+git -C "$dir/runner" checkout -q "$(git -C "$dir/runner" hash-object -t commit -w "$dir/raw")"; tested
+refuse "[skip ci] hidden behind an encoding" "the commit has an encoding"
+
 setup; upstream peeps/evil.sh new; merge
 refuse "upstream adds a peeps script" "upstream changes Peeps' own scripts or workflows"
 
