@@ -256,7 +256,8 @@ export class Git {
         ["--work-tree", tree, "add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"],
         { env, input: changed.join("\0") },
       );
-      const treeId = await this.out(["write-tree"], { env });
+      // missing-ok: without it git downloads every file of the repo, .repos too, just to look at it
+      const treeId = await this.out(["write-tree", "--missing-ok"], { env });
       const date = `${await this.out(["show", "-s", "--format=%ct", source])} +0000`;
       const identity = { NAME: "Peeps Dev", EMAIL: "peeps-dev@localhost", DATE: date };
       const who: Env = {};
