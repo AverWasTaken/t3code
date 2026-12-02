@@ -6,7 +6,12 @@ import * as NodePath from "node:path";
 import type * as Electron from "electron";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { HIDDEN_TICK_MS, startBackground, UPDATE_REMINDER_MS } from "./backgroundApp.ts";
+import {
+  HIDDEN_TICK_MS,
+  PAGE_ANSWER_MS,
+  startBackground,
+  UPDATE_REMINDER_MS,
+} from "./backgroundApp.ts";
 import { SIGN_IN_ENTRY } from "./signIn.ts";
 
 type Listener = (...args: any[]) => void;
@@ -65,6 +70,8 @@ function setUp(
     parent: unknown = null;
     focused = 0;
     readonly contents = new Emitter();
+    readonly sent: [string, boolean | null][] = [];
+    minimized = false;
     readonly mainFrame: { url: string };
     readonly webContents: any;
     constructor(url: string) {
@@ -75,11 +82,16 @@ function setUp(
         getType: () => "window",
         mainFrame: this.mainFrame,
         owner: this,
+        send: (channel: string, startAtSignIn: boolean | null) =>
+          this.sent.push([channel, startAtSignIn]),
         on: (event: string, listener: Listener) => this.contents.on(event, listener),
       };
     }
     isDestroyed = () => this.destroyed;
-    isMinimized = () => false;
+    isMinimized = () => this.minimized;
+    restore = () => {
+      this.minimized = false;
+    };
     getParentWindow = () => this.parent;
     show = () => undefined;
     focus = () => {
@@ -140,11 +152,12 @@ function setUp(
       this.balloons.push(balloon);
     };
   }
-  const handlers = new Map<string, (event: any, value?: unknown) => unknown>();
+  const handlers = new Map<string, (event: any, ...values: any[]) => unknown>();
   const answers: { response: number; checkboxChecked: boolean }[] = [];
   const dialogs: any[] = [];
   let clock = 1_800_000_000_000;
   const ticks = new Set<() => void>();
+  const waits = new Set<{ at: number; run: () => void }>();
   const server = { pid: 100 as number | null };
   const updates = new Emitter();
   const preloads: string[] = [];
@@ -179,6 +192,12 @@ function setUp(
     offerSignIn: input.offerSignIn ?? true,
     readServerPid: () => server.pid,
     now: () => clock,
+    returnLink: (value) => (value.startsWith(`${ORIGIN}/settings/`) ? value : undefined),
+    after: (ms, run) => {
+      const waiting = { at: clock + ms, run };
+      waits.add(waiting);
+      return () => waits.delete(waiting);
+    },
     every: (_ms, run) => {
       ticks.add(run);
       return () => ticks.delete(run);
@@ -202,7 +221,25 @@ function setUp(
     advance: (ms: number) => {
       clock += ms;
       for (const tick of ticks) tick();
+      for (const waiting of waits) {
+        if (waiting.at > clock) continue;
+        waits.delete(waiting);
+        waiting.run();
+      }
     },
+    /** A page that shows no question, as on a page that is still loading: the native box. */
+    closeNatively: (window: FakeWindow) => {
+      window.close();
+      for (const waiting of waits) {
+        waits.delete(waiting);
+        waiting.run();
+      }
+    },
+    page: (window: FakeWindow, channel: string, ...values: unknown[]) =>
+      handlers.get(`peeps:background:${channel}`)!(
+        { sender: window.webContents, senderFrame: window.mainFrame },
+        ...values,
+      ),
     openWindow: (url = `${ORIGIN}/chat`) => {
       const window = new FakeWindow(url);
       windows.push(window);
@@ -223,17 +260,167 @@ const settle = async () => {
   for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
 };
 
-describe("closing the window the first time", () => {
+describe("the question in the page", () => {
+  const asked = (input: Parameters<typeof setUp>[0] = {}) => {
+    const t = setUp(input);
+    const window = t.openWindow();
+    window.close();
+    return { t, window };
+  };
+
+  it("asks the page first, with the tick as it is, and waits for the owner", () => {
+    const { t, window } = asked();
+    expect(window.destroyed).toBe(false);
+    expect(window.sent).toEqual([["peeps:background:ask-close", false]]);
+    expect(t.page(window, "can-show-close-question", true)).toBe(true);
+    t.advance(60 * 60_000);
+    expect(t.dialogs).toEqual([]);
+    expect(t.app.quit).not.toHaveBeenCalled();
+  });
+
+  it("keeps running with the tick", () => {
+    const { t, window } = asked();
+    t.page(window, "can-show-close-question", true);
+    t.page(window, "answer-close-question", "keep", true);
+    expect(window.destroyed).toBe(true);
+    expect(t.saved()).toEqual({ close: "keep", signInPath: EXE });
+    expect(t.hide()).toBe(true);
+  });
+
+  it("closes Peeps, and leaves it open on cancel", () => {
+    const closing = asked();
+    closing.t.page(closing.window, "can-show-close-question", true);
+    closing.t.page(closing.window, "answer-close-question", "close", false);
+    expect(closing.t.app.quit).toHaveBeenCalledOnce();
+    const { t, window } = asked();
+    t.page(window, "can-show-close-question", true);
+    t.page(window, "answer-close-question", "cancel", true);
+    expect(window.destroyed).toBe(false);
+    expect(t.entries).toEqual([]);
+    window.close();
+    expect(window.sent).toHaveLength(2);
+  });
+
+  it("falls back at once when the page has no question to show", () => {
+    const { t, window } = asked();
+    expect(t.page(window, "can-show-close-question", false)).toBe(false);
+    expect(t.dialogs).toHaveLength(1);
+    t.advance(PAGE_ANSWER_MS);
+    expect(t.dialogs).toHaveLength(1);
+  });
+
+  it("falls back when the page is silent, and then no longer lets it show one", () => {
+    const { t, window } = asked();
+    t.advance(PAGE_ANSWER_MS - 1);
+    expect(t.dialogs).toEqual([]);
+    t.advance(1);
+    expect(t.dialogs).toHaveLength(1);
+    expect(t.page(window, "can-show-close-question", true)).toBe(false);
+    t.page(window, "answer-close-question", "close", true);
+    expect(t.app.quit).not.toHaveBeenCalled();
+    expect(t.entries).toEqual([]);
+  });
+
+  it("notices a page that hangs after it showed the question, on the next X", () => {
+    const { t, window } = asked();
+    t.page(window, "can-show-close-question", true);
+    window.close();
+    expect(window.sent).toHaveLength(2);
+    t.advance(PAGE_ANSWER_MS);
+    expect(t.dialogs).toHaveLength(1);
+  });
+
+  it("comes in time however often X is pressed", () => {
+    const { t, window } = asked();
+    t.advance(PAGE_ANSWER_MS - 100);
+    window.close();
+    t.advance(100);
+    expect(t.dialogs).toHaveLength(1);
+  });
+
+  it.each(["reload", "crash"])("takes no answer after a %s of the page that showed it", (what) => {
+    const { t, window } = asked();
+    t.page(window, "can-show-close-question", true);
+    const sameDocument = { isMainFrame: true, isSameDocument: true };
+    window.contents.emit("did-start-navigation", sameDocument);
+    if (what === "crash") window.contents.emit("render-process-gone");
+    else window.contents.emit("did-start-navigation", { ...sameDocument, isSameDocument: false });
+    t.page(window, "answer-close-question", "close", true);
+    expect(t.app.quit).not.toHaveBeenCalled();
+    expect(t.entries).toEqual([]);
+    window.close();
+    expect(window.sent).toHaveLength(2);
+  });
+
+  it("still asks in the native box when the page reloads before it answered", () => {
+    const { t, window } = asked();
+    window.contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    t.advance(PAGE_ANSWER_MS);
+    expect(t.dialogs).toHaveLength(1);
+  });
+
+  it("asks nobody once the window is gone", () => {
+    const { t, window } = asked();
+    window.destroy();
+    window.emit("closed");
+    t.advance(PAGE_ANSWER_MS);
+    expect(t.dialogs).toEqual([]);
+  });
+
+  it("stays quiet when Peeps quits meanwhile", () => {
+    const { t } = asked();
+    t.app.emit("before-quit");
+    t.advance(PAGE_ANSWER_MS);
+    expect(t.dialogs).toEqual([]);
+  });
+
+  it("brings a minimized window back to ask", () => {
+    const t = setUp();
+    const window = t.openWindow();
+    window.minimized = true;
+    window.close();
+    expect(window.minimized).toBe(false);
+    expect(window.focused).toBe(1);
+  });
+
+  it("takes no answer it did not ask for, from another window, or of another kind", () => {
+    const unasked = setUp();
+    const open = unasked.openWindow();
+    unasked.page(open, "answer-close-question", "close", true);
+    expect(unasked.page(open, "can-show-close-question", true)).toBe(false);
+    expect(unasked.app.quit).not.toHaveBeenCalled();
+    expect(unasked.dialogs).toEqual([]);
+
+    const { t, window } = asked();
+    const other = t.openWindow();
+    expect(t.page(other, "can-show-close-question", true)).toBe(false);
+    t.page(window, "answer-close-question", "close", true);
+    expect(t.page(window, "can-show-close-question", true)).toBe(true);
+    t.page(other, "answer-close-question", "close", true);
+    for (const [answer, tick] of [
+      ["quit", true],
+      ["close", "yes"],
+      [{}, true],
+      ["keep", undefined],
+    ]) {
+      expect(() => t.page(window, "answer-close-question", answer, tick)).toThrow();
+    }
+    expect(t.app.quit).not.toHaveBeenCalled();
+    expect(t.entries).toEqual([]);
+  });
+});
+
+describe("the native question on the first close", () => {
   it("asks, keeps the window open meanwhile, and asks once", async () => {
     const t = setUp();
     const window = t.openWindow();
-    window.close();
-    window.close();
+    t.closeNatively(window);
+    t.closeNatively(window);
     expect(window.destroyed).toBe(false);
     expect(t.dialogs).toHaveLength(1);
     expect(t.dialogs[0]).toMatchObject({
-      message: "Your bots keep working in the background",
-      buttons: ["Keep running", "Close Peeps instead"],
+      message: "Keep your bots running after you close this window?",
+      buttons: ["Keep bots running", "Close and stop bots"],
       checkboxChecked: false,
     });
     await settle();
@@ -243,7 +430,7 @@ describe("closing the window the first time", () => {
     const t = setUp();
     t.answers.push({ response: 0, checkboxChecked: false });
     const window = t.openWindow();
-    window.close();
+    t.closeNatively(window);
     await settle();
     expect(window.destroyed).toBe(true);
     expect(t.saved()).toEqual({ close: "keep", signInPath: null });
@@ -257,7 +444,7 @@ describe("closing the window the first time", () => {
   it("closes Peeps when told to, and never asks again", async () => {
     const t = setUp();
     t.answers.push({ response: 1, checkboxChecked: false });
-    t.openWindow().close();
+    t.closeNatively(t.openWindow());
     await settle();
     expect(t.app.quit).toHaveBeenCalledOnce();
     expect(t.saved()).toMatchObject({ close: "close" });
@@ -267,7 +454,7 @@ describe("closing the window the first time", () => {
   it("writes the sign-in entry only when ticked", async () => {
     const t = setUp();
     t.answers.push({ response: 0, checkboxChecked: true });
-    t.openWindow().close();
+    t.closeNatively(t.openWindow());
     await settle();
     expect(t.entries).toEqual([{ name: SIGN_IN_ENTRY, path: EXE, scope: "user", enabled: true }]);
     expect(t.saved()).toEqual({ close: "keep", signInPath: EXE });
@@ -277,12 +464,12 @@ describe("closing the window the first time", () => {
     const t = setUp();
     t.answers.push({ response: 2, checkboxChecked: true });
     const window = t.openWindow();
-    window.close();
+    t.closeNatively(window);
     await settle();
     expect(window.destroyed).toBe(false);
     expect(t.entries).toEqual([]);
     expect(t.hide()).toBe(false);
-    window.close();
+    t.closeNatively(window);
     expect(t.dialogs).toHaveLength(2);
   });
 
@@ -299,7 +486,7 @@ describe("closing the window the first time", () => {
     second.contents.emit("did-create-window", popup);
     popup.close();
     expect(t.dialogs).toEqual([]);
-    second.close();
+    t.closeNatively(second);
     expect(t.dialogs).toHaveLength(1);
   });
 
@@ -307,11 +494,11 @@ describe("closing the window the first time", () => {
     const signingOut = setUp();
     const open = signingOut.openWindow();
     open.emit("query-session-end", {});
-    open.close();
+    signingOut.closeNatively(open);
     expect(open.destroyed).toBe(true);
     const quitting = setUp();
     quitting.app.emit("before-quit");
-    quitting.openWindow().close();
+    quitting.closeNatively(quitting.openWindow());
     expect([...signingOut.dialogs, ...quitting.dialogs]).toEqual([]);
     expect(quitting.hide()).toBe(false);
   });
@@ -320,7 +507,7 @@ describe("closing the window the first time", () => {
     const t = setUp({ offerSignIn: false });
     t.answers.push({ response: 0, checkboxChecked: true });
     const window = t.openWindow();
-    window.close();
+    t.closeNatively(window);
     await settle();
     expect(t.dialogs[0]).not.toHaveProperty("checkboxLabel");
     const next = t.openWindow();
@@ -334,7 +521,7 @@ describe("closing the window the first time", () => {
 
   it("asks again when the saved choice cannot be read", () => {
     const t = setUp({ saved: "{ not json" });
-    t.openWindow().close();
+    t.closeNatively(t.openWindow());
     expect(t.dialogs).toHaveLength(1);
   });
 });
@@ -347,7 +534,7 @@ describe("the tray", () => {
     t.app.on("activate", activated);
     t.hide({ openMain });
     t.tray.emit("click");
-    t.app.emit("second-instance");
+    t.app.emit("second-instance", {}, ["Peeps.exe"]);
     t.item("Open Peeps").click();
     expect(openMain).toHaveBeenCalledTimes(3);
     expect(activated).toHaveBeenCalledTimes(3);
@@ -356,6 +543,33 @@ describe("the tray", () => {
     t.tray.emit("click");
     expect(openMain).toHaveBeenCalledTimes(3);
     expect(window.focused).toBe(1);
+  });
+
+  it("follows a sign-in's link back once there is a window, and only then", () => {
+    const t = setUp({ saved: { close: "keep" } });
+    const link = `${ORIGIN}/settings/providers`;
+    const seen: unknown[] = [];
+    t.hide();
+    t.app.emit("second-instance", {}, ["Peeps.exe", "--flag", link]);
+    t.app.on("second-instance", (_event: unknown, argv: unknown) => seen.push(argv));
+    const splash = t.openWindow("data:text/html,splash");
+    splash.emit("show");
+    expect(seen).toEqual([]);
+    const window = t.openWindow();
+    window.emit("show");
+    window.emit("show");
+    expect(seen).toEqual([[link]]);
+    t.hide();
+    t.app.emit("second-instance", {}, ["Peeps.exe", "https://evil.example/settings/providers"]);
+    t.openWindow().emit("show");
+    expect(seen).toHaveLength(2);
+    // Nobody saw a page in between, so the link is not followed later.
+    t.hide();
+    t.app.emit("second-instance", {}, ["Peeps.exe", link]);
+    t.openWindow("data:text/html,splash").emit("show");
+    t.hide();
+    t.openWindow().emit("show");
+    expect(seen).toHaveLength(3);
   });
 
   it("turns keeping on and off, and off while hidden brings the window back", () => {
@@ -375,7 +589,7 @@ describe("the tray", () => {
   it("quits through the app's own quit and takes its icon away", () => {
     const t = setUp({ saved: { close: "keep" } });
     t.hide();
-    t.item("Quit").click();
+    t.item("Quit and stop bots").click();
     expect(t.app.quit).toHaveBeenCalledOnce();
     t.app.emit("will-quit");
     expect(t.tray.destroyed).toBe(true);
@@ -614,12 +828,13 @@ describe("the settings bridge", () => {
     expect(NodeFS.readFileSync(t.preloads[0]!, "utf8")).toBe(before);
   });
 
-  it("gives the page three calls, and only on the app's own address", () => {
+  it("gives the page five calls, and only on the app's own address", async () => {
     const t = setUp();
     const source = NodeFS.readFileSync(t.preloads[0]!, "utf8");
-    const run = (location: { protocol: string; host: string }, framed: boolean) => {
+    const run = (location: { protocol: string; host: string }, framed: boolean, show = true) => {
       const exposed: Record<string, any> = {};
       const sent: unknown[][] = [];
+      const asks = new Emitter();
       const window: any = { location };
       window.top = framed ? {} : window;
       new Function("require", "window", source)(
@@ -627,15 +842,23 @@ describe("the settings bridge", () => {
           contextBridge: {
             exposeInMainWorld: (name: string, value: unknown) => (exposed[name] = value),
           },
-          ipcRenderer: { invoke: (...args: unknown[]) => sent.push(args) },
+          ipcRenderer: {
+            on: (channel: string, listener: Listener) => asks.on(channel, listener),
+            invoke: async (...args: unknown[]) => {
+              sent.push(args);
+              return show;
+            },
+          },
         }),
         window,
       );
-      return { exposed, sent };
+      return { exposed, sent, asks };
     };
     const own = run({ protocol: "peeps:", host: "app" }, false);
     expect(Object.keys(own.exposed)).toEqual(["peepsDesktop"]);
     expect(Object.keys(own.exposed.peepsDesktop)).toEqual([
+      "onCloseQuestion",
+      "answerCloseQuestion",
       "readBackground",
       "setKeepRunning",
       "setStartAtSignIn",
@@ -646,6 +869,32 @@ describe("the settings bridge", () => {
       ["peeps:background:set-keep-running", false],
       ["peeps:background:set-start-at-sign-in", false],
     ]);
+    own.sent.length = 0;
+    own.exposed.peepsDesktop.answerCloseQuestion("C:\\evil.exe", "yes");
+    own.exposed.peepsDesktop.answerCloseQuestion("close", true);
+    expect(own.sent).toEqual([
+      ["peeps:background:answer-close-question", "cancel", false],
+      ["peeps:background:answer-close-question", "close", true],
+    ]);
+    own.sent.length = 0;
+    const heard: unknown[] = [];
+    own.asks.emit("peeps:background:ask-close", { sender: "never passed on" }, false);
+    const stop = own.exposed.peepsDesktop.onCloseQuestion((asked: unknown) => heard.push(asked));
+    own.asks.emit("peeps:background:ask-close", { sender: "never passed on" }, true);
+    await settle();
+    stop();
+    own.asks.emit("peeps:background:ask-close", { sender: "never passed on" }, true);
+    await settle();
+    expect(own.sent.map(([, can]) => can)).toEqual([false, true, false]);
+    expect(heard).toEqual([{ startAtSignIn: true }]);
+    heard.length = 0;
+    const late = run({ protocol: "peeps:", host: "app" }, false, false);
+    late.exposed.peepsDesktop.onCloseQuestion((asked: unknown) => heard.push(asked));
+    late.asks.emit("peeps:background:ask-close", {}, true);
+    await settle();
+    // The native box took over: a dialog that is still drawn goes away.
+    expect(heard).toEqual([null]);
+    expect(run({ protocol: "peeps:", host: "app" }, true).asks.listeners.size).toBe(0);
     expect(run({ protocol: "peeps:", host: "app" }, true).exposed).toEqual({});
     expect(run({ protocol: "https:", host: "app" }, false).exposed).toEqual({});
     expect(run({ protocol: "peeps:", host: "app.evil" }, false).exposed).toEqual({});

@@ -83,11 +83,14 @@ Not a service. The app stays, hidden, with the same bundled server, so there is 
   macOS and Linux `keepRunning` is false and upstream's line decides, as before (`lifecycle.test.ts`).
 - Peeps Dev is not packaged, so closing its window exits and its launcher sees it. `PEEPS_BACKGROUND_TEST=1` turns the tray
   on there for testing. It never writes a sign-in entry.
-- The question on the first close is a native box from the main process: it works when the page hangs, and it is one
-  modal on the window that closes. The choice is in `%APPDATA%\peeps\peeps-background.json`. Without a choice, and
-  without a tray icon, nothing is ever hidden.
+- The question on the first close is a T3 dialog in the page (`CloseQuestion`, in the sidebar's Bots section). The main process
+  asks; the preload answers at once whether the page can show it. Without one (the welcome page) or without an answer in
+  3 s (hung, not loaded) it is a native box instead, and the page can no longer show or answer it. Once the
+  dialog shows, each press on X asks again, so a page that hangs later is noticed too. The choice is in `%APPDATA%\peeps\peeps-background.json`. Without a choice, and without a tray icon, nothing is
+  ever hidden.
 - Opening: a second start or the tray emits `activate` and asks for the main window by name, because `activate` opens
-  nothing while the server is down.
+  nothing while the server is down. A sign-in's link back (`peeps://app/settings/...`) that comes while hidden is handed to
+  upstream again once the window shows; `brand.ts` swaps the scheme T3 accepts there, nothing else.
 - A server that crashes is started again by upstream, which then opens its window. While hidden, that window is destroyed
   before it shows unless the owner asked (tray, second start); the tray says what happened instead. Only one window per
   stop or restart, so the rare window that a shortcut or `peeps <folder>` asks for in those seconds may be the one taken
@@ -97,7 +100,7 @@ Not a service. The app stays, hidden, with the same bundled server, so there is 
   in Task Manager counts. The uninstaller clears it, updates don't (a macro `brand.ts` adds to `installer.nsh`).
 - Settings > General shows the rows of `PeepsSettings`, the one place for Peeps settings (later slices add rows there, not
   another upstream line). Upstream's preload is untouched: a second sandboxed preload, written before each window loads to
-  `%APPDATA%\peeps\peeps\settings-bridge.js`, gives the app's own top-level page three calls that take at most one boolean.
+  `%APPDATA%\peeps\peeps\settings-bridge.js`, gives the app's own top-level page five calls: on/off values, one listener, and one of three fixed answers.
   The main process refuses any sender that is not the app's own window, top frame and origin, and any window a page opened.
   The file is in the user's own profile and Electron reads it on every page load: whoever can change it can change the
   per-user install too. Move it into the app package before turning on asar integrity.

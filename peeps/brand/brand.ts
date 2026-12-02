@@ -265,6 +265,12 @@ export const EDITS: readonly Edit[] = [
     why: "Codex sign-in hands back to Peeps, not T3 Code",
   },
   {
+    file: "packages/shared/src/providerAuthReturnUrl.ts",
+    find: '["t3code:", "t3code-dev:"].includes(url.protocol) && url.host === "app"',
+    replace: `["${PEEPS.scheme}:", "${PEEPS.devScheme}:"].includes(url.protocol) && url.host === "app"`,
+    why: "a sign-in returns to the Peeps app (and no longer to T3 Code's); hosts and paths stay as they are",
+  },
+  {
     file: "packages/shared/src/cliRelease.ts",
     find: 'const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";',
     replace: `const CLI_RELEASE_REPOSITORY = "${PEEPS.repository}";`,
