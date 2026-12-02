@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../../../test/render";
+import { fakeTimers, render } from "../../../../test/render";
 import { BotFace } from "./BotFace";
 import { FacePicker } from "./FacePicker";
 import { FACE_STYLES, specFromName, type FaceSpec } from "./faceSpec";
@@ -62,6 +62,87 @@ describe("BotFace", () => {
     await using screen = await render(<BotFace spec={specFromName("Bo", "critter")} size={34} />);
 
     expect(screen.container.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+const MOTION_TIMERS = {
+  toFake: [
+    "setTimeout",
+    "clearTimeout",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
+    "performance",
+  ],
+} satisfies Parameters<typeof fakeTimers>[0];
+
+describe("BotFace motion", () => {
+  const svgOf = (screen: { container: HTMLElement }) => {
+    const svg = screen.container.querySelector("svg");
+    if (!svg) throw new Error("no face");
+    return svg;
+  };
+  /** Attribute writes made while `run` advances the clock. */
+  const writesDuring = (svg: SVGSVGElement, run: () => void) => {
+    const observer = new MutationObserver(() => {});
+    observer.observe(svg, { attributes: true, subtree: true });
+    run();
+    const records = observer.takeRecords();
+    observer.disconnect();
+    return records.length;
+  };
+  const eyesOf = (svg: SVGSVGElement) =>
+    [...svg.querySelectorAll("[data-face-feature]")].filter((g) => g.querySelector("circle"));
+
+  it("never moves with reduced motion, and moods still change the pose", async () => {
+    using _timers = fakeTimers(MOTION_TIMERS);
+    const realMatchMedia = window.matchMedia.bind(window);
+    using _reduced = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) =>
+        realMatchMedia(query.includes("prefers-reduced-motion") ? "all" : query),
+      );
+    const spec = specFromName("Momo", "mochi");
+    await using screen = await render(<BotFace spec={spec} size={96} mood="idle" />);
+    const svg = svgOf(screen);
+
+    expect(writesDuring(svg, () => vi.advanceTimersByTime(30_000))).toBe(0);
+
+    await screen.rerender(<BotFace spec={spec} size={96} mood="done" />);
+    expect(screen.container.firstElementChild).toHaveAttribute("data-mood", "done");
+    expect(svg.querySelector("[data-face-hop]")).not.toHaveAttribute("transform");
+    expect(writesDuring(svg, () => vi.advanceTimersByTime(30_000))).toBe(0);
+  });
+
+  it("blinks and glances an idle face only on its cues", async () => {
+    using _timers = fakeTimers(MOTION_TIMERS);
+    await using screen = await render(
+      <BotFace spec={specFromName("Bun", "mochi")} size={96} mood="idle" />,
+    );
+    const svg = svgOf(screen);
+
+    expect(writesDuring(svg, () => vi.advanceTimersByTime(2000))).toBe(0);
+    expect(writesDuring(svg, () => vi.advanceTimersByTime(10_000))).toBeGreaterThan(0);
+  });
+
+  it("hops into done, swaps to happy eyes, then stops drawing", async () => {
+    using _timers = fakeTimers(MOTION_TIMERS);
+    const spec = specFromName("Pip", "jelly");
+    await using screen = await render(<BotFace spec={spec} size={96} mood="working" />);
+    const svg = svgOf(screen);
+    expect(eyesOf(svg)).toHaveLength(2);
+
+    await screen.rerender(<BotFace spec={spec} size={96} mood="done" />);
+    expect(eyesOf(svg)).toHaveLength(0);
+    vi.advanceTimersByTime(300);
+    expect(svg.querySelector("[data-face-hop]")?.getAttribute("transform")).toMatch(/translate/);
+
+    vi.advanceTimersByTime(2000);
+    expect(svg.querySelector("[data-face-hop]")).not.toHaveAttribute("transform");
+    expect(svg.querySelector("[data-face-lean]")).toHaveAttribute(
+      "transform",
+      "translate(0.00 -0.14)",
+    );
+    expect(writesDuring(svg, () => vi.advanceTimersByTime(30_000))).toBe(0);
   });
 });
 

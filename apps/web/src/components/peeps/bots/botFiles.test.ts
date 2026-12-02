@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { specFromName } from "../faces/faceSpec";
 import { BOT_FILE_NAME, type BotFile } from "./botFile";
 import { initialBotFiles, purposeFromSoul, soulMarkdown } from "./botFiles";
-import { DAILY_SUMMARY_TEMPLATE } from "./botTemplates";
+import { BOT_TEMPLATES } from "./botTemplates";
 
 const bot: BotFile = {
   version: 1,
@@ -41,14 +41,16 @@ describe("a new bot's files", () => {
     expect(memory).toBe("# Memory\n\n- 2026-12-02: I was created. What I am for: Watch my PRs.\n");
   });
 
-  it("copies template skills for both Claude and Codex", () => {
-    const paths = initialBotFiles({
-      bot,
-      purpose: DAILY_SUMMARY_TEMPLATE.purpose,
-      template: DAILY_SUMMARY_TEMPLATE,
-    }).map((file) => file.relativePath);
-    expect(paths).toContain(".claude/skills/daily-summary/SKILL.md");
-    expect(paths).toContain(".agents/skills/daily-summary/SKILL.md");
+  it.each(BOT_TEMPLATES)("$id writes each skill where Claude and Codex look", (template) => {
+    const paths = initialBotFiles({ bot, purpose: template.purpose, template }).map(
+      (file) => file.relativePath,
+    );
+    for (const skill of template.skills) {
+      expect(skill.name).toMatch(/^[a-z0-9-]+$/);
+      expect(paths).toContain(`.claude/skills/${skill.name}/SKILL.md`);
+      expect(paths).toContain(`.agents/skills/${skill.name}/SKILL.md`);
+    }
+    expect(new Set(BOT_TEMPLATES.map((entry) => entry.id)).size).toBe(BOT_TEMPLATES.length);
   });
 
   it("finds the purpose as the first paragraph of the soul", () => {

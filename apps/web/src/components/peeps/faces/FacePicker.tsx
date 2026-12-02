@@ -168,7 +168,7 @@ export function FacePicker({ value, onChange, nameHint, seedText }: FacePickerPr
                   )}
                   onClick={() => onChange(variant)}
                 >
-                  <BotFace spec={i === selected ? value : variant} size={34} />
+                  <BotFace spec={i === selected ? value : variant} size={34} still />
                 </button>
               ))}
             </div>

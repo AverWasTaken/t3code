@@ -57,7 +57,7 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -366,6 +366,8 @@ export interface FaceGeometry {
   pose: FacePose;
   /** Squash transform for the whole body, around its base. */
   squash: string;
+  /** Lowest y of the body, the pivot for squash, hops and shakes. */
+  base: number;
   /** Gaze lean of body and features. */
   lean: string;
   body: { d: string; fill: string; stroke: string; strokeWidth: number; strokeOpacity: number };
@@ -379,6 +381,23 @@ export interface FaceGeometry {
 }
 
 const n2 = (v: number) => +v.toFixed(2);
+
+/** A body transform pivoting on the base centre; "" when it is the identity. */
+export function aroundBase(
+  base: number,
+  {
+    tx = 0,
+    ty = 0,
+    sx = 1,
+    sy = 1,
+    rot = 0,
+  }: Partial<Record<"tx" | "ty" | "sx" | "sy" | "rot", number>>,
+): string {
+  if (tx === 0 && ty === 0 && sx === 1 && sy === 1 && rot === 0) return "";
+  const move = tx === 0 && ty === 0 ? "" : `translate(${n2(tx)} ${n2(ty)}) `;
+  const turn = rot === 0 ? "" : ` rotate(${n2(rot)})`;
+  return `${move}translate(${CX} ${base})${turn} scale(${+sx.toFixed(4)} ${+sy.toFixed(4)}) translate(${-CX} ${-base})`;
+}
 
 function eyeShapes(
   kind: FaceEyes,
@@ -580,7 +599,7 @@ function topperGroups(spec: FaceSpec, pts: Float32Array, lod: FaceLod, fill: str
 const HEAD_RADIUS = 24;
 
 /** Where a feature lands for a gaze; pure so an animation clock can call it per frame. */
-function projectFeature(
+export function projectFeature(
   feature: Pick<FaceFeature, "kind" | "x0" | "y0">,
   gaze: readonly [number, number],
   eyeScale = 1,
@@ -602,7 +621,7 @@ function projectFeature(
   };
 }
 
-const leanTransform = (gaze: readonly [number, number]) =>
+export const leanTransform = (gaze: readonly [number, number]) =>
   `translate(${(gaze[0] * 1.4).toFixed(2)} ${(gaze[1] * 0.7).toFixed(2)})`;
 
 export function faceGeometry(spec: FaceSpec, mood: FaceMood, lod: FaceLod): FaceGeometry {
@@ -667,18 +686,15 @@ export function faceGeometry(spec: FaceSpec, mood: FaceMood, lod: FaceLod): Face
 
   let base = CY;
   for (let i = 1; i < pts.length; i += 2) base = Math.max(base, pts[i] ?? base);
-  const [sqx, sqy] = p.squash;
-  const squash =
-    sqx === 1 && sqy === 1
-      ? ""
-      : `translate(${CX} ${n2(base)}) scale(${sqx} ${sqy}) translate(${-CX} ${n2(-base)})`;
+  base = n2(base);
 
   return {
     lod,
     viewBox: lod < 2 ? "13 17 74 74" : "0 0 100 100",
     shadow: lod === 2,
     pose: p,
-    squash,
+    squash: aroundBase(base, { sx: p.squash[0], sy: p.squash[1] }),
+    base,
     lean: leanTransform(p.gaze),
     body: {
       d,

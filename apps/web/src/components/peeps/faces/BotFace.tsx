@@ -1,7 +1,8 @@
-import { useId, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useRef, type CSSProperties } from "react";
 
 import { cn } from "~/lib/utils";
 
+import { attachFaceMotion, type FaceMotionHandle } from "./faceClock";
 import {
   cachedFaceGeometry,
   faceLod,
@@ -22,6 +23,8 @@ export interface BotFaceProps {
   className?: string;
   /** Accessible name. Without it the face is decorative and hidden from screen readers. */
   title?: string;
+  /** Never animate, e.g. a grid of small choices. Moods still change the pose. */
+  still?: boolean;
 }
 
 function Shape({ shape }: { shape: FaceShape }) {
@@ -64,6 +67,7 @@ export function BotFace({
   showStatusDot = true,
   className,
   title,
+  still = false,
 }: BotFaceProps) {
   // useId can contain characters that break url(#...) references.
   const id = `bf${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -72,6 +76,26 @@ export function BotFace({
   const dot = showStatusDot ? g.pose.dot : null;
   const dotSize = Math.min(28, Math.max(9, Math.round(size * 0.26)));
   const ring = Math.max(1.5, dotSize * 0.18);
+  const dots = g.thinkDots && size > 48;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const motionRef = useRef<FaceMotionHandle | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this face with the shared animation clock until unmount
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const handle = attachFaceMotion(svg);
+    motionRef.current = handle;
+    return () => {
+      handle.detach();
+      motionRef.current = null;
+    };
+  }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the new pose to the clock before paint so it tweens from the blend on screen
+  useLayoutEffect(() => {
+    motionRef.current?.update({ geometry: g, mood, dots, still });
+  }, [g, mood, dots, still]);
 
   return (
     <span
@@ -83,10 +107,14 @@ export function BotFace({
       data-mood={mood}
     >
       <svg
+        ref={svgRef}
         viewBox={g.viewBox}
         width={size}
         height={size}
-        className="block overflow-visible"
+        className={cn(
+          "block overflow-visible",
+          !still && "motion-safe:[&_*]:transition-[fill] motion-safe:[&_*]:duration-420",
+        )}
         aria-hidden="true"
         focusable="false"
       >
@@ -106,50 +134,53 @@ export function BotFace({
         {g.shadow ? (
           <ellipse cx="50" cy="94" rx="25" ry="2.8" className="fill-foreground" opacity={0.075} />
         ) : null}
-        <g transform={g.squash || undefined}>
-          <g transform={g.lean}>
-            <Groups groups={g.back} />
-            <path
-              d={g.body.d}
-              fill={g.body.fill}
-              stroke={g.body.stroke}
-              strokeWidth={g.body.strokeWidth}
-              strokeOpacity={g.body.strokeOpacity}
-            />
-            <path d={g.body.d} fill={`url(#${id}-shade)`} />
-            <ellipse
-              cx={g.highlight.cx}
-              cy={g.highlight.cy}
-              rx={g.highlight.rx}
-              ry={g.highlight.ry}
-              transform={`rotate(${g.highlight.rotate} ${g.highlight.cx} ${g.highlight.cy})`}
-              fill={`url(#${id}-hi)`}
-              opacity={g.highlight.opacity}
-            />
-            {g.sparkle ? (
-              <circle
-                cx={g.sparkle.cx}
-                cy={g.sparkle.cy}
-                r={g.sparkle.r}
-                className="fill-white"
-                opacity={0.8}
+        <g data-face-hop="">
+          <g data-face-squash="" transform={g.squash || undefined}>
+            <g data-face-lean="" transform={g.lean}>
+              <Groups groups={g.back} />
+              <path
+                d={g.body.d}
+                fill={g.body.fill}
+                stroke={g.body.stroke}
+                strokeWidth={g.body.strokeWidth}
+                strokeOpacity={g.body.strokeOpacity}
               />
-            ) : null}
-            {g.features.map((feature) => (
-              <g
-                key={`${feature.kind}${feature.x0}`}
-                transform={`translate(${feature.x} ${feature.y})`}
-              >
-                <g transform={`scale(${feature.sx} ${feature.sy})`}>
-                  <Shapes shapes={feature.shapes} />
+              <path d={g.body.d} fill={`url(#${id}-shade)`} />
+              <ellipse
+                cx={g.highlight.cx}
+                cy={g.highlight.cy}
+                rx={g.highlight.rx}
+                ry={g.highlight.ry}
+                transform={`rotate(${g.highlight.rotate} ${g.highlight.cx} ${g.highlight.cy})`}
+                fill={`url(#${id}-hi)`}
+                opacity={g.highlight.opacity}
+              />
+              {g.sparkle ? (
+                <circle
+                  cx={g.sparkle.cx}
+                  cy={g.sparkle.cy}
+                  r={g.sparkle.r}
+                  className="fill-white"
+                  opacity={0.8}
+                />
+              ) : null}
+              {g.features.map((feature) => (
+                <g
+                  key={`${feature.kind}${feature.x0}`}
+                  data-face-feature=""
+                  transform={`translate(${feature.x} ${feature.y})`}
+                >
+                  <g transform={`scale(${feature.sx} ${feature.sy})`}>
+                    <Shapes shapes={feature.shapes} />
+                  </g>
                 </g>
-              </g>
-            ))}
-            <Groups groups={g.front} />
+              ))}
+              <Groups groups={g.front} />
+            </g>
           </g>
         </g>
-        {g.thinkDots ? (
-          <g className="fill-muted-foreground" opacity={0.7}>
+        {dots ? (
+          <g data-face-dots="" className="fill-muted-foreground" opacity={0.7}>
             <circle cx="76" cy="18" r="1.8" />
             <circle cx="82.5" cy="11.5" r="2.4" />
             <circle cx="90" cy="5" r="3" />
