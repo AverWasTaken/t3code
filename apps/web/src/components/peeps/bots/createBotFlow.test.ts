@@ -26,6 +26,9 @@ function fakeMachine(existing: readonly string[] = [], overrides: Partial<BotCre
     createThread: async ({ threadId }) => {
       steps.push(`thread ${threadId}`);
     },
+    deleteProject: async (projectId) => {
+      steps.push(`delete ${projectId}`);
+    },
     newThreadId: () => "t1",
     newBotId: () => "b1",
     now: () => new Date("2026-12-02T09:00:00.000Z"),
@@ -79,14 +82,15 @@ describe("creating a bot", () => {
     expect(steps[0]).toBe("project C:\\Users\\J\\.peeps\\bots\\leo-3");
   });
 
-  it("writes no bot.json when the chat cannot be made", async () => {
-    const { ports, files } = fakeMachine([], {
+  it("writes no bot.json and unregisters the folder when the chat cannot be made", async () => {
+    const { ports, files, steps } = fakeMachine([], {
       createThread: async () => {
         throw new Error("offline");
       },
     });
     await expect(runBotCreation(request, ports)).rejects.toThrow("offline");
     expect(files.has("bot.json")).toBe(false);
+    expect(steps.at(-1)).toBe("delete p1");
   });
 
   it("refuses a machine that does not say where its projects live", async () => {

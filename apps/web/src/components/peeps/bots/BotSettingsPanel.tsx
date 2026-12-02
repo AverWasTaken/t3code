@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ModelSelection } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
 import { FolderOpenIcon } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
@@ -8,6 +9,8 @@ import { useId, useState } from "react";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
@@ -18,7 +21,7 @@ import type { FaceSpec } from "../faces/faceSpec";
 import { BotModelPicker } from "./BotModelPicker";
 import { SOUL_FILE_NAME } from "./botFiles";
 import { botFileQuery, type PeepsBot } from "./botState";
-import { defaultBotModel, saveBotFile, writeBotFile } from "./createBot";
+import { defaultBotModel, removeBotProject, saveBotFile, writeBotFile } from "./createBot";
 
 const BOT_SETTINGS_COPY = {
   face: msg("Face"),
@@ -37,6 +40,13 @@ const BOT_SETTINGS_COPY = {
   save: msg("Save"),
   saving: msg("Saving…"),
   saved: msg("Saved"),
+  remove: msg("Remove bot"),
+  removeHint: msg(
+    "Removes {name} from Peeps, with its chats and schedule. Its folder and files stay on disk.",
+  ),
+  removeConfirm: msg("Remove {name}"),
+  cancel: msg("Cancel"),
+  removing: msg("Removing…"),
 } as const;
 
 /** The bot's settings, all stored as files in its folder. */
@@ -134,6 +144,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
           {m(BOT_SETTINGS_COPY.openFolder)}
         </Button>
       </div>
+      <RemoveBotSection bot={bot} />
       {error === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">
           {error}
@@ -148,5 +159,64 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
         ) : null}
       </div>
     </section>
+  );
+}
+
+function RemoveBotSection({ bot }: { readonly bot: PeepsBot }) {
+  const m = useMessages();
+  const navigate = useNavigate();
+  const tasks = useEnvironmentQuery(
+    serverEnvironment.scheduledTasksLive({ environmentId: bot.environmentId, input: {} }),
+    m,
+  ).data?.tasks;
+  const deleteTask = useAtomCommand(serverEnvironment.deleteScheduledTask, {
+    reportFailure: false,
+  });
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      for (const task of (tasks ?? []).filter((entry) => entry.projectId === bot.projectId)) {
+        await deleteTask({ environmentId: bot.environmentId, input: { id: task.id } });
+      }
+      await removeBotProject(bot.environmentId, bot.projectId);
+      void navigate({ to: "/bots" });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t pt-4">
+      <p className="text-xs text-muted-foreground">
+        {m(BOT_SETTINGS_COPY.removeHint, { name: bot.file.name })}
+      </p>
+      {confirming ? (
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>
+            {busy
+              ? m(BOT_SETTINGS_COPY.removing)
+              : m(BOT_SETTINGS_COPY.removeConfirm, { name: bot.file.name })}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>
+            {m(BOT_SETTINGS_COPY.cancel)}
+          </Button>
+        </div>
+      ) : (
+        <Button size="sm" variant="destructive-outline" onClick={() => setConfirming(true)}>
+          {m(BOT_SETTINGS_COPY.remove)}
+        </Button>
+      )}
+      {error === null ? null : (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

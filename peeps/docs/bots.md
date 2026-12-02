@@ -17,7 +17,8 @@ Everything is client code in `apps/web/src/components/peeps/`; there is no Peeps
 | `MEMORY.md`, `memory/`               | the bot                                         | the bot (AGENTS.md tells it to re-read MEMORY.md at the start of each task, because a Claude session outlives one turn) |
 | `.claude/skills/`, `.agents/skills/` | templates                                       | Claude / Codex                                                                                                          |
 
-The app re-reads `bot.json` when a bot page opens. Editing the files by hand is supported: a broken face falls back
+The app re-reads `bot.json` when a bot page opens, and keeps asking every 10 seconds while a folder in the bots
+folder has none yet (another client may be creating that bot). Editing the files by hand is supported: a broken face falls back
 to one made from the bot id, a broken model falls back to the machine's default.
 
 ## What reuses T3
@@ -25,6 +26,9 @@ to one made from the bot id, a broken model falls back to the machine's default.
 - Creating: `projects.mutate` `project.create` (with `createWorkspaceRootIfMissing`), `projects.writeFile`,
   `orchestration.dispatchCommand` `thread.create`. Folder clashes are checked with `filesystem.getMetadata`, and a
   folder that already exists is never reused, so an old bot's memory is never overwritten.
+- Removing: the bot page's Settings deletes its scheduled tasks and unregisters its project (`project.delete`,
+  `force`), which drops its threads from Peeps. The folder stays on disk. A create that fails after the project exists
+  unregisters it again, so no hidden half-made bot is left behind.
 - Chat: the bot's main thread, shown with T3's own `ChatView` in embedded mode (the pattern workflow panes use). The
   bot has T3's `t3-code` MCP tools like any thread.
 - Schedule: one upstream scheduled task per bot, `threadMode: "new_thread"`, `workspaceStrategy: root`, runtime mode

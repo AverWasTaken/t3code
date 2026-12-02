@@ -41,6 +41,9 @@ export const botFileQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRu
   tag: WS_METHODS.projectsReadFile,
   staleTimeMs: 30_000,
   idleTtlMs: 10 * 60_000,
+  // Another client may be creating this bot right now: keep asking until bot.json shows up.
+  refreshIntervalMs: 10_000,
+  isFinal: (result) => result.exists !== false,
 });
 
 const botFileAtomFor = (project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">) =>

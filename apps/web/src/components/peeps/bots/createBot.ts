@@ -145,6 +145,7 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
           );
           if (result._tag === "Failure") throw new Error(failureMessage(result));
         },
+        deleteProject: (projectId) => removeBotProject(environmentId, ProjectId.make(projectId)),
         newThreadId: () => newThreadId(),
         newBotId: () => randomUUID(),
         now: () => new Date(),
@@ -192,4 +193,18 @@ export async function saveBotFile(
 ): Promise<void> {
   await writeBotFile(bot.environmentId, bot.workspaceRoot, BOT_FILE_NAME, serializeBotFile(file));
   refreshBotFile(bot);
+}
+
+/** Unregisters a bot's project (and its threads) in Peeps; the folder and its files stay on disk. */
+export async function removeBotProject(
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+): Promise<void> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    projectEnvironment.delete,
+    { environmentId, input: { projectId, force: true } },
+    { label: "Remove bot", reportFailure: false },
+  );
+  if (result._tag === "Failure") throw new Error(failureMessage(result));
 }

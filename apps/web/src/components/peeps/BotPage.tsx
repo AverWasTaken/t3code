@@ -57,6 +57,8 @@ const BOT_PAGE_COPY = {
 
 type Tab = keyof typeof BOT_PAGE_COPY.tabs;
 
+const NARROW_QUERY = "(max-width: 767px)";
+
 export function BotPage({
   environmentId,
   projectId,
@@ -87,7 +89,8 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
   const identities = useEnvironmentIdentities();
   const machineLabel =
     identities.find((entry) => entry.environmentId === bot.environmentId)?.label ?? "";
-  const [panelOpen, setPanelOpen] = useState(true);
+  // On a phone-width screen the panel would cover the chat, and a bot should open on its chat.
+  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia(NARROW_QUERY).matches);
   const [tab, setTab] = useState<Tab>("schedule");
   const [openThreadId, setOpenThreadId] = useState<ThreadId | null>(null);
   const mainThreadId = (bot.file.mainThreadId as ThreadId | null) ?? null;
@@ -175,7 +178,7 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
                   shownThreadId={shownThreadId}
                   onOpen={(threadId) => {
                     setOpenThreadId(threadId);
-                    if (window.matchMedia("(max-width: 767px)").matches) setPanelOpen(false);
+                    if (window.matchMedia(NARROW_QUERY).matches) setPanelOpen(false);
                   }}
                 />
               ) : (

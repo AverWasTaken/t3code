@@ -26,6 +26,11 @@ on:
         type: boolean
         required: false
         default: false
+      # Declared here too: an input missing from workflow_call reads as null, and null == false.
+      publish:
+        type: boolean
+        required: false
+        default: true
   workflow_dispatch:
     inputs:
       channel:
@@ -537,7 +542,6 @@ jobs:
   publish:
     name: Publish release
     needs: [prepare, server_linux, desktop_win, desktop_win_verify]
-    # Callers (the daily merge, the weekly stable) never pass `publish`, so they always publish.
     if: inputs.publish != false
     runs-on: ubuntu-24.04
     timeout-minutes: 20

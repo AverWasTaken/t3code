@@ -27,6 +27,8 @@ export interface BotCreationPorts {
     readonly model: ModelSelection;
     readonly runtimeMode: RuntimeMode;
   }) => Promise<void>;
+  /** Unregisters a half-made bot's project; its folder stays on disk. */
+  readonly deleteProject: (projectId: string) => Promise<void>;
   readonly newThreadId: () => string;
   readonly newBotId: () => string;
   readonly now: () => Date;
@@ -88,17 +90,23 @@ export async function runBotCreation(request: BotCreationRequest, ports: BotCrea
     createdAt: ports.now().toISOString(),
   };
   const files = initialBotFiles({ bot, purpose: request.purpose, template: request.template });
-  for (const file of files) {
-    if (file.relativePath === BOT_FILE_NAME) continue;
-    await ports.writeFile(project.workspaceRoot, file.relativePath, file.contents);
+  try {
+    for (const file of files) {
+      if (file.relativePath === BOT_FILE_NAME) continue;
+      await ports.writeFile(project.workspaceRoot, file.relativePath, file.contents);
+    }
+    await ports.createThread({
+      threadId,
+      projectId: project.projectId,
+      title: name,
+      model: request.effectiveModel,
+      runtimeMode: ports.runtimeMode,
+    });
+    await ports.writeFile(project.workspaceRoot, BOT_FILE_NAME, serializeBotFile(bot));
+  } catch (cause) {
+    // Without bot.json the project would sit hidden in the bots folder with no UI to remove it.
+    await ports.deleteProject(project.projectId).catch(() => undefined);
+    throw cause;
   }
-  await ports.createThread({
-    threadId,
-    projectId: project.projectId,
-    title: name,
-    model: request.effectiveModel,
-    runtimeMode: ports.runtimeMode,
-  });
-  await ports.writeFile(project.workspaceRoot, BOT_FILE_NAME, serializeBotFile(bot));
   return { projectId: project.projectId, threadId, workspaceRoot: project.workspaceRoot, bot };
 }
