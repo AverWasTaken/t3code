@@ -184,6 +184,11 @@ jobs:
         if: steps.merge.outputs.status == 'merged'
         run: node peeps/brand/brand.ts --check
 
+      - id: check_hooks
+        name: Check Peeps hooks in upstream files are still there
+        if: steps.merge.outputs.status == 'merged'
+        run: node peeps/scripts/check-hooks.ts
+
       - id: check_types
         name: Typecheck
         if: steps.merge.outputs.status == 'merged'
@@ -241,6 +246,7 @@ jobs:
           step=unknown
           if [[ "${{ steps.merge.outputs.status }}" == "conflict" ]]; then step="merge (conflict)";
           elif [[ "${{ steps.check_brand.outcome }}" == "failure" ]]; then step="brand check";
+          elif [[ "${{ steps.check_hooks.outcome }}" == "failure" ]]; then step="peeps hooks check";
           elif [[ "${{ steps.check_types.outcome }}" == "failure" ]]; then step="typecheck";
           elif [[ "${{ steps.check_types_branded.outcome }}" == "failure" ]]; then step="typecheck (branded)";
           elif [[ "${{ steps.test_packages.outcome }}" == "failure" ]]; then step="unit tests (packages)";
