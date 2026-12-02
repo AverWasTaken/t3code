@@ -26,7 +26,7 @@ import type { FaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, serializeBotFile, type BotFile } from "./botFile";
 import { folderNameOf } from "./botFolder";
 import { botProjectsAtom } from "./botProjects";
-import { readBotFileNow, refreshBotFile } from "./botState";
+import { readBotFileNow, refreshBotFile, type PeepsBot } from "./botState";
 import type { BotTemplate } from "./botTemplates";
 import { BotCreationError, runBotCreation } from "./createBotFlow";
 
@@ -185,6 +185,36 @@ export async function writeBotFile(
     { label: "Write bot file", reportFailure: false },
   );
   if (written._tag === "Failure") throw new Error(failureMessage(written));
+}
+
+/** A bot's fresh main chat. The chat it had stays, listed with the bot's other ones. */
+export async function startBotChat(bot: PeepsBot): Promise<void> {
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(bot.environmentId));
+  const model = bot.file.model ?? defaultBotModel(bot.environmentId);
+  if (config === null || model === null) {
+    throw new Error(m(msg("This machine isn't connected, or Peeps on it needs an update.")));
+  }
+  const threadId = newThreadId();
+  const created = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.create,
+    {
+      environmentId: bot.environmentId,
+      input: {
+        threadId,
+        projectId: bot.projectId,
+        title: bot.file.name,
+        modelSelection: model,
+        runtimeMode: config.settings.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      },
+    },
+    { label: "Start bot chat", reportFailure: false },
+  );
+  if (created._tag === "Failure") throw new Error(failureMessage(created));
+  await saveBotFile(bot, { ...bot.file, mainThreadId: threadId });
 }
 
 /** Saves a changed `bot.json` and re-reads it so every view shows the file's new contents. */

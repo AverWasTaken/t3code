@@ -11,13 +11,9 @@ import { Button } from "~/components/ui/button";
 
 import { BotAdvanced } from "../bots/BotPanelSection";
 import { useBotThreads, type PeepsBot } from "../bots/botState";
-import {
-  ACTIVITY_COPY,
-  activityLine,
-  ENDS_WITH_NEXT_MESSAGE,
-  NEEDS_OWNER,
-  refusalWords,
-} from "./activityCopy";
+import { ACTIVITY_COPY, activityLine, NEEDS_OWNER, refusalWords } from "./activityCopy";
+import { ChatToolsDialog } from "./ChatToolsDialog";
+import { ConfirmBotDialog } from "./ConfirmBot";
 import { joinRepeats } from "./joinRepeats";
 import { botActivityQuery, botIdentityQuery, type ActivityItem } from "./peepsApi";
 
@@ -28,9 +24,11 @@ const SHOWN = 50;
 export function BotActivityPanel({
   bot,
   onOpenThread,
+  onNewChat,
 }: {
   readonly bot: PeepsBot;
   readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly onNewChat: () => void;
 }) {
   const m = useMessages();
   const connected = useConnectedEnvironmentIds().includes(bot.environmentId);
@@ -45,6 +43,9 @@ export function BotActivityPanel({
     <div className="space-y-4">
       {answered ? (
         <p className="text-xs text-muted-foreground">{m(ACTIVITY_COPY.intro(bot.file.name))}</p>
+      ) : null}
+      {connected && answered ? (
+        <StoppedChats bot={bot} onOpenThread={onOpenThread} onNewChat={onNewChat} />
       ) : null}
       <ActivityPage bot={bot} before={null} connected={connected} onOpenThread={onOpenThread} />
       {connected && answered ? <Chats bot={bot} onOpenThread={onOpenThread} /> : null}
@@ -113,7 +114,7 @@ function ActivityPage({
   const empty = answer.items.length === 0 && before === null;
   return (
     <>
-      {answer.counts || before !== null ? null : <Note alert>{m(ACTIVITY_COPY.moved)}</Note>}
+      {answer.counts || before !== null ? null : <Unsure bot={bot} why={answer.why ?? "moved"} />}
       {empty ? (
         <Note>{m(connected ? ACTIVITY_COPY.empty : ACTIVITY_COPY.offlineEmpty)}</Note>
       ) : (
@@ -137,6 +138,107 @@ function ActivityPage({
     </>
   );
 }
+
+/** The owner's way out when Peeps doesn't count the folder as this bot. */
+function Unsure({ bot, why }: { readonly bot: PeepsBot; readonly why: string }) {
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <Note alert>
+        {m(why === "unconfirmed" ? ACTIVITY_COPY.unconfirmed : ACTIVITY_COPY.moved)}
+      </Note>
+      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
+        {m(ACTIVITY_COPY.check)}
+      </Button>
+      <ConfirmBotDialog bot={bot} open={open} onOpenChange={setOpen} />
+    </div>
+  );
+}
+
+/** Chats of the bot where something foreign came in, each with a look at what it was. */
+function StoppedChats({
+  bot,
+  onOpenThread,
+  onNewChat,
+}: {
+  readonly bot: PeepsBot;
+  readonly onNewChat: () => void;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}) {
+  const m = useMessages();
+  const threads = useBotThreads(bot);
+  const [asked, setAsked] = useState<ThreadId | null>(null);
+  const answer = AsyncResult.getOrElse(
+    useAtomValue(
+      botIdentityQuery({
+        environmentId: bot.environmentId,
+        input: { projectId: bot.projectId },
+      }),
+    ),
+    () => null,
+  );
+  const stopped =
+    answer?.state !== "ready"
+      ? []
+      : answer.chats.flatMap((chat) => {
+          const thread = chat.canAsk
+            ? threads.find((candidate) => candidate.id === chat.threadId)
+            : undefined;
+          return thread === undefined ? [] : [{ thread, why: chat.why ?? "" }];
+        });
+  if (stopped.length === 0) return null;
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-medium">{m(ACTIVITY_COPY.stopped)}</h3>
+      <ul className="divide-y rounded-lg border bg-card">
+        {stopped.map(({ thread, why }) => {
+          const title =
+            thread.id === bot.file.mainThreadId ? m(ACTIVITY_COPY.mainChat) : thread.title;
+          return (
+            <li key={thread.id} className="flex items-center gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <ChatLink title={title} onClick={() => onOpenThread(thread.id)} />
+                <p className="text-xs text-muted-foreground">
+                  {m(ACTIVITY_COPY.because(m(refusalWords(why))))}
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant="outline"
+                aria-label={m(ACTIVITY_COPY.lookNamed(title))}
+                onClick={() => setAsked(thread.id)}
+              >
+                {m(ACTIVITY_COPY.look)}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {asked === null ? null : (
+        <ChatToolsDialog
+          bot={bot}
+          threadId={asked}
+          open
+          onNewChat={onNewChat}
+          onOpenChange={(open) => {
+            if (!open) setAsked(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+const ChatLink = ({ title, onClick }: { readonly title: string; readonly onClick: () => void }) => (
+  <button
+    type="button"
+    className="block max-w-full cursor-pointer truncate text-start text-sm underline-offset-2 hover:underline pointer-coarse:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    onClick={onClick}
+  >
+    {title}
+  </button>
+);
 
 function Failed({ onTryAgain }: { readonly onTryAgain: () => void }) {
   const m = useMessages();
@@ -195,8 +297,6 @@ function ActivityLines({
                 }
               >
                 {m(ACTIVITY_COPY.because(m(refusalWords(item.result))))}
-                {ENDS_WITH_NEXT_MESSAGE.has(item.result) ? ` ${m(ACTIVITY_COPY.again)}` : null}
-                {item.result === "continues-other-work" ? ` ${m(ACTIVITY_COPY.freshChat)}` : null}
               </p>
             ) : null}
             {thread === undefined ? null : (
@@ -281,13 +381,10 @@ function ChatList({
         <ul className="divide-y rounded-lg border bg-card">
           {known.map(({ thread, counts, why }) => (
             <li key={thread.id} className="space-y-0.5 px-3 py-2">
-              <button
-                type="button"
-                className="block max-w-full cursor-pointer truncate text-start text-sm underline-offset-2 hover:underline pointer-coarse:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              <ChatLink
+                title={isMain(thread.id) ? m(ACTIVITY_COPY.mainChat) : thread.title}
                 onClick={() => onOpenThread(thread.id)}
-              >
-                {isMain(thread.id) ? m(ACTIVITY_COPY.mainChat) : thread.title}
-              </button>
+              />
               <p className="text-xs text-muted-foreground">
                 {m(
                   counts

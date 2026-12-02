@@ -10,7 +10,7 @@ import type { PeepsBot } from "../bots/botState";
 const state = vi.hoisted(() => ({
   connected: true,
   pages: new Map<number | null, unknown>(),
-  identity: null as unknown,
+  identity: undefined as unknown,
   opened: [] as string[],
 }));
 
@@ -24,10 +24,16 @@ vi.mock("../bots/botState", () => ({
     { id: "thread:other", title: "Do this for me" },
   ],
 }));
+vi.mock("./ChatToolsDialog", () => ({
+  ChatToolsDialog: ({ threadId }: { threadId: string }) => <p>asked about {threadId}</p>,
+}));
+vi.mock("./ConfirmBot", () => ({
+  ConfirmBotDialog: ({ open }: { open: boolean }) => (open ? <p>asked about the bot</p> : null),
+}));
 vi.mock("./peepsApi", () => ({
   botActivityQuery: ({ input }: { input: { before: number | null } }) =>
     Atom.make(state.pages.get(input.before) as never),
-  botIdentityQuery: () => Atom.make(state.identity as never),
+  botIdentityQuery: () => Atom.make((state.identity ?? AsyncResult.initial()) as never),
 }));
 
 const { BotActivityPanel } = await import("./BotActivityPanel");
@@ -56,7 +62,11 @@ const show = (page: unknown, options: { connected?: boolean } = {}) => {
   state.pages = new Map([[null, page]]);
   state.opened = [];
   return render(
-    <BotActivityPanel bot={bot} onOpenThread={(id: ThreadId) => state.opened.push(id)} />,
+    <BotActivityPanel
+      bot={bot}
+      onOpenThread={(id: ThreadId) => state.opened.push(id)}
+      onNewChat={() => {}}
+    />,
   );
 };
 
@@ -73,11 +83,7 @@ const refused = {
 it("lists what happened, says why not, and opens the chat", async () => {
   await using screen = await show(ready([refused]));
   await expect
-    .element(
-      screen.getByText(
-        "Because another chat wrote into this chat. Works again after your next message.",
-      ),
-    )
+    .element(screen.getByText("Because another chat wrote into this chat."))
     .toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /Do this for me/ }));
   expect(state.opened).toEqual(["thread:other"]);
@@ -96,6 +102,25 @@ it("joins what repeats, and says when the folder moved", async () => {
   );
   await expect.element(screen.getByText(/2 times/)).toBeVisible();
   await expect.element(screen.getByText(/don't work in any/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Check this bot" }));
+  await expect.element(screen.getByText("asked about the bot")).toBeVisible();
+});
+
+it("lists chats where bot tools stopped, and asks about one", async () => {
+  state.identity = AsyncResult.success({
+    peeps: 1,
+    state: "ready",
+    counts: true,
+    chats: [
+      { threadId: "thread:main", counts: true, why: null, canAsk: false },
+      { threadId: "thread:other", counts: false, why: "another-agent-wrote", canAsk: true },
+      { threadId: "thread:gone", counts: false, why: "another-agent-wrote", canAsk: true },
+    ],
+  });
+  await using screen = await show(ready([]));
+  await userEvent.click(screen.getByRole("button", { name: "Take a look at “Do this for me”" }));
+  await expect.element(screen.getByText("asked about thread:other")).toBeVisible();
+  state.identity = undefined;
 });
 
 it("shows older pages one at a time", async () => {
@@ -162,6 +187,8 @@ it("tells under Advanced which chats count, and why not", async () => {
   await using screen = await show(ready([]));
   await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
   await expect
-    .element(screen.getByText("Doesn't work here: you didn't start the chat"))
+    .element(
+      screen.getByText("Doesn't work here: you didn't start the chat, or part of it was imported"),
+    )
     .toBeVisible();
 });

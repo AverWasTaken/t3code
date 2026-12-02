@@ -29,6 +29,7 @@ import { BotTaskList } from "./BotTaskList";
 import { BotWebAddressPanel } from "./BotWebAddressPanel";
 import { BotPanelSection } from "./BotPanelSection";
 import { useBotThreads, type PeepsBot } from "./botState";
+import { ScheduleTrust, useTrustSaved } from "./ScheduleTrust";
 import {
   ALL_DAYS,
   DEFAULT_BOT_SCHEDULE,
@@ -145,6 +146,7 @@ export function BotSchedulePanel({
           task={schedule}
           timeZone={timeZone}
           machineLabel={machineLabel}
+          connected={connected}
         />
       </BotPanelSection>
       <BotWebAddressPanel
@@ -192,8 +194,10 @@ function ScheduleEditor({
   task,
   timeZone,
   machineLabel,
+  connected,
 }: {
   readonly bot: PeepsBot;
+  readonly connected: boolean;
   readonly task: ScheduledTask | null;
   readonly timeZone: string | undefined;
   readonly machineLabel: string;
@@ -212,6 +216,7 @@ function ScheduleEditor({
     reportFailure: false,
   });
   const runNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, { reportFailure: false });
+  const trustSaved = useTrustSaved(bot);
 
   const [prompt, setPrompt] = useState(
     () => task?.prompt ?? findBotTemplate(bot.file.template)?.schedulePrompt ?? "",
@@ -248,7 +253,9 @@ function ScheduleEditor({
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
       setError(thrownErrorMessage(failure, m) ?? m(BOT_SCHEDULE_COPY.failed));
+      return null;
     }
+    return result.value;
   };
 
   const save = () => {
@@ -258,20 +265,18 @@ function ScheduleEditor({
       document.getElementById(missingPrompt ? `${ids}-prompt` : `${ids}-time`)?.focus();
       return;
     }
-    void run(() =>
-      upsert({
-        environmentId: bot.environmentId,
-        input: botScheduleUpsert({
-          existing: task === null ? null : { id: task.id, title: task.title },
-          botName: bot.file.name,
-          projectId: bot.projectId,
-          prompt,
-          enabled: task?.enabled ?? true,
-          draft,
-          model,
-          runtimeMode: runtime.mode,
-        }),
-      }),
+    const input = botScheduleUpsert({
+      existing: task === null ? null : { id: task.id, title: task.title },
+      botName: bot.file.name,
+      projectId: bot.projectId,
+      prompt,
+      enabled: task?.enabled ?? true,
+      draft,
+      model,
+      runtimeMode: runtime.mode,
+    });
+    void run(() => upsert({ environmentId: bot.environmentId, input })).then((saved) =>
+      saved === null ? undefined : trustSaved(input, saved.task),
     );
   };
 
@@ -400,6 +405,7 @@ function ScheduleEditor({
           </label>
         </div>
       )}
+      {task === null || !connected ? null : <ScheduleTrust bot={bot} task={task} />}
       {error === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">
           {error}

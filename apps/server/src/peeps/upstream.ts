@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   isOrchestrationV2WorkActive,
   ProjectId,
@@ -6,6 +7,7 @@ import {
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
   type OrchestrationV2RuntimeRequest,
   type RunId,
   type RuntimeRequestId,
@@ -51,6 +53,14 @@ export interface Project {
   readonly archived: boolean;
   readonly deleted: boolean;
 }
+
+/** A helper T3 started. Its chat is null until it has one, and not on this machine when `remote`. */
+export interface Helper {
+  readonly childThreadId: ThreadId | null;
+  readonly remote: boolean;
+}
+
+export type StartedModes = NonNullable<OrchestrationV2RunAttempt["startedModes"]>;
 
 /** An accepted command another agent (or the CLI) sent to a thread. */
 export interface AgentCommand {
@@ -106,66 +116,82 @@ const make = Effect.gen(function* () {
         Effect.map((shell) => shell?.activeRunId ?? null),
         wrap("a thread's run"),
       ),
-    /**
-     * A built-in helper that an earlier turn may have started still works. T3 stamps the run a helper
-     * was first seen in, so only one that hangs directly off this run is surely this run's; a helper's
-     * helper, or one that was reopened, hangs off something older. T3's own delegated children have a
-     * credential of their own. The shell hides all of them while a turn runs.
-     */
-    hasEarlierHelpers: (id: ThreadId, run: Run) =>
-      projections
-        .getThreadRecords(id, ["turnItems", "subagents", "providerThreads"], {
-          turnItemTypes: ["subagent"],
-        })
-        .pipe(
-          Effect.map(
-            ({ turnItems, subagents, providerThreads }) =>
-              turnItems.some((item) => {
-                if (item.type !== "subagent" || item.origin !== "provider_native") return false;
-                if (!isOrchestrationV2WorkActive(item.status)) return false;
-                const helper = subagents.find((row) => row.id === item.subagentId);
-                return (
-                  item.runId !== run.id ||
-                  run.rootNodeId === null ||
-                  helper?.parentNodeId !== run.rootNodeId
-                );
-              }) ||
-              providerThreads.some((provider) =>
-                (provider.pendingBackgroundTasks ?? []).some(
-                  (task) =>
-                    task.kind === "subagent" &&
-                    (task.runId !== run.id || task.parentTaskId !== undefined),
-                ),
-              ),
-          ),
-          wrap("a thread's helpers"),
-        ),
     run: (threadId: ThreadId, runId: RunId) =>
       projections.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
         Effect.map(({ runs }): Run | undefined => runs.find((run) => run.id === runId)),
         wrap("a run"),
-      ),
-    newestRuns: (threadId: ThreadId, limit: number) =>
-      projections.getThreadRecords(threadId, ["runs"], { latestRunLimit: limit }).pipe(
-        Effect.map(({ runs }): readonly Run[] => runs),
-        wrap("a thread's runs"),
       ),
     allRuns: (threadId: ThreadId) =>
       projections.getThreadRecords(threadId, ["runs"]).pipe(
         Effect.map(({ runs }): readonly Run[] => runs),
         wrap("a thread's runs"),
       ),
-    userMessages: (threadId: ThreadId, runIds: readonly RunId[]) =>
-      projections
-        .getThreadRecords(threadId, ["messages"], { messageRunIds: runIds, messageRoles: ["user"] })
-        .pipe(
-          Effect.map(({ messages }): readonly Message[] =>
-            messages.filter(
-              (message) =>
-                message.role === "user" && message.runId !== null && runIds.includes(message.runId),
+    userMessages: (threadId: ThreadId) =>
+      projections.getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] }).pipe(
+        Effect.map(({ messages }): readonly Message[] =>
+          messages.filter((message) => message.role === "user"),
+        ),
+        wrap("a thread's messages"),
+      ),
+    /** Those of the runs whose words T3 showed as sent, such as a steer that fell back to the queue. */
+    sentRuns: (threadId: ThreadId, runIds: readonly RunId[]) =>
+      runIds.length === 0
+        ? Effect.succeed<ReadonlySet<RunId>>(new Set())
+        : projections
+            .getThreadRecords(threadId, ["turnItems"], {
+              turnItemTypes: ["user_message"],
+              turnItemRunIds: runIds,
+            })
+            .pipe(
+              Effect.map(
+                ({ turnItems }): ReadonlySet<RunId> =>
+                  new Set(
+                    turnItems.flatMap((item) =>
+                      item.type === "user_message" && item.runId !== null ? [item.runId] : [],
+                    ),
+                  ),
+              ),
+              wrap("what was sent"),
             ),
+    /** The modes the run's first turn had, undefined when T3 did not write them down. */
+    startedModes: (threadId: ThreadId, runId: RunId) =>
+      projections.getThreadRecords(threadId, ["attempts"], { runIds: [runId] }).pipe(
+        Effect.map(
+          ({ attempts }): StartedModes | undefined =>
+            attempts
+              .filter((attempt) => attempt.runId === runId)
+              .toSorted((a, b) => a.attemptOrdinal - b.attemptOrdinal)[0]?.startedModes,
+        ),
+        wrap("how a run started"),
+      ),
+    /** Helpers T3 itself started from a thread. A provider's own are part of the chat. */
+    helpers: (threadId: ThreadId) =>
+      projections.getThreadRecords(threadId, ["subagents"]).pipe(
+        Effect.map(({ subagents }): readonly Helper[] =>
+          subagents
+            .filter((helper) => helper.origin === "app_owned")
+            .map((helper) => ({
+              childThreadId: helper.childThreadId,
+              remote: helper.remoteChild !== undefined,
+            })),
+        ),
+        wrap("a thread's helpers"),
+      ),
+    /** Something of the chat's own still works beside its turns, as far as the provider says. */
+    hasBackgroundWork: (threadId: ThreadId) =>
+      projections
+        .getThreadRecords(threadId, ["turnItems", "providerThreads"], {
+          turnItemTypes: ["subagent"],
+        })
+        .pipe(
+          Effect.map(
+            ({ turnItems, providerThreads }) =>
+              turnItems.some((item) => isOrchestrationV2WorkActive(item.status)) ||
+              providerThreads.some(
+                (provider) => (provider.pendingBackgroundTasks ?? []).length > 0,
+              ),
           ),
-          wrap("a run's messages"),
+          wrap("a thread's background work"),
         ),
     contextTransfers: (threadId: ThreadId) =>
       projections.getThreadRecords(threadId, ["contextTransfers"]).pipe(
@@ -211,6 +237,20 @@ const make = Effect.gen(function* () {
         Effect.map((row) => Option.getOrNull(Option.map(row, toProject))),
         wrap("a project"),
       ),
+    /**
+     * Every command that ever made or changed a project. T3 keeps these receipts for good (events
+     * only for about a day), so they reach back to who made it.
+     */
+    projectCommands: (id: ProjectId) =>
+      sql`
+        SELECT command_type AS "type", command_id AS "at"
+        FROM orchestration_command_receipts
+        WHERE aggregate_kind = 'project' AND aggregate_id = ${id} AND status = 'accepted'
+      `.pipe(
+        Effect.flatMap(decodeRows),
+        Effect.map((rows) => rows.map((row) => ({ type: row.type, id: row.at }))),
+        wrap("a project's commands"),
+      ),
     projects: projects.list().pipe(
       Effect.map((rows): readonly Project[] => rows.map(toProject)),
       wrap("the projects"),
@@ -252,6 +292,10 @@ const make = Effect.gen(function* () {
             Effect.map((rows): ReadonlySet<string> => new Set(rows.map((row) => row.type))),
             wrap("running bots"),
           ),
+    tasks: schedules.list().pipe(
+      Effect.map(({ tasks }): readonly Task[] => tasks),
+      wrap("the schedules"),
+    ),
     task: (id: string) =>
       schedules.list().pipe(
         Effect.map(({ tasks }): Task | null => tasks.find((task) => task.id === id) ?? null),
@@ -269,7 +313,9 @@ export const layer = Layer.effect(PeepsUpstream, make).pipe(
 );
 
 /** T3's own sign-in: cookie (own origin only), bearer or DPoP. Agent, link and guest tokens fail. */
-export const requireReader = Effect.gen(function* () {
+const requireScope = Effect.fn("Peeps.requireScope")(function* (
+  scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
+) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const session = yield* auth.authenticateHttpRequest(request).pipe(
@@ -283,7 +329,9 @@ export const requireReader = Effect.gen(function* () {
       failEnvironmentInternal("internal_error", error),
     ),
   );
-  if (!session.scopes.includes(AuthOrchestrationReadScope)) {
-    return yield* failEnvironmentScopeRequired(AuthOrchestrationReadScope);
-  }
+  if (!session.scopes.includes(scope)) return yield* failEnvironmentScopeRequired(scope);
 });
+
+export const requireReader = requireScope(AuthOrchestrationReadScope);
+/** Whoever may also start turns and save schedules: the owner's own clients. */
+export const requireOperator = requireScope(AuthOrchestrationOperateScope);

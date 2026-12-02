@@ -2,7 +2,13 @@ import * as DateTime from "effect/DateTime";
 
 import type { PeepsDatabase } from "./database.ts";
 
-export type AuditKind = "bot.noticed" | "bot.list" | "bot.refused";
+export type AuditKind =
+  | "bot.noticed"
+  | "bot.confirmed"
+  | "bot.list"
+  | "bot.refused"
+  | "chat.covered"
+  | "schedule.trusted";
 
 export interface AuditEntry {
   readonly projectId: string;

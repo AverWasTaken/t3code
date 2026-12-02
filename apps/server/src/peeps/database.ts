@@ -34,6 +34,8 @@ const isDatabaseError = Schema.is(PeepsDatabaseError);
 export interface PeepsDatabase {
   readonly all: <Row>(sql: string, ...params: NodeSqlite.SQLInputValue[]) => Row[];
   readonly run: (sql: string, ...params: NodeSqlite.SQLInputValue[]) => number;
+  /** All or nothing. The work is synchronous, so nothing else gets in between. */
+  readonly together: <A>(work: () => A) => A;
   readonly close: () => void;
 }
 
@@ -120,6 +122,17 @@ export function openDatabase(file: string): PeepsDatabase {
       all: <Row>(sql: string, ...params: NodeSqlite.SQLInputValue[]) =>
         open.prepare(sql).all(...params) as Row[],
       run: (sql, ...params) => Number(open.prepare(sql).run(...params).changes),
+      together: (work) => {
+        open.exec("BEGIN IMMEDIATE");
+        try {
+          const done = work();
+          open.exec("COMMIT");
+          return done;
+        } catch (cause) {
+          open.exec("ROLLBACK");
+          throw cause;
+        }
+      },
       close: () => open.close(),
     };
   } catch (cause) {

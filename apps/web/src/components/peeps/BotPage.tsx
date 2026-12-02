@@ -1,8 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
-import { DEFAULT_RUNTIME_MODE } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
 import { ArrowLeftIcon, PanelRightIcon } from "lucide-react";
@@ -11,16 +9,13 @@ import { useEffect, useState } from "react";
 import { ComposerHandleContext } from "~/composerHandleContext";
 import { isElectron } from "~/env";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
-import { cn, newThreadId } from "~/lib/utils";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentIdentities } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
-import { serverEnvironment } from "~/state/server";
 import { useEnvironmentShellStatus } from "~/state/shell";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { threadEnvironment } from "~/state/threads";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import ChatView from "~/components/ChatView";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
@@ -38,6 +33,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 
 import { BotActivityPanel } from "./activity/BotActivityPanel";
+import { BotToolsNotice } from "./activity/BotToolsNotice";
 import { BotFace } from "./faces/BotFace";
 import type { FaceMood } from "./faces/faceSpec";
 import { BOT_MOOD_WORD } from "./bots/botCopy";
@@ -47,7 +43,7 @@ import { BotSchedulePanel } from "./bots/BotSchedulePanel";
 import { BotSettingsPanel } from "./bots/BotSettingsPanel";
 import { BotWaitingNotice } from "./bots/BotWaitingNotice";
 import { refreshBotFile, useBot, useBotMood, useBotThreads, type PeepsBot } from "./bots/botState";
-import { defaultBotModel, saveBotFile } from "./bots/createBot";
+import { startBotChat } from "./bots/createBot";
 
 const BOT_PAGE_COPY = {
   missing: msg("This bot is no longer on this machine, or its machine is offline."),
@@ -157,6 +153,7 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
+      <BotToolsNotice bot={bot} threadId={shownThreadId} onNewChat={() => setOpenThreadId(null)} />
       <BotWaitingNotice
         bot={bot}
         // On a narrow screen the panel covers the chat, so its question is not on screen either.
@@ -214,7 +211,11 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
                   onOpen={openThread}
                 />
               ) : tab === "activity" ? (
-                <BotActivityPanel bot={bot} onOpenThread={openThread} />
+                <BotActivityPanel
+                  bot={bot}
+                  onOpenThread={openThread}
+                  onNewChat={() => setOpenThreadId(null)}
+                />
               ) : (
                 // Starts over once the file is read, so a remembered one is never saved over it.
                 <BotSettingsPanel key={`${bot.file.id}:${bot.loaded}`} bot={bot} />
@@ -322,31 +323,13 @@ function BotChat({
 function StartChat({ bot }: { readonly bot: PeepsBot }) {
   const m = useMessages();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const start = async () => {
-    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(bot.environmentId));
-    const model = bot.file.model ?? defaultBotModel(bot.environmentId);
-    if (config === null || model === null) return;
     setBusy(true);
-    const threadId = newThreadId();
-    const created = await runAtomCommand(
-      appAtomRegistry,
-      threadEnvironment.create,
-      {
-        environmentId: bot.environmentId,
-        input: {
-          threadId,
-          projectId: bot.projectId,
-          title: bot.file.name,
-          modelSelection: model,
-          runtimeMode: config.settings.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-        },
-      },
-      { label: "Start bot chat" },
+    setError(null);
+    await startBotChat(bot).catch((cause: unknown) =>
+      setError(cause instanceof Error ? cause.message : String(cause)),
     );
-    if (created._tag === "Success") await saveBotFile(bot, { ...bot.file, mainThreadId: threadId });
     setBusy(false);
   };
   return (
@@ -359,6 +342,11 @@ function StartChat({ bot }: { readonly bot: PeepsBot }) {
         <Button disabled={busy} onClick={() => void start()}>
           {m(BOT_PAGE_COPY.startChat)}
         </Button>
+        {error === null ? null : (
+          <p role="alert" className="text-xs text-destructive-foreground">
+            {error}
+          </p>
+        )}
       </EmptyContent>
     </Empty>
   );
