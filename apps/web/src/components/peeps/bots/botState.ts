@@ -29,8 +29,9 @@ import { BOT_FILE_NAME, parseBotFile, type BotFile } from "./botFile";
 import { resolveBotMood, type BotMoodResult } from "./botMood";
 import { botKey, botProjectKeysAtom, botProjectsAtom } from "./botProjects";
 import {
+  firstMessageId,
+  isScheduleMessage,
   maybeScheduledRun,
-  startedBySchedule,
   withoutBotOwnedThreads,
   type BotOwnedThreads,
 } from "./botThreads";
@@ -132,7 +133,7 @@ const scheduledRunQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime
   idleTtlMs: 60 * 60_000,
   execute: (input: { readonly threadId: ThreadId }) =>
     request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, input).pipe(
-      Effect.map(startedBySchedule),
+      Effect.map(firstMessageId),
     ),
 });
 
@@ -141,11 +142,12 @@ const RUN_CHECKS_AT_ONCE = 4;
 
 // How a thread began never changes. Kept outside the atoms so that a reconnect does not read
 // every run again and an offline machine does not forget.
-const knownStarts = new Map<string, boolean | null>();
+const knownStarts = new Map<string, string | null>();
 
-const startedByScheduleAtom = Atom.make((get): ReadonlyMap<string, boolean> => {
+/** The first message of each thread the server may have started, by thread id. */
+const threadStartsAtom = Atom.make((get): ReadonlyMap<string, string> => {
   const botKeys = get(botProjectKeysAtom);
-  const started = new Map<string, boolean>();
+  const started = new Map<string, string>();
   if (botKeys.size === 0) return started;
   // Counted per machine, so one that is offline does not hold up the others.
   const reading = new Map<EnvironmentId, number>();
@@ -168,7 +170,26 @@ const startedByScheduleAtom = Atom.make((get): ReadonlyMap<string, boolean> => {
     if (known !== undefined && known !== null) started.set(thread.id, known);
   }
   return started;
-}).pipe(Atom.withLabel("peeps:started-by-schedule"));
+}).pipe(Atom.withLabel("peeps:thread-starts"));
+
+const startedByScheduleAtom = Atom.make(
+  (get): ReadonlyMap<string, boolean> =>
+    new Map([...get(threadStartsAtom)].map(([id, message]) => [id, isScheduleMessage(message)])),
+).pipe(Atom.withLabel("peeps:started-by-schedule"));
+
+/** A bot's threads by the message they began with, to find the run a web call started. */
+export function useBotThreadsByStart(
+  bot: Pick<PeepsBot, "environmentId" | "projectId">,
+): ReadonlyMap<string, EnvironmentThreadShell> {
+  const threads = useBotThreads(bot);
+  const starts = useAtomValue(threadStartsAtom);
+  return new Map(
+    threads.flatMap((thread) => {
+      const start = starts.get(thread.id);
+      return start === undefined ? [] : [[start, thread] as const];
+    }),
+  );
+}
 
 /** What each bot page owns. Anything not read yet owns nothing, so its threads stay listed. */
 const botOwnedThreadsAtom = Atom.make((get): ReadonlyMap<string, BotOwnedThreads> => {

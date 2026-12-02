@@ -5,12 +5,13 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ModelSelection, ScheduledTask } from "@t3tools/contracts";
+import type { ModelSelection, ScheduledTask, ThreadId } from "@t3tools/contracts";
 import { T, msg, useLocale, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -23,7 +24,11 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { ScheduledRelativeLabel } from "~/components/settings/ScheduledTasksSettings";
 import { scheduleLabel } from "~/components/settings/scheduledTasksSettings.logic";
 
-import type { PeepsBot } from "./botState";
+import { BotReminderField } from "./BotReminderField";
+import { BotTaskList } from "./BotTaskList";
+import { BotWebAddressPanel } from "./BotWebAddressPanel";
+import { BotPanelSection } from "./BotPanelSection";
+import { useBotThreads, type PeepsBot } from "./botState";
 import {
   ALL_DAYS,
   DEFAULT_BOT_SCHEDULE,
@@ -33,11 +38,12 @@ import {
   unattendedRuntimeMode,
   type BotScheduleDraft,
 } from "./botSchedule";
+import { botTasks } from "./botTasks";
 import { findBotTemplate } from "./botTemplates";
 import { defaultBotModel } from "./createBot";
 
 const BOT_SCHEDULE_COPY = {
-  heading: msg("Schedule"),
+  heading: msg("Regular schedule"),
   intro: msg("Have the bot repeat a job on its own. Each run starts a new thread."),
   promptLabel: msg("What should it do each time?"),
   promptPlaceholder: msg(
@@ -59,10 +65,11 @@ const BOT_SCHEDULE_COPY = {
   saving: msg("Saving…"),
   runNow: msg("Run now"),
   remove: msg("Remove"),
+  stateOn: msg({ context: "regular schedule state" })`On`,
+  stateOff: msg({ context: "regular schedule state" })`Off`,
   enabled: msg({ context: "schedule switch label" })`On`,
   lastFailed: msg("Last run failed."),
   paused: msg("Paused"),
-  other: msg("Other schedules"),
   failed: msg("Could not update the schedule."),
   invalidTime: msg("Enter a time like 09:00."),
 } as const;
@@ -70,52 +77,82 @@ const BOT_SCHEDULE_COPY = {
 const draftOrDefault = (task: ScheduledTask | null): BotScheduleDraft =>
   (task ? draftFromSchedule(task.schedule) : null) ?? DEFAULT_BOT_SCHEDULE;
 
-/** One repeating schedule for the bot, plus any others the bot made for itself. */
+/** Reminders and what the bot set up itself, one repeating schedule, and the bot's web address. */
 export function BotSchedulePanel({
   bot,
   machineLabel,
+  onOpenThread,
 }: {
   readonly bot: PeepsBot;
   readonly machineLabel: string;
+  readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const m = useMessages();
+  const connected = useConnectedEnvironmentIds().includes(bot.environmentId);
+  const threads = useBotThreads(bot);
   const tasksQuery = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId: bot.environmentId, input: {} }),
     m,
   );
-  const tasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.projectId === bot.projectId);
-  const editable = tasks.find((task) => draftFromSchedule(task.schedule) !== null) ?? null;
-  const others = tasks.filter((task) => task !== editable);
+  const loaded = tasksQuery.data !== null;
+  const template = findBotTemplate(bot.file.template);
+  // Folded until it is used or opened by hand.
+  const [scheduleOpen, setScheduleOpen] = useState<boolean | null>(null);
+  const timeZone = tasksQuery.data?.timeZone;
+  const { schedule, webAddress, others } = botTasks(
+    tasksQuery.data?.tasks ?? [],
+    bot,
+    new Set(threads.map((thread) => thread.id)),
+  );
+  // A deleted chat cannot take a reminder; without one, each reminder starts a thread.
+  const chatThreadId =
+    threads.find((thread) => thread.id === bot.file.mainThreadId && thread.archivedAt === null)
+      ?.id ?? null;
   return (
-    <section className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-sm font-medium">{m(BOT_SCHEDULE_COPY.heading)}</h2>
+    <div className="space-y-3">
+      <section className="space-y-4">
+        <BotReminderField
+          bot={bot}
+          chatThreadId={chatThreadId}
+          machineLabel={machineLabel}
+          machineTimeZone={timeZone}
+          connected={connected}
+        />
+        <BotTaskList
+          bot={bot}
+          tasks={loaded ? others : null}
+          machineTimeZone={timeZone}
+          connected={connected}
+        />
+      </section>
+      <BotPanelSection
+        title={m(BOT_SCHEDULE_COPY.heading)}
+        status={
+          !loaded
+            ? undefined
+            : m(schedule?.enabled === true ? BOT_SCHEDULE_COPY.stateOn : BOT_SCHEDULE_COPY.stateOff)
+        }
+        open={scheduleOpen ?? (schedule !== null || (template?.schedulePrompt ?? null) !== null)}
+        onOpenChange={setScheduleOpen}
+      >
         <p className="text-xs text-muted-foreground">{m(BOT_SCHEDULE_COPY.intro)}</p>
-      </div>
-      <ScheduleEditor
-        // A different task (or the first save) starts the form over from the saved values.
-        key={editable?.id ?? "new"}
+        <ScheduleEditor
+          // A different task (or the first save) starts the form over from the saved values.
+          key={schedule?.id ?? "new"}
+          bot={bot}
+          task={schedule}
+          timeZone={timeZone}
+          machineLabel={machineLabel}
+        />
+      </BotPanelSection>
+      <BotWebAddressPanel
         bot={bot}
-        task={editable}
-        timeZone={tasksQuery.data?.timeZone}
-        machineLabel={machineLabel}
+        task={webAddress}
+        connected={connected}
+        loaded={loaded}
+        onOpenThread={onOpenThread}
       />
-      {others.length > 0 ? (
-        <div className="space-y-2">
-          <h3 className="text-xs font-medium text-muted-foreground">
-            {m(BOT_SCHEDULE_COPY.other)}
-          </h3>
-          <ul className="space-y-1.5">
-            {others.map((task) => (
-              <li key={task.id} className="text-xs">
-                <span className="font-medium">{task.title}</span>
-                <TaskStatusLine task={task} timeZone={tasksQuery.data?.timeZone} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -240,8 +277,11 @@ function ScheduleEditor({
         />
       </div>
       <div className="space-y-2">
-        <Label>{m(BOT_SCHEDULE_COPY.when)}</Label>
+        <Label id={`${ids}-when`} render={<span />}>
+          {m(BOT_SCHEDULE_COPY.when)}
+        </Label>
         <ToggleGroup
+          aria-labelledby={`${ids}-when`}
           value={[draft.kind]}
           onValueChange={(value) => {
             const kind = value[0];
@@ -257,6 +297,8 @@ function ScheduleEditor({
           <div className="flex flex-wrap items-center gap-2">
             <ToggleGroup
               multiple
+              size="compact"
+              className="w-full *:min-w-0 *:flex-1"
               value={draft.weekdays.map(String)}
               onValueChange={(value) =>
                 setDraft({ ...draft, weekdays: value.map(Number).toSorted((a, b) => a - b) })

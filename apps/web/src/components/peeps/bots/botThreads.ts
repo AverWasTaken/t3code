@@ -17,15 +17,18 @@ export const maybeScheduledRun = (thread: Pick<OwnableThread, "id" | "projectId"
   thread.id.startsWith(`thread:project:${thread.projectId}:`);
 
 /**
- * The server names a schedule's prompt after the schedule. Only the first run says how a thread
- * began, and a long transcript comes back cut off, so null means "not in this answer".
+ * The message a thread began with. Only the first run says that, and a long transcript comes back
+ * cut off, so null means "not in this answer".
  */
-export function startedBySchedule(
+export function firstMessageId(
   projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): boolean | null {
-  const first = projection.runs.find((run) => run.ordinal === 1);
-  return first === undefined ? null : first.userMessageId.startsWith("scheduled-task-message:");
+): string | null {
+  return projection.runs.find((run) => run.ordinal === 1)?.userMessageId ?? null;
 }
+
+/** The server names a schedule's prompt after the schedule. */
+export const isScheduleMessage = (messageId: string): boolean =>
+  messageId.startsWith("scheduled-task-message:");
 
 /**
  * True for a bot's own chat and its scheduled runs, and nothing else. Anything unsure is shown,

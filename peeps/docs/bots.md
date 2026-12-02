@@ -34,6 +34,21 @@ to one made from the bot id, a broken model falls back to the machine's default.
 - Schedule: one upstream scheduled task per bot, `threadMode: "new_thread"`, `workspaceStrategy: root`, runtime mode
   `auto` (falls back to the most hands-off mode the provider supports, with a warning). Fixed times use the server's
   clock; the panel shows the zone from the `scheduledTasks.subscribe` stream.
+- Reminders and the web address: T3's own scheduled tasks, made and cancelled through the same RPCs. A bot makes its
+  own with T3's `schedule_task`. The server builds a task's id from the id of the command that made it
+  (`scheduledTaskIdForCommand`), so `scheduled-task:peeps-reminder:<uuid>` and `scheduled-task:peeps-web:<project id>`
+  say which screen a task came from, also after a bot edited it. There is one web address per bot.
+- Plain words (`when/parseWhen.ts`) are read on the viewer's clock and zone; only shapes T3's scheduler has are taken.
+  `once` is stored as an instant. Repeating times have no zone of their own in T3: they run on the machine's clock, and
+  the page says what that is on the viewer's. Cron lines are translated when T3 can keep them exactly and refused otherwise.
+- A reminder goes into the bot's main chat (`continue`), because a scheduled run's own thread is left out of the thread
+  list and a reminder there would go unseen.
+- A web call starts a thread of its own in `approval-required` ("Careful"), without the caller's text unless the owner
+  turns that on, since T3's own tools are not asked about in any mode. The result of a call is the state of the thread it
+  started, found by the first message id the server gives it (`scheduled-task-message:<task>:webhook:<delivery>`).
+  Re-saving keeps a signature check set up in T3's settings.
+- Runs that wait for the owner are named in a notice on top of the bot's page (`BotWaitingNotice`); T3 itself would leave
+  them waiting without a word.
 - Mood: derived from the bot's threads with T3's `resolveSidebarThreadStatus` (pending approval or question = needs
   you, running turn = working, failed newest run = stuck, finished in the last 10 minutes = done) and the machine's
   connection (disconnected = offline).

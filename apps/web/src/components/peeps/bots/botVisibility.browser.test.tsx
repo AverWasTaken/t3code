@@ -44,7 +44,11 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
       }),
     ),
   createEnvironmentQueryAtomFamily: () => (target: { input: { threadId: string } }) =>
-    stub.Atom.make(stub.AsyncResult.success(stub.runs.has(target.input.threadId))),
+    stub.Atom.make(
+      stub.AsyncResult.success(
+        stub.runs.has(target.input.threadId) ? "scheduled-task-message:daily" : "typed-message",
+      ),
+    ),
 }));
 
 const { readPeepsVisibleProjects, usePeepsVisibleProjects } = await import("./botProjects");
