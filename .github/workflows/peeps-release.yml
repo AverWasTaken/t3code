@@ -170,6 +170,9 @@ jobs:
             vp run build:desktop
           fi
 
+      - name: Check that the built code holds no analytics key or host
+        run: node peeps/scripts/check-no-telemetry.ts
+
       - name: Keep the Vite manifest
         run: cp apps/server/dist/client/.vite/manifest.json vite-manifest.release.json
 
