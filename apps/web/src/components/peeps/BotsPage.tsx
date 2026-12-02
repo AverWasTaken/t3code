@@ -11,12 +11,12 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 
 import { BotFace } from "./faces/BotFace";
 import { specFromName } from "./faces/faceSpec";
-import { BOT_MOOD_COPY } from "./bots/botCopy";
+import { BOT_MOOD_COPY, BOT_OFFLINE, BOT_READY } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 
 const BOTS_PAGE_COPY = {
-  title: msg("Bots", { $context: "page of named AI helpers" }),
+  title: msg({ context: "page of named AI helpers" })`Bots`,
   newBot: msg("New bot"),
   emptyTitle: msg("Make a bot"),
   emptyBody: msg(
@@ -115,8 +115,8 @@ function BotCard({ bot }: { readonly bot: PeepsBot }) {
             )}
           >
             {thread !== null && mood !== "idle" && mood !== "offline"
-              ? m(BOT_MOOD_COPY[mood], { title: thread.title })
-              : m(BOT_MOOD_COPY[mood === "offline" ? "offline" : "idle"])}
+              ? m(BOT_MOOD_COPY[mood](thread.title))
+              : m(mood === "offline" ? BOT_OFFLINE : BOT_READY)}
           </span>
         </span>
       </Link>

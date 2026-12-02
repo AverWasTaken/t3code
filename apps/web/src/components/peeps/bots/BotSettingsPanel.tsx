@@ -42,10 +42,9 @@ const BOT_SETTINGS_COPY = {
   saving: msg("Saving…"),
   saved: msg("Saved"),
   remove: msg("Remove bot"),
-  removeHint: msg(
-    "Removes {name} from Peeps, with its chats and schedule. Its folder and files stay on disk.",
-  ),
-  removeConfirm: msg("Remove {name}"),
+  removeHint: (name: string) =>
+    msg`Removes ${{ name }} from Peeps, with its chats and schedule. Its folder and files stay on disk.`,
+  removeConfirm: (name: string) => msg`Remove ${{ name }}`,
   cancel: msg("Cancel"),
   removing: msg("Removing…"),
 } as const;
@@ -206,14 +205,14 @@ function RemoveBotSection({ bot }: { readonly bot: PeepsBot }) {
   return (
     <div className="space-y-2 border-t pt-4">
       <p className="text-xs text-muted-foreground">
-        {m(BOT_SETTINGS_COPY.removeHint, { name: bot.file.name })}
+        {m(BOT_SETTINGS_COPY.removeHint(bot.file.name))}
       </p>
       {confirming ? (
         <div className="flex items-center gap-2">
           <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>
             {busy
               ? m(BOT_SETTINGS_COPY.removing)
-              : m(BOT_SETTINGS_COPY.removeConfirm, { name: bot.file.name })}
+              : m(BOT_SETTINGS_COPY.removeConfirm(bot.file.name))}
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>
             {m(BOT_SETTINGS_COPY.cancel)}
