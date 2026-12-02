@@ -5,6 +5,7 @@ import {
   folderNameOf,
   isInBotsRoot,
   joinMachinePath,
+  looksLikeBotFolder,
   slugifyBotName,
   uniqueBotSlug,
 } from "./botFolder";
@@ -51,6 +52,16 @@ describe("bot folders", () => {
     ["a".repeat(60), "a".repeat(40)],
   ])("slugs %s", (name, slug) => {
     expect(slugifyBotName(name)).toBe(slug);
+  });
+
+  it.each([
+    ["/home/a/.peeps/bots/leo", true],
+    ["C:\\Users\\J\\.peeps\\bots\\leo", true],
+    ["/home/a/.peeps/bots", false],
+    ["/home/a/code/bots/leo", false],
+    ["/home/a/.peeps/projects/leo", false],
+  ])("guesses whether %s is a bot's folder", (path, expected) => {
+    expect(looksLikeBotFolder(path)).toBe(expected);
   });
 
   it("never reuses a taken folder name", () => {

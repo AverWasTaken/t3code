@@ -25,7 +25,8 @@ import { threadEnvironment } from "../../../state/threads";
 import type { FaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, serializeBotFile, type BotFile } from "./botFile";
 import { folderNameOf } from "./botFolder";
-import { botProjectsAtom, refreshBotFile } from "./botState";
+import { botProjectsAtom } from "./botProjects";
+import { refreshBotFile } from "./botState";
 import type { BotTemplate } from "./botTemplates";
 import { BotCreationError, runBotCreation } from "./createBotFlow";
 

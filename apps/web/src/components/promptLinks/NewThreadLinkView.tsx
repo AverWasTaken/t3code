@@ -35,6 +35,7 @@ import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { newProjectId } from "~/lib/utils";
 import { useProjects, useThreadShells, waitForProject } from "~/state/entities";
+import { usePeepsVisibleProjects } from "../peeps/bots/botProjects";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
@@ -110,6 +111,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   const navigate = useNavigate();
   const ready = useAtomValue(allReachableShellsLiveAtom);
   const projects = useProjects();
+  const visibleProjects = usePeepsVisibleProjects(projects);
   const threads = useThreadShells();
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -127,7 +129,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
 
   const recentProjects = () =>
     sortScopedProjectsForSidebar(
-      projects.filter((project) => project.isScratch !== true),
+      visibleProjects.filter((project) => project.isScratch !== true),
       threads,
       "updated_at",
     );
