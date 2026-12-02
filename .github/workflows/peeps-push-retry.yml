@@ -123,6 +123,7 @@ jobs:
         run: |
           set -euo pipefail
           node peeps/brand/brand.ts
+          node peeps/scripts/check-no-telemetry.ts
           vp run typecheck
           git checkout -- .
 
