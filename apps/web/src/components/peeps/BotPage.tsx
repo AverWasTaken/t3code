@@ -29,6 +29,7 @@ import {
   Empty,
   EmptyContent,
   EmptyDescription,
+  EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
@@ -135,6 +136,8 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
         <Button
           size="icon-sm"
           variant="ghost"
+          // Lines up with the panel buttons of T3's chat header; the desktop app insets its own.
+          className={cn(!isElectron && "sm:-me-2")}
           aria-label={m(BOT_PAGE_COPY.panel)}
           aria-pressed={panelOpen}
           title={m(BOT_PAGE_COPY.panel)}
@@ -242,14 +245,16 @@ function BotChat({
         <EmptyMedia>
           <BotFace spec={bot.file.face} size={96} mood="offline" />
         </EmptyMedia>
-        <EmptyTitle>
-          {m(
-            machineLabel
-              ? BOT_PAGE_COPY.offlineTitle(machineLabel)
-              : BOT_PAGE_COPY.offlineTitleUnnamed,
-          )}
-        </EmptyTitle>
-        <EmptyDescription>{m(BOT_PAGE_COPY.offline)}</EmptyDescription>
+        <EmptyHeader>
+          <EmptyTitle>
+            {m(
+              machineLabel
+                ? BOT_PAGE_COPY.offlineTitle(machineLabel)
+                : BOT_PAGE_COPY.offlineTitleUnnamed,
+            )}
+          </EmptyTitle>
+          <EmptyDescription>{m(BOT_PAGE_COPY.offline)}</EmptyDescription>
+        </EmptyHeader>
       </Empty>
     ) : (
       <p className="p-4 text-sm text-muted-foreground" role="status">

@@ -333,7 +333,7 @@ function BotModelFields({
     <>
       <div className="flex flex-wrap gap-x-6 gap-y-4">
         {machines.length > 1 ? (
-          <div className="min-w-0 space-y-1.5">
+          <div className="w-full min-w-0 space-y-1.5 sm:w-auto">
             <Label render={<span />}>{m(CREATE_BOT_COPY.machineLabel)}</Label>
             <Select
               value={machine}

@@ -60,7 +60,7 @@ export function BotSenderLine({ from }: { readonly from: BotSender | null }) {
   const name = from.title ?? gt({ context: "unknown sender of a message" })`Another thread`;
   const { bot } = from;
   return (
-    <p className="me-1 flex min-w-0 max-w-[80%] items-center gap-1.5 text-xs text-muted-foreground">
+    <p className="me-1 flex min-w-0 max-w-[calc(80%-0.25rem)] items-center gap-1.5 text-xs text-muted-foreground">
       {bot === null ? null : (
         <BotFace spec={bot.file.face} size={20} showStatusDot={false} still className="shrink-0" />
       )}
