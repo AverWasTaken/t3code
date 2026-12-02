@@ -1,34 +1,35 @@
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import type { FaceMood } from "../faces/faceSpec";
 
 /** The line under a bot's name. `{title}` is the thread the mood comes from. */
 export const BOT_MOOD_COPY = {
-  needsYou: msg("Needs you: {title}"),
-  stuck: msg("Stuck: {title}"),
-  working: msg("Working: {title}"),
-  thinking: msg("Thinking: {title}"),
-  done: msg("Done: {title}"),
-  offline: msg("Offline"),
-  idle: msg("Ready"),
-} satisfies Record<FaceMood, string>;
+  needsYou: (title: string) => msg`Needs you: ${{ title }}`,
+  stuck: (title: string) => msg`Stuck: ${{ title }}`,
+  working: (title: string) => msg`Working: ${{ title }}`,
+  thinking: (title: string) => msg`Thinking: ${{ title }}`,
+  done: (title: string) => msg`Done: ${{ title }}`,
+} satisfies Record<Exclude<FaceMood, "offline" | "idle">, (title: string) => string | Msg>;
+
+export const BOT_OFFLINE = msg("Offline");
+export const BOT_READY = msg("Ready");
 
 export const BOT_MOOD_WORD = {
-  needsYou: msg("Needs you", { $context: "bot status" }),
-  stuck: msg("Stuck", { $context: "bot status" }),
-  working: msg("Working", { $context: "bot status" }),
-  thinking: msg("Thinking", { $context: "bot status" }),
-  done: msg("Done", { $context: "bot status" }),
-  offline: msg("Offline", { $context: "bot status" }),
-  idle: msg("Ready", { $context: "bot status" }),
-} satisfies Record<FaceMood, string>;
+  needsYou: msg({ context: "bot status" })`Needs you`,
+  stuck: msg({ context: "bot status" })`Stuck`,
+  working: msg({ context: "bot status" })`Working`,
+  thinking: msg({ context: "bot status" })`Thinking`,
+  done: msg({ context: "bot status" })`Done`,
+  offline: msg({ context: "bot status" })`Offline`,
+  idle: msg({ context: "bot status" })`Ready`,
+} satisfies Record<FaceMood, string | Msg>;
 
 export const BOTS_SECTION_COPY = {
-  heading: msg("Bots", { $context: "sidebar section of named AI helpers" }),
+  heading: msg({ context: "sidebar section of named AI helpers" })`Bots`,
   openAll: msg("View all bots"),
   newBot: msg("New bot"),
   firstBot: msg("Make your first bot"),
-  showAll: msg("Show all {count}"),
+  showAll: (count: number) => msg`Show all ${{ count }}`,
   showFewer: msg("Show fewer"),
-  onMachine: msg("On {machine}"),
+  onMachine: (machine: string) => msg`On ${{ machine }}`,
 } as const;

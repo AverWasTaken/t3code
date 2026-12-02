@@ -44,12 +44,12 @@ const BOT_SCHEDULE_COPY = {
     "For example: check my open pull requests and list the ones that need me.",
   ),
   when: msg("When"),
-  onDays: msg("On days", { $context: "schedule kind: some weekdays at a time" }),
-  everyHours: msg("Every few hours", { $context: "schedule kind: repeat every N hours" }),
-  at: msg("at", { $context: "schedule: weekdays at a time of day" }),
-  hours: msg("hours", { $context: "schedule: every N hours" }),
-  clock: msg("Times use {machine}''s clock ({zone})."),
-  clockNoZone: msg("Times use {machine}''s clock."),
+  onDays: msg({ context: "schedule kind: some weekdays at a time" })`On days`,
+  everyHours: msg({ context: "schedule kind: repeat every N hours" })`Every few hours`,
+  at: msg({ context: "schedule: weekdays at a time of day" })`at`,
+  hours: msg({ context: "schedule: every N hours" })`hours`,
+  clock: (machine: string, zone: string) => msg`Times use ${{ machine }}'s clock (${{ zone }}).`,
+  clockNoZone: (machine: string) => msg`Times use ${{ machine }}'s clock.`,
   whileOpen: msg("Runs while Peeps is open on this computer, or any time on a server."),
   autoMode: msg("When it runs on its own, it decides what is safe and asks only when unsure."),
   downgraded: msg(
@@ -59,7 +59,7 @@ const BOT_SCHEDULE_COPY = {
   saving: msg("Saving…"),
   runNow: msg("Run now"),
   remove: msg("Remove"),
-  enabled: msg("On", { $context: "schedule switch label" }),
+  enabled: msg({ context: "schedule switch label" })`On`,
   lastFailed: msg("Last run failed."),
   paused: msg("Paused"),
   other: msg("Other schedules"),
@@ -303,8 +303,8 @@ function ScheduleEditor({
       <ul className="space-y-1 text-xs text-muted-foreground">
         <li>
           {zone === undefined
-            ? m(BOT_SCHEDULE_COPY.clockNoZone, { machine: machineLabel })
-            : m(BOT_SCHEDULE_COPY.clock, { machine: machineLabel, zone })}
+            ? m(BOT_SCHEDULE_COPY.clockNoZone(machineLabel))
+            : m(BOT_SCHEDULE_COPY.clock(machineLabel, zone))}
         </li>
         <li>{m(BOT_SCHEDULE_COPY.whileOpen)}</li>
         <li className={cn(runtime.downgraded && "text-warning-foreground")}>

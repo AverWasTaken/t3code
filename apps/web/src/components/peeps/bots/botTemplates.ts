@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 /**
  * Ready-made bots. A template is only the text of a few files plus defaults for the create
@@ -14,8 +14,8 @@ export interface BotSkill {
 export interface BotTemplate {
   readonly id: string;
   /** UI copy, resolved with `useMessages()`; the rest is file text and stays English. */
-  readonly title: string;
-  readonly blurb: string;
+  readonly title: string | Msg;
+  readonly blurb: string | Msg;
   readonly suggestedName: string;
   readonly purpose: string;
   readonly howIWork: readonly string[];
@@ -26,7 +26,7 @@ export interface BotTemplate {
 
 const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
   id: "daily-summary",
-  title: msg("Daily summary", { $context: "ready-made bot" }),
+  title: msg({ context: "ready-made bot" })`Daily summary`,
   blurb: msg("Looks over your threads and tells you what happened and what still needs you."),
   suggestedName: "Sunny",
   purpose:

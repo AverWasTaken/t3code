@@ -7,7 +7,7 @@ import { cn } from "~/lib/utils";
 import { useEnvironmentIdentities } from "~/state/environments";
 
 import { BotFace } from "./faces/BotFace";
-import { BOT_MOOD_COPY, BOTS_SECTION_COPY } from "./bots/botCopy";
+import { BOT_MOOD_COPY, BOT_OFFLINE, BOT_READY, BOTS_SECTION_COPY } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 
@@ -80,9 +80,7 @@ export function PeepsBotsSection() {
           onClick={() => setExpanded(!expanded)}
           className="h-7 cursor-pointer rounded-md px-2.5 text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
         >
-          {expanded
-            ? m(BOTS_SECTION_COPY.showFewer)
-            : m(BOTS_SECTION_COPY.showAll, { count: sorted.length })}
+          {expanded ? m(BOTS_SECTION_COPY.showFewer) : m(BOTS_SECTION_COPY.showAll(sorted.length))}
         </button>
       ) : null}
       <div role="separator" className="mx-2 mt-1.5 h-px bg-sidebar-border" />
@@ -104,12 +102,12 @@ function BotRow({
   const { mood, thread } = useBotMood(bot);
   const line =
     thread !== null && mood !== "idle" && mood !== "offline"
-      ? m(BOT_MOOD_COPY[mood], { title: thread.title })
+      ? m(BOT_MOOD_COPY[mood](thread.title))
       : mood === "offline"
-        ? m(BOT_MOOD_COPY.offline)
+        ? m(BOT_OFFLINE)
         : machineLabel !== null
-          ? m(BOTS_SECTION_COPY.onMachine, { machine: machineLabel })
-          : m(BOT_MOOD_COPY.idle);
+          ? m(BOTS_SECTION_COPY.onMachine(machineLabel))
+          : m(BOT_READY);
   return (
     <li>
       <Link

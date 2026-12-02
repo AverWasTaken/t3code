@@ -1,5 +1,5 @@
 import { ChevronDownIcon, ShuffleIcon } from "lucide-react";
-import { msg, useMessages } from "gt-react";
+import { msg, useMessages, type Msg } from "gt-react";
 import { useId, useState, type CSSProperties } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -25,18 +25,18 @@ import {
 
 // Every visible string in the picker, in one place for copy review.
 const FACE_PICKER_COPY = {
-  previewLabel: msg("Face for {name}"),
+  previewLabel: (name: string) => msg`Face for ${{ name }}`,
   previewLabelUnnamed: msg("Bot face"),
   styleLabel: msg("Face style"),
   styles: {
     mochi: msg("Mochi"),
     jelly: msg("Jelly drop"),
     critter: msg("Critter"),
-  } satisfies Record<FaceStyle, string>,
+  } satisfies Record<FaceStyle, string | Msg>,
   variantsLabel: msg("Faces in this style"),
-  variantLabel: msg("Face {index}"),
+  variantLabel: (index: number) => msg`Face ${{ index }}`,
   reroll: msg("New faces"),
-  advanced: msg("Advanced", { $context: "section with fine-grained face controls" }),
+  advanced: msg({ context: "section with fine-grained face controls" })`Advanced`,
   sliders: {
     width: msg("Width"),
     round: msg("Squareness"),
@@ -50,16 +50,16 @@ const FACE_PICKER_COPY = {
   mouthLabel: msg("Mouth"),
   mouths: {
     smile: msg("Smile"),
-    cat: msg("Cat", { $context: "cat-shaped mouth on a face" }),
+    cat: msg({ context: "cat-shaped mouth on a face" })`Cat`,
     none: msg("Mood only"),
-  } satisfies Record<FaceMouth, string>,
-  topperLabel: msg("On top", { $context: "thing on top of a face: ears, sprout or antenna" }),
+  } satisfies Record<FaceMouth, string | Msg>,
+  topperLabel: msg({ context: "thing on top of a face: ears, sprout or antenna" })`On top`,
   toppers: {
     none: msg("Nothing"),
     ears: msg("Ears"),
     sprout: msg("Sprout"),
     antenna: msg("Antenna"),
-  } satisfies Record<FaceTopper, string>,
+  } satisfies Record<FaceTopper, string | Msg>,
 };
 
 const VARIANT_COUNT = 5;
@@ -129,7 +129,7 @@ export function FacePicker({ value, onChange, nameHint, seedText }: FacePickerPr
             size={96}
             title={
               name
-                ? m(FACE_PICKER_COPY.previewLabel, { name })
+                ? m(FACE_PICKER_COPY.previewLabel(name))
                 : m(FACE_PICKER_COPY.previewLabelUnnamed)
             }
           />
@@ -160,7 +160,7 @@ export function FacePicker({ value, onChange, nameHint, seedText }: FacePickerPr
                 <button
                   key={variant.seed}
                   type="button"
-                  aria-label={m(FACE_PICKER_COPY.variantLabel, { index: start + i + 1 })}
+                  aria-label={m(FACE_PICKER_COPY.variantLabel(start + i + 1))}
                   aria-pressed={i === selected}
                   className={cn(
                     "grid size-11 place-items-center rounded-lg border border-transparent outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
