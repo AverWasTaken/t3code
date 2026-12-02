@@ -107,8 +107,9 @@ jobs:
           [[ -z "$upstream" || "$upstream" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::upstream_sha is not a commit id"; exit 1; }
           if [[ -z "$upstream" ]]; then
             git remote add upstream https://github.com/pingdotgg/t3code.git
-            git fetch -q --filter=tree:0 --no-tags upstream main
-            git fetch -q --filter=tree:0 --deepen=200 origin "$sha" || true
+            # with a .gitmodules, git looks for submodule changes in every new commit, one tree download each
+            git fetch -q --no-recurse-submodules --filter=tree:0 --no-tags upstream main
+            git fetch -q --no-recurse-submodules --filter=tree:0 --deepen=200 origin "$sha" || true
             upstream="$(git merge-base FETCH_HEAD "$sha" 2>/dev/null || echo unknown)"
           fi
           echo "upstream_sha=${upstream}" >> "$GITHUB_OUTPUT"
