@@ -22,6 +22,7 @@ export interface BotCopy {
 export interface BotCopyResult {
   readonly copied: BotCopy[];
   readonly alreadyThere: string[];
+  readonly failed: string[];
 }
 
 function copyFile(from: string, to: string) {
@@ -51,33 +52,39 @@ export function listBots(botsDir: string): string[] {
     .filter((name) => NodeFS.existsSync(NodePath.join(botsDir, name, BOT_FILE)));
 }
 
-export function copyBots(fromBotsDir: string, toBotsDir: string): BotCopyResult {
-  const copied: BotCopy[] = [];
-  const alreadyThere: string[] = [];
+/**
+ * Copies and registers one bot at a time. A bot whose copy or `register` fails is taken back out, so
+ * the next try starts clean.
+ */
+export async function copyBots(
+  fromBotsDir: string,
+  toBotsDir: string,
+  register: (bot: BotCopy) => Promise<void>,
+): Promise<BotCopyResult> {
+  const result: BotCopyResult = { copied: [], alreadyThere: [], failed: [] };
   for (const folder of listBots(fromBotsDir)) {
     const from = NodePath.join(fromBotsDir, folder);
     const to = NodePath.join(toBotsDir, folder);
-    if (NodeFS.existsSync(NodePath.join(to, BOT_FILE))) {
-      alreadyThere.push(folder);
+    if (NodeFS.existsSync(to)) {
+      result.alreadyThere.push(folder);
       continue;
     }
-    let bot: Record<string, unknown>;
     try {
-      bot = JSON.parse(NodeFS.readFileSync(NodePath.join(from, BOT_FILE), "utf8"));
+      const bot = JSON.parse(NodeFS.readFileSync(NodePath.join(from, BOT_FILE), "utf8"));
+      NodeFS.mkdirSync(to, { recursive: true });
+      for (const file of FILES) copyFile(NodePath.join(from, file), NodePath.join(to, file));
+      for (const name of FOLDERS) copyFolder(NodePath.join(from, name), NodePath.join(to, name));
+      // its chat lives in the other app's database. with none set, Peeps opens a fresh one
+      const own = JSON.stringify({ ...bot, mainThreadId: null }, null, 2);
+      NodeFS.writeFileSync(NodePath.join(to, BOT_FILE), `${own}\n`);
+      const named = typeof bot?.name === "string" ? bot.name.trim() : "";
+      const copy = { folder, name: named === "" ? folder : named, path: to };
+      await register(copy);
+      result.copied.push(copy);
     } catch {
-      continue;
+      NodeFS.rmSync(to, { recursive: true, force: true });
+      result.failed.push(folder);
     }
-    for (const file of FILES) copyFile(NodePath.join(from, file), NodePath.join(to, file));
-    for (const name of FOLDERS) copyFolder(NodePath.join(from, name), NodePath.join(to, name));
-    NodeFS.mkdirSync(to, { recursive: true });
-    // its chat lives in the other app's database. with none set, Peeps opens a fresh one
-    const own = JSON.stringify({ ...bot, mainThreadId: null }, null, 2);
-    NodeFS.writeFileSync(NodePath.join(to, BOT_FILE), `${own}\n`);
-    copied.push({
-      folder,
-      name: typeof bot.name === "string" && bot.name.trim() !== "" ? bot.name.trim() : folder,
-      path: to,
-    });
   }
-  return { copied, alreadyThere };
+  return result;
 }

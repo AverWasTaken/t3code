@@ -40,15 +40,3 @@ function Stop-PeepsDevProcesses([string]$Root, [int[]]$Except = @()) {
     Start-Sleep -Milliseconds 250
   }
 }
-
-function New-Shortcut([string]$Path, [string]$ScriptFile, [string]$Root, [string]$Icon, [string]$Description) {
-  # conhost keeps Windows Terminal from opening a window of its own for a moment
-  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
-  $link.TargetPath = Join-Path $env:SystemRoot 'System32\conhost.exe'
-  $link.Arguments = "powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File `"$ScriptFile`" -Root `"$Root`""
-  $link.WorkingDirectory = $env:USERPROFILE
-  $link.WindowStyle = 7
-  $link.IconLocation = $Icon
-  $link.Description = $Description
-  $link.Save()
-}

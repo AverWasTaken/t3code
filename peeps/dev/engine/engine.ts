@@ -11,7 +11,7 @@ import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
 
-import { App } from "./app.ts";
+import { App, VersionError } from "./app.ts";
 import { copyBots } from "./bots.ts";
 import { classifyUpdate } from "./classify.ts";
 import { VERSION_FILE } from "./devBrand.ts";
@@ -326,9 +326,10 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
     build = await git.buildCommit(source);
   } catch (cause) {
     log(`could not prepare ${source}: ${String(cause)}`);
+    if (quitting) return false;
     return rejected(source, cause, options.asked);
   }
-  if (build === before) {
+  if (build === before && app.running) {
     await showVersion(build);
     return true;
   }
@@ -343,12 +344,13 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
     await showVersion(build);
     await sleep(1_000);
     const broken = kind === "hot" ? await app.brokenFiles(files) : [];
+    if (quitting) return false;
     if (broken.length > 0) {
       await git.checkout(before);
       await showVersion(before);
       return rejected(
         source,
-        new Error(`these files do not compile: ${broken.join(", ")}`),
+        new VersionError(`these files do not compile: ${broken.join(", ")}`),
         options.asked,
       );
     }
@@ -357,8 +359,12 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
 
   const wasRunning = app.running;
   if (wasRunning) {
-    phase("updating", "Updating. Peeps Dev will restart in a moment");
-    show({ popup: true });
+    if (!options.asked) {
+      notice("A new version is ready. Peeps Dev restarts in 10 seconds.", "info", true);
+      await sleep(10_000);
+      if (quitting || !app.running) return false;
+    }
+    phase("updating", "Restarting with the new version");
     await app.stop();
   }
   try {
@@ -380,20 +386,37 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
     if ((await git.localChanges()) === undefined) await git.checkout(before);
     const oldKey = await installKey(before);
     if (!isInstalled(oldKey)) await install(before, oldKey);
+    // first, so a version that also keeps the old one from opening is not tried again and again
+    rejected(source, cause, options.asked);
     await startApp(before);
-    return rejected(source, cause, options.asked);
+    return false;
   }
 }
 
+/** Not a broken version but a bad moment (no network, a busy PC): wait this long, then try again. */
+const RETRY_AFTER_MS = 10 * 60_000;
+const retryAt = new Map<string, number>();
+
 function rejected(source: string, cause: unknown, asked: boolean): boolean {
-  settings.bad = [...settings.bad.filter((commit) => commit !== source), source].slice(-50);
-  saveSettings();
+  const broken = cause instanceof VersionError || cause instanceof BrandError;
   const what = asked ? "That version" : "The newest update";
-  notice(
-    `${what} did not work (${plainProblem(cause)}). You are still on the last version that did.`,
-    "problem",
-    true,
-  );
+  const why = plainProblem(cause);
+  if (broken) {
+    settings.bad = [...settings.bad.filter((commit) => commit !== source), source].slice(-50);
+    saveSettings();
+    notice(
+      `${what} does not work (${why}). You are still on the last version that did.`,
+      "problem",
+      true,
+    );
+  } else {
+    retryAt.set(source, Date.now() + RETRY_AFTER_MS);
+    const again = asked ? "Try it again in a moment." : "It tries again in 10 minutes.";
+    notice(
+      `${what} could not be loaded right now (${why}). You are still on the last version. ${again}`,
+      "problem",
+    );
+  }
   return false;
 }
 
@@ -437,7 +460,7 @@ async function checkForUpdates() {
     await saveLauncher();
     return;
   }
-  if (settings.bad.includes(target)) return;
+  if (settings.bad.includes(target) || (retryAt.get(target) ?? 0) > Date.now()) return;
   // someone who edits the folder gets one clear message, not one every 40 seconds
   const changes = await git.localChanges();
   if (changes !== undefined && lastChanges === changes) return;
@@ -506,7 +529,9 @@ async function switchTo(branch: string) {
       if (head) await showVersion(head);
     }
   }
+  if (quitting) return;
   if (app.running) phase("running", "Running");
+  else phase("failed", "Peeps Dev is not open");
   if (moved) notice(`You are now on ${name}.`);
 }
 
@@ -527,38 +552,31 @@ async function listVersions() {
 }
 
 async function copyMyBots() {
-  const { copied, alreadyThere } = copyBots(
+  const { copied, alreadyThere, failed } = await copyBots(
     NodePath.join(REAL_HOME, "bots"),
     NodePath.join(HOME_DIR, "bots"),
+    // a bot shows up once its folder is a project. the app's own command does that
+    async (bot) => {
+      try {
+        await run(
+          node,
+          [
+            ...[at("app/apps/server/dist/bin.mjs"), "project", "add", bot.path],
+            ...["--title", bot.name, "--base-dir", HOME_DIR],
+          ],
+          {
+            ...{ cwd: HOME_DIR, env: toolEnv(), logFile: LOG_FILE },
+            ...{ timeoutMs: 60_000, label: "adding a bot" },
+          },
+        );
+      } catch (cause) {
+        log(`could not add ${bot.folder}: ${String(cause)}`);
+        throw cause;
+      }
+    },
   );
-  // a bot shows up once its folder is a project. the app's own command does that, running or not
-  const failed: string[] = [];
-  for (const bot of copied) {
-    try {
-      await run(
-        node,
-        [
-          ...[at("app/apps/server/dist/bin.mjs"), "project", "add", bot.path],
-          ...["--title", bot.name, "--base-dir", HOME_DIR],
-        ],
-        {
-          cwd: HOME_DIR,
-          env: toolEnv(),
-          logFile: LOG_FILE,
-          timeoutMs: 60_000,
-          label: "adding a bot",
-        },
-      );
-    } catch (cause) {
-      log(`could not add ${bot.folder}: ${String(cause)}`);
-      // without the project the folder is invisible, and would block the next try
-      NodeFS.rmSync(bot.path, { recursive: true, force: true });
-      failed.push(bot.name);
-    }
-  }
-  const added = copied.filter((bot) => !failed.includes(bot.name)).map((bot) => bot.name);
   const parts = [
-    added.length > 0 ? `Copied into Peeps Dev: ${added.join(", ")}.` : "",
+    copied.length > 0 ? `Copied into Peeps Dev: ${copied.map((bot) => bot.name).join(", ")}.` : "",
     alreadyThere.length > 0 ? `Already there, left alone: ${alreadyThere.join(", ")}.` : "",
     failed.length > 0 ? `Could not be copied: ${failed.join(", ")}.` : "",
   ].filter((part) => part !== "");

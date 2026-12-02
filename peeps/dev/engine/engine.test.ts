@@ -106,7 +106,7 @@ describe("versions", () => {
 });
 
 describe("copying bots", () => {
-  it("copies who the bot is and nothing else, and never overwrites", () => {
+  it("copies who the bot is and nothing else, and never overwrites", async () => {
     const root = tempDir();
     write(root, {
       "real/sunny/bot.json": JSON.stringify({ id: "1", name: "Sunny", mainThreadId: "t-1" }),
@@ -125,7 +125,19 @@ describe("copying bots", () => {
       "dev/known/bot.json": "{}",
     });
     NodeFS.symlinkSync(root, NodePath.join(root, "real/sunny/memory/link"), "junction");
-    const result = copyBots(NodePath.join(root, "real"), NodePath.join(root, "dev"));
+    write(root, { "real/unlucky/bot.json": JSON.stringify({ id: "3", name: "Unlucky" }) });
+    const registered: string[] = [];
+    const result = await copyBots(
+      NodePath.join(root, "real"),
+      NodePath.join(root, "dev"),
+      async (bot) => {
+        if (bot.name === "Unlucky") throw new Error("no");
+        registered.push(bot.path);
+      },
+    );
+    NodeAssert.deepEqual(registered, [NodePath.join(root, "dev/sunny")]);
+    NodeAssert.deepEqual(result.failed, ["broken", "unlucky"]);
+    NodeAssert.ok(!NodeFS.existsSync(NodePath.join(root, "dev/unlucky")));
     NodeAssert.deepEqual(
       result.copied.map((bot) => bot.name),
       ["Sunny"],
@@ -254,6 +266,9 @@ describe("git", { timeout: 120_000 }, () => {
     NodeAssert.equal(inApp("apps/web/src/a.ts"), "mine\n");
     await git.run(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "my work"]);
     NodeAssert.equal(await git.localChanges(), "own commits");
+    const mine = await git.head();
+    await git.finishInterruptedCheckout();
+    NodeAssert.equal(await git.head(), mine, "a leftover marker never drops someone's commit");
     NodeFS.rmSync(root, { recursive: true, force: true });
   });
 

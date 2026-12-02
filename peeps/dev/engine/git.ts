@@ -10,6 +10,7 @@ import * as NodeURL from "node:url";
 import { applyDevBrand, BADGE_DIR, DEV_BRAND_FILES } from "./devBrand.ts";
 import { CommandError, run, type Env } from "./run.ts";
 
+const GENERATED = "apps/web/src/routeTree.gen.ts";
 const BUILD_SUBJECT = "Peeps Dev build of ";
 
 export interface GitConfig {
@@ -125,6 +126,10 @@ export class Git {
 
   /** What a person changed in the app folder, or undefined when it is untouched. */
   async localChanges(): Promise<string | undefined> {
+    // the dev server rewrites this one whenever a screen is added or removed
+    if ((await this.out(["ls-files", "-m", "--", GENERATED])) !== "") {
+      await this.run(["checkout", "-q", "--", GENERATED]);
+    }
     const status = await this.out(["status", "--porcelain", "--untracked-files=normal"]);
     if (status !== "") return status;
     const head = await this.head();
@@ -164,7 +169,10 @@ export class Git {
   #marker = () => NodePath.join(this.config.appDir, ".git/peeps-dev-moving");
 
   async checkout(commit: string) {
-    NodeFS.writeFileSync(this.#marker(), `${(await this.head()) ?? ""} ${commit}`);
+    const before = await this.head();
+    // everything that needs the network comes first, while the folder is still untouched
+    await this.#downloadChanges(before, commit);
+    NodeFS.writeFileSync(this.#marker(), `${before ?? ""} ${commit}`);
     // refuses instead of overwriting local edits
     const moving = this.#move(commit);
     this.#checkingOut = moving.catch(() => undefined);
@@ -172,24 +180,14 @@ export class Git {
     NodeFS.rmSync(this.#marker(), { force: true });
   }
 
+  async #downloadChanges(before: string | undefined, commit: string) {
+    if (before === undefined || (await this.out(["ls-files", "--", "package.json"])) === "") return;
+    const raw = await this.out(["diff-tree", "-r", "--no-renames", "--raw", "-z", before, commit]);
+    const changed = [...raw.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) /g)].map((match) => match[1]);
+    await this.#download(changed.filter((id) => id !== undefined));
+  }
+
   async #move(commit: string) {
-    const before = await this.head();
-    const indexed = await this.out(["ls-files", "--", "package.json"]);
-    if (before !== undefined && indexed !== "") {
-      const raw = await this.out([
-        "diff-tree",
-        "-r",
-        "--no-renames",
-        "--raw",
-        "-z",
-        before,
-        commit,
-      ]);
-      const changed = [...raw.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) /g)].map(
-        (match) => match[1],
-      );
-      await this.#download(changed.filter((id) => id !== undefined));
-    }
     await this.run(["checkout", "-q", "--detach", commit], { timeoutMs: 900_000 });
     // an exit code of 0 is not enough to believe every file is there
     const missing = await this.run(["ls-files", "-d", "-z"]);
@@ -244,7 +242,14 @@ export class Git {
     if (!NodeFS.existsSync(this.#marker())) return;
     const [from = "", to = ""] = NodeFS.readFileSync(this.#marker(), "utf8").split(" ");
     NodeFS.rmSync(NodePath.join(this.config.appDir, ".git/index.lock"), { force: true });
+    const head = (await this.head()) ?? "";
+    // a commit of their own on top is theirs to keep
+    if (head !== from && head !== to) return;
     const status = await this.run(["status", "--porcelain", "-z", "--untracked-files=all"]);
+    if (status === "" && (await this.out(["ls-files", "--", "package.json"])) !== "") {
+      NodeFS.rmSync(this.#marker(), { force: true });
+      return;
+    }
     const odd = status
       .split("\0")
       .filter((entry) => entry !== "")

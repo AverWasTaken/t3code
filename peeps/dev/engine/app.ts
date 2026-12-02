@@ -16,6 +16,9 @@ const BASE_WEB_PORT = 6833;
 const READY_TIMEOUT_MS = 120_000;
 const CLOSE_TIMEOUT_MS = 8_000;
 
+/** The version itself is broken. Anything else (network, a busy PC) is worth another try. */
+export class VersionError extends Error {}
+
 export interface AppConfig {
   readonly appDir: string;
   readonly logDir: string;
@@ -80,14 +83,18 @@ export class App {
         timeoutMs: 600_000,
         label,
       });
-    await Promise.all([
+    const steps = [
       step("apps/server", [this.#vp(), "pack"], "building the server part"),
       step(
         "apps/desktop",
         ["scripts/build-preview-annotation-css.mjs"],
         "building the window part",
       ).then(() => step("apps/desktop", [this.#vp(), "pack"], "building the window part")),
-    ]);
+    ];
+    // both finish before anything is said, so a failed one never leaves the other running
+    const results = await Promise.allSettled(steps);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw new VersionError(String(failed.reason?.message ?? failed.reason).split(" failed:")[0] + " did not work");
     this.#builtCommit = commit;
     NodeFS.writeFileSync(marker, commit);
   }
@@ -171,15 +178,17 @@ export class App {
     const deadline = Date.now() + READY_TIMEOUT_MS;
     while (!ready) {
       if (this.#stopping) throw new Error("stopped");
-      if (exited !== undefined) throw new Error("the app window closed while it was starting");
-      if (web.exitCode !== null) throw new Error("the part that serves the screens stopped");
-      if (this.#serverCrashes() >= 3) throw new Error("the server part keeps stopping");
+      // someone can also close it while it starts. that says nothing about the version
+      if (exited === 0) throw new Error("the app window was closed while it was starting");
+      if (exited !== undefined) throw new VersionError("the app window stopped while it was starting");
+      if (web.exitCode !== null) throw new VersionError("the part that serves the screens stopped");
+      if (this.#serverCrashes() >= 3) throw new VersionError("the server part keeps stopping");
       if (Date.now() > deadline) throw new Error("the app did not answer in time");
       ready = (await canConnect(ports.server)) && (await this.#webAnswers());
       if (!ready) await sleep(250);
     }
     const broken = await this.brokenFiles(changedFiles);
-    if (broken.length > 0) throw new Error(`these files do not compile: ${broken.join(", ")}`);
+    if (broken.length > 0) throw new VersionError(`these files do not compile: ${broken.join(", ")}`);
   }
 
   // the window restarts its server forever, waiting longer each time. three times is an answer

@@ -34,7 +34,9 @@ function Get-Archive([string]$Url, [string]$Hash, [string]$Into) {
 }
 
 $git = (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-if (-not $git -or $OwnGit) {
+# older ones lack sparse checkouts and reading lists from stdin
+$version = if ($git) { [regex]::Match((& $git --version), '\d+\.\d+').Value } else { '' }
+if (-not $version -or [version]$version -lt [version]'2.37' -or $OwnGit) {
   $gitDir = Join-Path $Tools 'git'
   $git = Join-Path $gitDir 'cmd\git.exe'
   if (-not (Test-Path $git)) { Get-Archive $GitUrl $GitHash $gitDir }

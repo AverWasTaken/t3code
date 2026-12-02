@@ -318,7 +318,6 @@ $timer.Add_Tick({
           if ($status.popup) { Show-Balloon $status.notice ($status.noticeLevel -eq 'problem') }
         }
         if ($status.phase -ne $seenPhase) {
-          if ($status.phase -eq 'updating' -and $seenPhase -eq 'running' -and $status.headline -match 'restart') { Show-Balloon 'A new version is ready. Peeps Dev will restart in a moment.' $false }
           $script:seenPhase = $status.phase
           if ($status.phase -eq 'running' -and -not $minimizedOnce) {
             $script:minimizedOnce = $true

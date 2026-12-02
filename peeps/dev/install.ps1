@@ -33,8 +33,20 @@ param(
   }
   Invoke-WebRequest "$from/assets/peeps.ico" -OutFile (Join-Path $launcher 'peeps.ico') -UseBasicParsing
 
-  . (Join-Path $launcher 'common.ps1')
-  $menu = Get-StartMenuFolder
+  # kept in here: a PC with the default script policy refuses to load a .ps1 file into this window
+  function New-Shortcut([string]$Path, [string]$ScriptFile, [string]$Root, [string]$Icon, [string]$Description) {
+    # conhost keeps Windows Terminal from opening a window of its own for a moment
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+    $link.TargetPath = Join-Path $env:SystemRoot 'System32\conhost.exe'
+    $link.Arguments = "powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File `"$ScriptFile`" -Root `"$Root`""
+    $link.WorkingDirectory = $env:USERPROFILE
+    $link.WindowStyle = 7
+    $link.IconLocation = $Icon
+    $link.Description = $Description
+    $link.Save()
+  }
+
+  $menu = [Environment]::GetFolderPath('Programs')
   $icon = Join-Path $launcher 'peeps.ico'
   New-Shortcut (Join-Path $menu 'Peeps Dev.lnk') (Join-Path $launcher 'launcher.ps1') $Root $icon 'The newest Peeps, for testing'
   New-Shortcut (Join-Path $menu 'Uninstall Peeps Dev.lnk') (Join-Path $launcher 'uninstall.ps1') $Root $icon 'Removes Peeps Dev and its test data'

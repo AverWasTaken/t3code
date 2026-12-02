@@ -72,7 +72,11 @@ try {
     $profileFolder = Join-Path $env:APPDATA 'peeps-dev'
     if (-not (Remove-Folder $profileFolder)) { $failed += $profileFolder }
   }
-  if (-not (Remove-Folder $Root)) { $failed += $Root }
+  # this script, its marker and its Start Menu entry go last, so a failed run can be repeated
+  foreach ($folder in @(Get-ChildItem -LiteralPath $Root -Directory -Force | Where-Object { $_.Name -ne 'launcher' })) {
+    if (-not (Remove-Folder $folder.FullName)) { $failed += $folder.FullName }
+  }
+  if ($failed.Count -eq 0 -and -not (Remove-Folder $Root)) { $failed += $Root }
   if ($failed.Count -eq 0) {
     $menu = Get-StartMenuFolder
     foreach ($name in 'Peeps Dev.lnk', 'Uninstall Peeps Dev.lnk') {

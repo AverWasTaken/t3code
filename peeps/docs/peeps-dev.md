@@ -32,7 +32,7 @@ is empty unless a person edited something, in which case updates stop. These com
 app do nothing; the rest restarts the app. Dependencies are installed again when the lockfile, workspace file, patches
 or root `package.json` changed. After a change the engine asks Vite for the changed screens (a file that does not
 compile answers 500) and, after a restart, waits for the server to listen. If that fails it goes back to the version
-before and skips that commit. It does not catch a screen that compiles and then breaks while running.
+before. A broken version is skipped for good, anything else (network, a timeout) is tried again after 10 minutes. It does not catch a screen that compiles and then breaks while running.
 
 Only branches of this repository are offered, and only pull requests from them, because a version that is being tried
 runs on the tester's PC.
