@@ -15,7 +15,7 @@ export const REFUSAL_WORDS = {
   "queue-edited-by-agent": msg("another chat edited a message waiting in this chat"),
   "answered-by-agent": msg("another chat answered a question in this chat"),
   "merged-by-agent": msg("another chat was merged into this chat, not by you"),
-  "fork-not-clean": msg("it was forked from a chat where bot tools don't work"),
+  "fork-not-clean": msg("it was copied from a chat where bot tools don't work"),
   "helper-not-clean": msg("another chat wrote to one of this chat's helpers"),
   "pull-request-watch": msg("a pull request update wrote into this chat"),
   "continues-other-work": msg("something you didn't write came into this chat earlier"),
@@ -30,6 +30,8 @@ export const refusalWords = (why: string) =>
     ? REFUSAL_WORDS[why as keyof typeof REFUSAL_WORDS]
     : msg("something else stopped it");
 
+const PRESET_NAMES = { careful: "Careful", normal: "Normal", trusted: "Trusted" } as const;
+
 export const activityLine = (item: { readonly kind: string; readonly result: string }) => {
   switch (item.kind) {
     case "bot.noticed":
@@ -38,6 +40,34 @@ export const activityLine = (item: { readonly kind: string; readonly result: str
       return msg("You said this is your bot");
     case "chat.covered":
       return msg("You allowed bot tools in a chat again");
+    case "policy.set":
+      return item.result === "careful" || item.result === "normal" || item.result === "trusted"
+        ? msg`You set its permissions to ${{ preset: PRESET_NAMES[item.result] }}`
+        : msg("You changed its permissions as text");
+    case "bot.paused":
+      return item.result === "limit"
+        ? msg("Paused: too many runs you didn't start")
+        : item.result === "all"
+          ? msg("You paused all bots")
+          : msg("You paused it");
+    case "bot.resumed":
+      return msg("You resumed it");
+    case "schedule.off":
+      return item.result === "paused"
+        ? msg("Switched a schedule off because the bot is paused")
+        : msg("Switched off a schedule you haven't confirmed");
+    case "run.stopped":
+      return item.result === "above-highest"
+        ? msg("Stopped a run above the permissions you set")
+        : item.result === "sender-paused"
+          ? msg("Stopped a run that a paused bot started")
+          : item.result === "owner-wrote"
+            ? msg("Stopped a run just as you wrote in it. Send your message again")
+            : item.result === "failed"
+              ? msg("Could not stop a run it started by itself")
+              : msg("Stopped a run because the bot is paused");
+    case "message.dropped":
+      return msg("Removed a waiting message because the bot is paused");
     case "schedule.trusted":
       return msg("You trusted a schedule");
     case "bot.list":

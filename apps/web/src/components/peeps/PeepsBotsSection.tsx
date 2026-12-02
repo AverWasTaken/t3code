@@ -11,6 +11,8 @@ import { BotFace } from "./faces/BotFace";
 import { BOT_OFFLINE, BOT_READY, BOTS_SECTION_COPY, botStatusLine } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
+import { useBotPause } from "./permissions/botPause";
+import { PERMISSION_COPY } from "./permissions/permissionCopy";
 import { CloseQuestion } from "./settings/CloseQuestion";
 
 export { usePeepsVisibleProjects } from "./bots/botProjects";
@@ -106,13 +108,16 @@ function BotRow({
 }) {
   const m = useMessages();
   const { mood, thread } = useBotMood(bot);
+  const paused = useBotPause(bot) !== null;
   const line = m(
-    botStatusLine(mood, thread, bot.file.mainThreadId) ??
-      (mood === "offline"
-        ? BOT_OFFLINE
-        : machineLabel !== null
-          ? BOTS_SECTION_COPY.onMachine(machineLabel)
-          : BOT_READY),
+    paused && mood !== "needsYou"
+      ? PERMISSION_COPY.paused
+      : (botStatusLine(mood, thread, bot.file.mainThreadId) ??
+          (mood === "offline"
+            ? BOT_OFFLINE
+            : machineLabel !== null
+              ? BOTS_SECTION_COPY.onMachine(machineLabel)
+              : BOT_READY)),
   );
   return (
     <li>
@@ -134,7 +139,7 @@ function BotRow({
           <span
             className={cn(
               "truncate text-xs leading-4",
-              mood === "needsYou"
+              mood === "needsYou" || paused
                 ? "text-warning-foreground"
                 : mood === "stuck"
                   ? "text-destructive-foreground"

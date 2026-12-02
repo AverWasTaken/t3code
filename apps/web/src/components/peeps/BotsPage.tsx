@@ -14,6 +14,10 @@ import { specFromName } from "./faces/faceSpec";
 import { botStatusLine, BOT_OFFLINE, BOT_READY } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
+import { AllBots } from "./permissions/AllBots";
+import { useBotPause } from "./permissions/botPause";
+import { PausedElsewhere } from "./permissions/PausedElsewhere";
+import { PERMISSION_COPY } from "./permissions/permissionCopy";
 
 const BOTS_PAGE_COPY = {
   title: msg({ context: "page of named AI helpers" })`Bots`,
@@ -34,6 +38,7 @@ export function BotsPage() {
   const m = useMessages();
   const bots = useBots();
   const identities = useEnvironmentIdentities();
+  const shown = new Set<string>(bots.map((bot) => bot.projectId));
   const groups = identities
     .map((identity) => ({
       identity,
@@ -46,12 +51,22 @@ export function BotsPage() {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{m(BOTS_PAGE_COPY.title)}</h1>
+        <AllBots bots={bots} />
         <Button size="sm" onClick={() => openCreateBot()}>
           <PlusIcon />
           {m(BOTS_PAGE_COPY.newBot)}
         </Button>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
+        <div className="mx-auto max-w-4xl space-y-3 px-4 pt-6 empty:hidden">
+          {identities.map((identity) => (
+            <PausedElsewhere
+              key={identity.environmentId}
+              environmentId={identity.environmentId}
+              shown={shown}
+            />
+          ))}
+        </div>
         {bots.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-16 text-center">
             <div className="flex items-end gap-3">
@@ -91,6 +106,7 @@ export function BotsPage() {
 function BotCard({ bot }: { readonly bot: PeepsBot }) {
   const m = useMessages();
   const { mood, thread } = useBotMood(bot);
+  const paused = useBotPause(bot) !== null;
   return (
     <li>
       <Link
@@ -107,7 +123,7 @@ function BotCard({ bot }: { readonly bot: PeepsBot }) {
           <span
             className={cn(
               "truncate text-xs",
-              mood === "needsYou"
+              mood === "needsYou" || paused
                 ? "text-warning-foreground"
                 : mood === "stuck"
                   ? "text-destructive-foreground"
@@ -115,8 +131,10 @@ function BotCard({ bot }: { readonly bot: PeepsBot }) {
             )}
           >
             {m(
-              botStatusLine(mood, thread, bot.file.mainThreadId) ??
-                (mood === "offline" ? BOT_OFFLINE : BOT_READY),
+              paused && mood !== "needsYou"
+                ? PERMISSION_COPY.paused
+                : (botStatusLine(mood, thread, bot.file.mainThreadId) ??
+                    (mood === "offline" ? BOT_OFFLINE : BOT_READY)),
             )}
           </span>
         </span>

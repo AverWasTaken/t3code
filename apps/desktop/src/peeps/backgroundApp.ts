@@ -24,10 +24,13 @@ import {
   type BackgroundState,
 } from "./settingsBridge.ts";
 import { moveSignInEntry, setStartAtSignIn, startsAtSignIn } from "./signIn.ts";
+import { readBots, switchBots, type ServerRequest, type TrayBots } from "./trayBots.ts";
 import { TRAY_IMAGES } from "./trayImages.ts";
 
 export const UPDATE_REMINDER_MS = 3 * 24 * 60 * 60_000;
 export const HIDDEN_TICK_MS = 5_000;
+/** The window and other devices pause bots too. */
+const BOTS_TICK_MS = 30_000;
 /** The server restarts within seconds; only a longer stop is worth a notification. */
 const STOPPED_NOTICE_MS = 20_000;
 /** Upstream opens its window when a restarted server is ready, well within this. */
@@ -66,6 +69,8 @@ export interface HideRequest {
   /** The server already failed to start several times in a row. */
   readonly serverFailing: boolean;
   readonly openMain: () => Promise<unknown>;
+  /** The server on this computer, with the window's own sign-in. Null where there is none. */
+  readonly request: ServerRequest | null;
 }
 
 /** The question on the first close: first in the page, in a native box when the page stays silent. */
@@ -102,6 +107,9 @@ export function startBackground(options: BackgroundOptions) {
   let updateWaiting = false;
   let sessionEndingAt: number | null = null;
   let serverSeen = false;
+  let request: ServerRequest | null = null;
+  let bots: TrayBots | null = null;
+  let stopAskingBots: (() => void) | null = null;
   const openedByPage = new WeakSet<Electron.BrowserWindow>();
   const isOwnWindow = (window: Electron.BrowserWindow) =>
     isAppWindow(window, appOrigin, openedByPage);
@@ -177,6 +185,7 @@ export function startBackground(options: BackgroundOptions) {
           ? []
           : [{ label: troubleText, enabled: false }, { type: "separator" as const }]),
         { label: updateDue ? copy.openToUpdate() : copy.open(), click: open },
+        ...botsItem(),
         { type: "separator" },
         {
           label: copy.keepRunning(),
@@ -188,6 +197,34 @@ export function startBackground(options: BackgroundOptions) {
         { label: copy.quit(), click: () => app.quit() },
       ]),
     );
+  };
+
+  /** Known once Peeps was hidden: only then does the hook hand over the server's address. */
+  const botsItem = (): Electron.MenuItemConstructorOptions[] => {
+    if (bots === null || bots.running + bots.pausedWithAll === 0) return [];
+    const click = bots.running > 0 ? ("pause-all" as const) : ("resume-all" as const);
+    return [
+      {
+        label: click === "pause-all" ? copy.pauseAll() : copy.resumeAll(),
+        click: () => {
+          const ask = request;
+          if (ask === null) return;
+          void switchBots(ask, click).then((done) => {
+            if (!done) balloon(copy.allFailedTitle(), copy.allFailedText());
+            return askBots();
+          });
+        },
+      },
+    ];
+  };
+
+  const askBots = async () => {
+    const ask = request;
+    if (ask === null) return;
+    const found = await readBots(ask);
+    if (found?.running === bots?.running && found?.pausedWithAll === bots?.pausedWithAll) return;
+    bots = found;
+    render();
   };
 
   const setKeepRunning = (on: boolean) => {
@@ -501,26 +538,26 @@ export function startBackground(options: BackgroundOptions) {
       if (!tray.isDestroyed()) tray.destroy();
     },
     /** Called when the last window has closed: true keeps Peeps running without one. */
-    hide: (request: HideRequest): boolean => {
+    hide: (asked: HideRequest): boolean => {
       if (closing || tray.isDestroyed() || settings.close !== "keep") return false;
       // A link nobody followed would otherwise open its page hours later.
       if (hidden === null) returnLink = null;
       hidden?.stopTicking();
       // A click that came while an unasked window was being taken away still counts.
       if (hidden === null) opening = false;
-      const serverPid = options.readServerPid(request.stateDir);
+      const serverPid = options.readServerPid(asked.stateDir);
       serverSeen ||= serverPid !== null;
       const current: Hidden = {
-        ...request,
+        ...asked,
         since: hidden?.since ?? now(),
         serverPid,
-        watchServer: serverSeen || request.serverFailing,
+        watchServer: serverSeen || asked.serverFailing,
         serverChangedAt: hidden?.serverChangedAt ?? null,
         unsteadySince: hidden?.unsteadySince ?? (serverPid === null ? now() : null),
         windowsToHide: hidden?.windowsToHide ?? (serverPid === null ? 1 : 0),
         trouble:
           hidden?.trouble ??
-          (serverPid === null && (serverSeen || request.serverFailing)
+          (serverPid === null && (serverSeen || asked.serverFailing)
             ? { kind: "stopped", at: now() }
             : null),
         stoppedNoticeShown: hidden?.stoppedNoticeShown ?? false,
@@ -532,6 +569,11 @@ export function startBackground(options: BackgroundOptions) {
         }),
       };
       hidden = current;
+      request = asked.request;
+      if (request !== null) {
+        stopAskingBots ??= options.every(BOTS_TICK_MS, () => void askBots());
+        void askBots();
+      }
       render();
       return true;
     },

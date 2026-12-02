@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   type RunId,
   ScheduledTask,
+  ScheduledTaskError,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -41,6 +42,7 @@ import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerRuntimeStartup from "../../serverRuntimeStartup.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import type { Refusal } from "../identity.ts";
 import * as Peeps from "../Peeps.ts";
@@ -58,6 +60,28 @@ const adapter = {
 export const tasks = new Map<string, ScheduledTask>();
 const layerSchedules = Layer.mock(ScheduledTaskService.ScheduledTaskService)({
   list: () => Effect.sync(() => ({ tasks: [...tasks.values()] })),
+  setEnabled: ({ id, enabled }) =>
+    Effect.suspend(() => {
+      const task = tasks.get(id);
+      // As T3: a one-time task whose time has passed can't be switched on.
+      const passed =
+        task?.schedule.type === "once" && Date.parse(task.schedule.runAt) < passedBefore.at;
+      if (task === undefined || (enabled && (passed || refusesOn.has(id)))) {
+        return Effect.fail(new ScheduledTaskError({ message: "no" }));
+      }
+      const next = { ...task, enabled };
+      tasks.set(id, next);
+      switched.push(`${id} ${enabled ? "on" : "off"}`);
+      return Effect.succeed({ task: next } as never);
+    }),
+});
+/** What the test says T3 does with schedules, and did. */
+export const switched: string[] = [];
+export const refusesOn = new Set<string>();
+export const passedBefore = { at: 0 };
+const layerStartup = Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+  // The tests call the clock's step themselves.
+  awaitCommandReady: Effect.never,
 });
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
@@ -90,6 +114,7 @@ export const layerTest = Layer.mergeAll(
       layerOrchestrator,
       layerThreads,
       layerSchedules,
+      layerStartup,
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
       Layer.mock(ThreadSearch.ThreadSearch)({}),
       layerDatabase,

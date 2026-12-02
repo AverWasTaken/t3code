@@ -10,6 +10,7 @@ import {
   ThreadId,
   type EnvironmentId,
   type ModelSelection,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -20,8 +21,9 @@ import { resolveProjectDefaultProviderModelSelection } from "../../../providerIn
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { filesystemEnvironment } from "../../../state/filesystem";
 import { projectEnvironment } from "../../../state/projects";
-import { serverEnvironment } from "../../../state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../../state/server";
 import { threadEnvironment } from "../../../state/threads";
+import { botClickCommand, botStandingQuery } from "../activity/peepsApi";
 import type { FaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, serializeBotFile, type BotFile } from "./botFile";
 import { folderNameOf } from "./botFolder";
@@ -98,7 +100,8 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
       },
       {
         newProjectsRoot: config.newProjectsRoot ?? null,
-        runtimeMode: config.settings.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
+        // "Normal", also as the new bot's permissions below.
+        runtimeMode: offeredMode(environmentId, effectiveModel, "auto"),
         takenFolderNames: appAtomRegistry
           .get(botProjectsAtom)
           .filter((project) => project.environmentId === environmentId)
@@ -153,6 +156,21 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
       },
     );
     await readBotFileNow({ environmentId, workspaceRoot: created.workspaceRoot });
+    // A machine that doesn't know permissions says so; the bot is made either way.
+    await runAtomCommand(
+      appAtomRegistry,
+      botClickCommand,
+      {
+        environmentId,
+        input: {
+          projectId: ProjectId.make(created.projectId),
+          click: "preset",
+          preset: "normal",
+          seen: null,
+        },
+      },
+      { label: "Set bot permissions", reportFailure: false },
+    );
     return {
       environmentId,
       projectId: ProjectId.make(created.projectId),
@@ -187,6 +205,49 @@ export async function writeBotFile(
   if (written._tag === "Failure") throw new Error(failureMessage(written));
 }
 
+/** The mode itself, or the nearest one below that the model offers. */
+export function offeredMode(
+  environmentId: EnvironmentId,
+  model: ModelSelection,
+  mode: RuntimeMode,
+): RuntimeMode {
+  const providers =
+    appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ??
+    EMPTY_SERVER_PROVIDERS;
+  const supported = providers.find(
+    (provider) => provider.instanceId === model.instanceId,
+  )?.supportedRuntimeModes;
+  if (supported === undefined || supported.length === 0 || supported.includes(mode)) return mode;
+  return (
+    MODES_DOWN.slice(MODES_DOWN.indexOf(mode)).find((lower) => supported.includes(lower)) ??
+    "approval-required"
+  );
+}
+
+const MODES_DOWN: readonly RuntimeMode[] = [
+  "full-access",
+  "auto",
+  "auto-accept-edits",
+  "approval-required",
+];
+
+/** A new main chat starts at the bot's permissions, or as T3 starts chats when none are set. */
+async function chatMode(bot: PeepsBot, model: ModelSelection): Promise<RuntimeMode> {
+  const standing = await executeAtomQuery(
+    appAtomRegistry,
+    botStandingQuery({ environmentId: bot.environmentId, input: { projectId: bot.projectId } }),
+    { label: "Read bot permissions", reportFailure: false, refresh: true },
+  );
+  const mode =
+    standing._tag === "Success" && standing.value.state === "ready"
+      ? standing.value.policy?.mode
+      : undefined;
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(bot.environmentId));
+  return mode === undefined
+    ? (config?.settings.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE)
+    : offeredMode(bot.environmentId, model, mode as RuntimeMode);
+}
+
 /** A bot's fresh main chat. The chat it had stays, listed with the bot's other ones. */
 export async function startBotChat(bot: PeepsBot): Promise<void> {
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(bot.environmentId));
@@ -205,7 +266,7 @@ export async function startBotChat(bot: PeepsBot): Promise<void> {
         projectId: bot.projectId,
         title: bot.file.name,
         modelSelection: model,
-        runtimeMode: config.settings.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
+        runtimeMode: await chatMode(bot, model),
         interactionMode: "default",
         branch: null,
         worktreePath: null,

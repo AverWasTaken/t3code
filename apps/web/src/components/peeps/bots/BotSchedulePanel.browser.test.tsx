@@ -110,6 +110,7 @@ vi.mock("../activity/peepsApi", () => ({
   clickResult: (result: { _tag: string }) => (result._tag === "Success" ? "ok" : "failed"),
   trustScheduleCommand: { name: "trust" },
 }));
+vi.mock("../permissions/botPause", () => ({ useBotPause: () => null }));
 vi.mock("./createBot", () => ({
   defaultBotModel: () => ({ instanceId: "claudeAgent", model: "claude" }),
 }));

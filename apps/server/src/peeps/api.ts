@@ -14,6 +14,7 @@ import {
 
 import { MAX_PAGE } from "./audit.ts";
 import type { PeepsDatabaseError } from "./database.ts";
+import { Preset } from "./policy.ts";
 import { PeepsRuntime } from "./runtime.ts";
 import { requireOperator, requireReader } from "./upstream.ts";
 
@@ -68,9 +69,14 @@ const readBody = Effect.fn("Peeps.readBody")(function* <S extends Schema.Top>(bo
 type Runtime = PeepsRuntime["Service"];
 type Bot = Parameters<Runtime["identityOf"]>[0];
 
-const botOf = Effect.fn("Peeps.botOf")(function* (runtime: Runtime) {
+const botOf = Effect.fn("Peeps.botOf")(function* (
+  runtime: Runtime,
+  which: "bot" | "botOrPaused" = "bot",
+) {
   const { projectId } = yield* HttpRouter.params;
-  return projectId === undefined || projectId.length > 200 ? null : yield* runtime.bot(projectId);
+  return projectId === undefined || projectId.length > 200
+    ? null
+    : yield* runtime[which](projectId);
 });
 
 /** A bot's page. Reading it never writes, so it can't be used to make a project known to Peeps. */
@@ -81,6 +87,7 @@ const botRoute = <E>(
     project: Bot,
     query: URLSearchParams,
   ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, HttpRouter.RouteContext>,
+  which: "bot" | "botOrPaused" = "bot",
 ) =>
   HttpRouter.add(
     "GET",
@@ -88,7 +95,7 @@ const botRoute = <E>(
     signedIn(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const project = yield* botOf(runtime);
+        const project = yield* botOf(runtime, which);
         if (project === null) return notFound;
         return yield* handle(project, new URLSearchParams(request.url.split("?", 2)[1] ?? ""));
       }),
@@ -137,10 +144,34 @@ const TrustBody = Schema.Struct({
   }),
 });
 
+const Nothing = Schema.Struct({});
+const Seen = Schema.NullOr(ShortText);
+const PresetBody = Schema.Struct({ preset: Preset, seen: Seen });
+const PolicyBody = Schema.Struct({
+  text: Schema.String.check(Schema.isMaxLength(4_000)),
+  seen: Seen,
+});
+const LeaveOffBody = Schema.Struct({ taskId: ShortText, off: Schema.Boolean });
+
 const done = (result: string) => json({ state: "ready", result });
 
-const routes = (runtime: Runtime) =>
-  Layer.mergeAll(
+const routes = (runtime: Runtime) => {
+  const botClick = <S extends Schema.Top, E, R>(
+    path: `/${string}`,
+    body: S,
+    handle: (
+      project: Bot,
+      body: S["Type"],
+    ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+    which: "bot" | "botOrPaused" = "bot",
+  ) =>
+    clickRoute(path, body, (sent) =>
+      Effect.gen(function* () {
+        const project = yield* botOf(runtime, which);
+        return project === null ? notFound : yield* handle(project, sent);
+      }),
+    );
+  return Layer.mergeAll(
     botRoute(runtime, "/api/peeps/bots/:projectId/activity", (project, query) =>
       runtime
         .activityOf(project, {
@@ -168,11 +199,8 @@ const routes = (runtime: Runtime) =>
         return asked === null ? notFound : json({ state: "ready", ...asked.question });
       }),
     ),
-    clickRoute("/api/peeps/bots/:projectId/confirm", ConfirmBody, (seen) =>
-      Effect.gen(function* () {
-        const project = yield* botOf(runtime);
-        return project === null ? notFound : done(yield* runtime.confirmBot(project, seen));
-      }),
+    botClick("/api/peeps/bots/:projectId/confirm", ConfirmBody, (project, seen) =>
+      runtime.confirmBot(project, seen).pipe(Effect.map(done)),
     ),
     clickRoute("/api/peeps/bots/:projectId/chats/:threadId/cover", CoverBody, ({ digest }) =>
       Effect.gen(function* () {
@@ -189,6 +217,62 @@ const routes = (runtime: Runtime) =>
         return done(yield* runtime.trustSchedule(taskId, seen));
       }),
     ),
+    HttpRouter.add(
+      "GET",
+      "/api/peeps/bots",
+      signedIn(
+        runtime.limits.summary().pipe(
+          Effect.map((bots) => json({ state: "ready", bots })),
+          Effect.catchTags({ PeepsDatabaseError: unavailable }),
+        ),
+      ),
+    ),
+    botRoute(
+      runtime,
+      "/api/peeps/bots/:projectId/standing",
+      (project) =>
+        runtime.limits.standing(project).pipe(
+          Effect.map((found) => json({ state: "ready", ...found })),
+          Effect.catchTags({ PeepsDatabaseError: unavailable }),
+        ),
+      "botOrPaused",
+    ),
+    botClick("/api/peeps/bots/:projectId/preset", PresetBody, (project, sent) =>
+      runtime
+        .setPermissions(project, { preset: sent.preset }, sent.seen)
+        .pipe(Effect.map((result) => json({ state: "ready", ...result }))),
+    ),
+    botClick("/api/peeps/bots/:projectId/policy", PolicyBody, (project, sent) =>
+      runtime
+        .setPermissions(project, { text: sent.text }, sent.seen)
+        .pipe(Effect.map((result) => json({ state: "ready", ...result }))),
+    ),
+    botClick("/api/peeps/bots/:projectId/pause", Nothing, (project) =>
+      runtime.limits.pause(project.id).pipe(Effect.as(done("ok"))),
+    ),
+    botClick(
+      "/api/peeps/bots/:projectId/resume",
+      Nothing,
+      (project) => runtime.limits.resume(project.id).pipe(Effect.as(done("ok"))),
+      "botOrPaused",
+    ),
+    botClick(
+      "/api/peeps/bots/:projectId/leave-off",
+      LeaveOffBody,
+      (project, { taskId, off }) =>
+        runtime.limits.leaveOff(project.id, taskId, off).pipe(Effect.as(done("ok"))),
+      "botOrPaused",
+    ),
+    clickRoute("/api/peeps/pause-all", Nothing, () =>
+      runtime.limits.pauseAll.pipe(
+        Effect.map((count) => json({ state: "ready", result: "ok", count })),
+      ),
+    ),
+    clickRoute("/api/peeps/resume-all", Nothing, () =>
+      runtime.limits.resumeAll.pipe(
+        Effect.map((count) => json({ state: "ready", result: "ok", count })),
+      ),
+    ),
     // A newer app asks this server for something it does not have: say so, not with the app's page.
     HttpRouter.add("GET", "/api/peeps/*", signedIn(Effect.succeed(notFound))),
     HttpRouter.add(
@@ -202,5 +286,6 @@ const routes = (runtime: Runtime) =>
       ),
     ),
   );
+};
 
 export const layer = Layer.unwrap(Effect.map(PeepsRuntime, routes));

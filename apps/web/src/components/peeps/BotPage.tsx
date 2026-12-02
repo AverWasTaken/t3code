@@ -44,6 +44,9 @@ import { BotSettingsPanel } from "./bots/BotSettingsPanel";
 import { BotWaitingNotice } from "./bots/BotWaitingNotice";
 import { refreshBotFile, useBot, useBotMood, useBotThreads, type PeepsBot } from "./bots/botState";
 import { startBotChat } from "./bots/createBot";
+import { useBotPause } from "./permissions/botPause";
+import { BotPausedNotice } from "./permissions/BotPausedNotice";
+import { PERMISSION_COPY } from "./permissions/permissionCopy";
 
 const BOT_PAGE_COPY = {
   missing: msg("This bot is no longer on this machine, or its machine is offline."),
@@ -102,6 +105,7 @@ export function BotPage({
 function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
   const m = useMessages();
   const { mood } = useBotMood(bot);
+  const paused = useBotPause(bot) !== null && mood !== "needsYou";
   const identities = useEnvironmentIdentities();
   const machineLabel =
     identities.find((entry) => entry.environmentId === bot.environmentId)?.label ?? "";
@@ -133,7 +137,9 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <div className="flex min-w-0 flex-1 items-baseline gap-2">
             <h1 className="min-w-0 truncate text-sm font-medium">{bot.file.name}</h1>
             <p className="max-w-1/2 shrink-0 truncate text-xs text-muted-foreground">
-              <span className={moodTextClass(mood)}>{m(BOT_MOOD_WORD[mood])}</span>
+              <span className={moodTextClass(paused ? "needsYou" : mood)}>
+                {m(paused ? PERMISSION_COPY.paused : BOT_MOOD_WORD[mood])}
+              </span>
               {machineLabel ? (
                 <span className="hidden sm:inline">{` · ${machineLabel}`}</span>
               ) : null}
@@ -153,13 +159,22 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
-      <BotToolsNotice bot={bot} threadId={shownThreadId} onNewChat={() => setOpenThreadId(null)} />
-      <BotWaitingNotice
-        bot={bot}
-        // On a narrow screen the panel covers the chat, so its question is not on screen either.
-        shownThreadId={panelOpen && window.matchMedia(NARROW_QUERY).matches ? null : shownThreadId}
-        onOpen={openThread}
-      />
+      <div className="max-h-[40dvh] shrink-0 space-y-2 overflow-y-auto border-b p-2 empty:hidden">
+        <BotWaitingNotice
+          bot={bot}
+          // On a narrow screen the panel covers the chat, so its question is not on screen either.
+          shownThreadId={
+            panelOpen && window.matchMedia(NARROW_QUERY).matches ? null : shownThreadId
+          }
+          onOpen={openThread}
+        />
+        <BotPausedNotice bot={bot} />
+        <BotToolsNotice
+          bot={bot}
+          threadId={shownThreadId}
+          onNewChat={() => setOpenThreadId(null)}
+        />
+      </div>
       <div className="flex min-h-0 min-w-0 flex-1">
         <div
           className={cn("min-h-0 min-w-0 flex-1 flex-col", panelOpen ? "hidden lg:flex" : "flex")}

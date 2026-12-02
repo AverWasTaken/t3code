@@ -30,7 +30,7 @@ import { plainText } from "./plainText";
 const COPY = {
   title: msg("Bot tools are off in this chat"),
   intro: msg(
-    "Something you didn't write came into this chat, so the bot can't use bot tools here. Chatting works as always.",
+    "Something you didn't write came into this chat, so the bot can't use bot tools here, like looking up your other bots. Chatting still works.",
   ),
   list: msg("What came in"),
   fromBot: (name: string, bot: string) => msg`From your bot ${{ bot }}, chat “${{ name }}”`,
@@ -65,7 +65,7 @@ const COPY = {
   failed: msg("That didn't work. Try again."),
   isNew: msg("The list changed while this was open. Look at it again."),
   looked: msg("I've looked"),
-  unread: msg("Show all of the long ones first."),
+  unread: msg("Press Show all on each long message first."),
   loading: msg("Loading…"),
   nothing: msg("Bot tools work in this chat."),
   denied: msg("Your sign-in on this machine can't change this."),
@@ -205,8 +205,10 @@ function Question({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Msg | string | null>(null);
 
+  const [allowing, setAllowing] = useState(false);
   const allow = async (digest: string) => {
     setBusy(true);
+    setAllowing(true);
     setError(null);
     const result = clickResult(
       await cover({
@@ -215,6 +217,7 @@ function Question({
       }),
     );
     setBusy(false);
+    setAllowing(false);
     refresh();
     if (result === "ok") {
       toastManager.add({ type: "success", title: m(COPY.allowed) });
@@ -320,19 +323,19 @@ function Question({
         <DialogClose render={<Button variant="ghost" />}>{m(COPY.close)}</DialogClose>
         <Button
           variant="outline"
-          disabled={busy || !canOperate}
-          title={m(COPY.newChatHint)}
-          onClick={() => void fresh()}
-        >
-          {m(COPY.newChat)}
-        </Button>
-        <Button
           disabled={busy || !canOperate || !mayAllow}
           onClick={() => {
             if (ready !== null) void allow(ready.digest);
           }}
         >
-          {m(busy ? COPY.allowing : COPY.allow)}
+          {m(allowing ? COPY.allowing : COPY.allow)}
+        </Button>
+        <Button
+          disabled={busy || !canOperate}
+          title={m(COPY.newChatHint)}
+          onClick={() => void fresh()}
+        >
+          {m(COPY.newChat)}
         </Button>
       </DialogFooter>
     </>

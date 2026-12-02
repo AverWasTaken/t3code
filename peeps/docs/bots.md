@@ -78,8 +78,8 @@ later section look the same, so the owner is offered that section again (never g
 
 ## The server part
 
-`apps/server/src/peeps/`. `upstream.ts` is the only file that imports upstream services. Nothing runs at startup, there is
-no timer, and the database file is made the first time a bot's own chat uses a bot tool. A bot tool that can't check who
+`apps/server/src/peeps/`. `upstream.ts` is the only file that imports upstream services. Once T3 has put its own runs in order after a start, one step
+runs every 15 s; without a bots folder and a Peeps file that is one look at the disk. The database file is made when there is something to write. A bot tool that can't check who
 asks refuses.
 
 **Is this the bot?** (`identity.ts`, `history.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked)
@@ -88,7 +88,7 @@ asks refuses.
   the project's receipts (T3 keeps those for good, events for about a day) is one of the app's: a bare uuid, back to
   `project.create`. Anything else is "unconfirmed", another folder than the one written down is "moved"; both end with the owner's
   click, which shows the folders and is refused when they changed meanwhile or another live project has that folder. Only that click and a
-  successful tool call write a bot down: counting or a preset must not, or an agent could have itself confirmed.
+  successful tool call or a preset for a bot that already counts write a bot down: anything else, and an agent could have itself confirmed.
 - The chat: the owner started it. `createdBy` alone is not enough; the command that made the thread must not be an agent's
   (`mcp:`, `command:mcp:`). A thread a schedule started counts only while the owner trusts that schedule, whoever T3 says
   made it. Never a helper's, a linked machine's, a workflow's, one T3 imported from its first version, or one shared with guests.
@@ -133,6 +133,31 @@ access move the bot's folder away, fire, and move it back.
 (`tool_search`) may find the name from any thread; calling it there still says there is no such tool. `bot_list` gives names,
 the first paragraph of each `SOUL.md` as that bot's own words (no links followed, 200 characters) and whether a run is going.
 
+**Limits** (`policy.ts`, `cause.ts`, `limits.ts`; PLAN 3.5, 3.6). What a bot may do when the owner isn't the one who asked; a turn the owner typed in is never counted
+or stopped, and a paused bot answers.
+
+- Counted: every message that starts or steers a turn in a bot's project and isn't the owner's, once, by message id, into `start` (so a deleted thread takes
+  nothing back). Background work and T3's helpers count only when no owner message is behind them (`ownerBehind`, up to 20 links, each turn looked at once: a chat and its helper may write in a circle). A message from another bot
+  counts for the sender, also through chats in between and chats it started in the other's project (20 in a row), so one bot can't pause another with messages (background
+  work of such a chat has no sender and counts where it is). With schedules it can: T3 stores who first made a
+  schedule and not whose project's agent did, so the notice names the schedule most runs came from.
+- Over the limit (a rolling day, from the last Resume) the bot is paused. The list of schedules that were on is fixed in the same transaction as the pause;
+  everything switched on later is switched off too (once more right before Resume) but marked `new`, and Resume leaves it off unless the owner confirmed it since the
+  pause began. What T3 refuses to switch on (a
+  reminder whose time passed) stays listed. Each step is written before it is done and done again by the next one, so a crash in between is finished.
+- While a bot is paused, "Run now" is off on its page: T3 stores the owner's and an agent's run-now alike, so from T3's own Settings it is stopped. What a paused bot
+  starts in other bots is stopped as well, also when the owner asked it to. A paused bot that left the bots folder is listed on the Bots page with Resume.
+- Stopping is T3's plain interrupt with a reason. Never `holdQueue`: it also stops the owner's helpers and leaves bound schedules held for good. Waiting messages that
+  aren't the owner's are taken out of the queue; T3 keeps their words in the chat. T3 can't be told "unless the owner writes", so a message of the owner that
+  lands in the same milliseconds is stopped with the turn; Activity says so. Interrupting the newest turn also ends that chat's older background work.
+- Watched: projects in the bots folder, and those Peeps has rows for, also archived or pointed elsewhere, or a full-access bot could leave. Threads are read without the
+  archived and deleted filter. Not covered: chats a bot starts in other projects, and its first turns until the next step.
+- A bot nobody set a preset for has no highest mode, as before, and Normal's daily limit. New bots get Normal, and their main chat starts at its mode.
+- `bot_policy` is read by project id and is no identity: a count or a pause never writes the `bot` row, a preset only for a bot that already counts.
+- Named: a chat that can't be read is tried again for a day and not judged meanwhile; a clock that jumps ahead by days forgets the counts of before; lowering a preset
+  confirms again a schedule that was confirmed, also one an agent had switched on.
+- Cost, memory database: a step without bots 0.07 ms, idle 1 ms, with one new message 5 ms, 1,400 new turns in their own chats 0.8 s once, 300 in one chain 0.14 s.
+
 **The database** is `<state>/peeps/peeps.sqlite`, its own file and connection (`SqlClient` always means upstream's). Migrations
 only add, in one transaction. A file from a newer build, or one that is not ours, is opened read-only, left as it is and
 reported; T3 starts as usual. What Peeps knows about a bot
@@ -165,6 +190,8 @@ Not a service. The app stays, hidden, with the same bundled server, so there is 
   stop or restart, so the rare window that a shortcut or `peeps <folder>` asks for in those seconds may be the one taken
   away, and the next one stays. It sees a crash by the process in `<state>/server-runtime.json`, so servers in WSL are not watched.
 - Upstream installs nothing by itself, so after 3 days hidden with a newer build known the tray says "Open Peeps to update".
+- "Pause all bots on this PC" asks the bundled server over HTTP with the window's own sign-in. Upstream's lifecycle hook runs in the app's runtime, so the two
+  services are read there with `serviceOption`; that is only when the last window closes, so the item shows from the first time Peeps was hidden.
 - The sign-in entry is `io.github.averwastaken.peeps` under HKCU Run, written and read through Electron, so switching it off
   in Task Manager counts. The uninstaller clears it, updates don't (a macro `brand.ts` adds to `installer.nsh`).
 - Settings > General shows the rows of `PeepsSettings`, the one place for Peeps settings (later slices add rows there, not

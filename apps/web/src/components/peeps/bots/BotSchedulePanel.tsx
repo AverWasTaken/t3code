@@ -40,6 +40,7 @@ import {
   type BotScheduleDraft,
 } from "./botSchedule";
 import { botTasks } from "./botTasks";
+import { useBotPause } from "../permissions/botPause";
 import { findBotTemplate } from "./botTemplates";
 import { defaultBotModel } from "./createBot";
 
@@ -66,6 +67,7 @@ const BOT_SCHEDULE_COPY = {
   save: msg("Save schedule"),
   saving: msg("Saving…"),
   runNow: msg("Run now"),
+  resumeFirst: msg("The bot is paused. Press Resume first."),
   remove: msg("Remove"),
   stateOn: msg({ context: "regular schedule state" })`On`,
   stateOff: msg({ context: "regular schedule state" })`Off`,
@@ -217,6 +219,7 @@ function ScheduleEditor({
   });
   const runNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, { reportFailure: false });
   const trustSaved = useTrustSaved(bot);
+  const paused = useBotPause(bot) !== null;
 
   const [prompt, setPrompt] = useState(
     () => task?.prompt ?? findBotTemplate(bot.file.template)?.schedulePrompt ?? "",
@@ -420,7 +423,9 @@ function ScheduleEditor({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || !canOperate}
+              // Peeps can't tell it from an agent's "run now", so it would be stopped.
+              disabled={busy || !canOperate || paused}
+              title={paused ? m(BOT_SCHEDULE_COPY.resumeFirst) : undefined}
               onClick={() =>
                 void run(() => runNow({ environmentId: bot.environmentId, input: { id: task.id } }))
               }
