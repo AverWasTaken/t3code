@@ -53,7 +53,6 @@ const isScheduleCommand = (id: string) => id.startsWith("scheduled-task:");
 /** Everything rule 1 asks of the thread's own row. */
 export function judgeThread(thread: Thread, startedBySchedule: boolean): Refusal | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return "thread-gone";
-  if (thread.lineage.relationshipToParent === "subagent") return "subagent";
   if (thread.linkOrigin != null || thread.delegatedFrom != null) return "from-another-machine";
   if (thread.workflowRun != null) return "not-started-by-you";
   if (thread.historyOrigin === "v1_import") return "not-started-by-you";
@@ -195,7 +194,9 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
     const bot = yield* judgeBot(project);
     if (bot === "not-a-bot") return no(bot);
     if (bot !== null) return no(bot, project);
-    if (caller.subagent) return no("subagent", project);
+    if (caller.subagent || thread.lineage.relationshipToParent === "subagent") {
+      return no("subagent", project);
+    }
     const command = yield* upstream.createdByCommand(threadId);
     if (command === null || isAgentCommand(command)) return no("not-started-by-you", project);
     const scheduled = isScheduleCommand(command);

@@ -162,7 +162,7 @@ function ActivityLines({
               >
                 {m(
                   thread.id === bot.file.mainThreadId
-                    ? ACTIVITY_COPY.mainChat
+                    ? ACTIVITY_COPY.inMainChat
                     : ACTIVITY_COPY.openChat(thread.title),
                 )}
               </button>
@@ -235,7 +235,7 @@ function ChatList({
                 className="block max-w-full cursor-pointer truncate text-start text-sm underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => onOpenThread(thread.id)}
               >
-                {thread.title}
+                {thread.id === bot.file.mainThreadId ? m(ACTIVITY_COPY.mainChat) : thread.title}
               </button>
               <p className="text-xs text-muted-foreground">
                 {m(

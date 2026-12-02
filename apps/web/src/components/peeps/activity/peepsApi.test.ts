@@ -38,6 +38,7 @@ describe("what a machine answers", () => {
   it.effect.each([
     ["T3's own page, as production answers", 200, "<!doctype html>", "text/html"],
     ["nothing there, as development answers", 404, "Not Found", "text/plain"],
+    ["a headless server", 503, "No static directory configured and no dev URL set.", "text/plain"],
     ["someone else's JSON", 200, { ok: true }, "application/json"],
     ["someone else's 404", 404, { error: "nope" }, "application/json"],
   ] as const)("is an older server for %s", ([, status, body, type]) =>
@@ -69,6 +70,7 @@ describe("what a machine answers", () => {
       assert.equal(refused._tag, "EnvironmentAuthInvalidError");
       yield* Effect.flip(answerTo(200, { peeps: 1, state: "new-state" }));
       yield* Effect.flip(answerTo(500, { error: "boom" }));
+      yield* Effect.flip(answerTo(503, "tunnel is down", "text/plain"));
     }),
   );
 });

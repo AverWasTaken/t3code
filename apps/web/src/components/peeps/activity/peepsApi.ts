@@ -78,6 +78,10 @@ export const readAnswer = Effect.fn("peeps.readAnswer")(function* <A>(
     if (Option.isSome(refused)) return yield* refused.value;
     return { state: "denied" } as const satisfies NoAnswer;
   }
+  // A server without the web app, such as a headless one, says so instead.
+  if (response.status === 503 && (yield* response.text).startsWith("No static directory")) {
+    return { state: "older" } as const satisfies NoAnswer;
+  }
   if (response.status >= 500) yield* HttpClientResponse.filterStatusOk(response);
   if (!isOurs(body)) return { state: "older" } as const satisfies NoAnswer;
   if (response.status === 404) return { state: "not-a-bot" } as const satisfies NoAnswer;
