@@ -23,6 +23,10 @@ The Windows installer is not code-signed, so Windows SmartScreen will show a war
 
 After that, in-app updates install without that prompt.
 
+### Try the latest without installers
+
+Peeps Dev for Windows runs the newest code and updates itself while it is open. See [Try the latest Peeps](../peeps/README.md#try-the-latest-peeps).
+
 ## Channels and updates
 
 - **Nightly:** a new build after each day's upstream merge passes its checks. Published as a GitHub pre-release.
