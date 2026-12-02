@@ -1,0 +1,215 @@
+name: Peeps push retry
+
+# One more try at pushing a tested upstream merge after peeps moved during the run: merges the new
+# peeps tip into it, runs the quick checks again, pushes. Called by peeps-upstream-merge.yml, twice
+# at most. The re-merge job runs repository code and has no push key, only the read token (checkout
+# with persist-credentials off fails on a stray submodule entry under .repos); the push job has the key and
+# runs no repository code besides peeps/scripts.
+
+on:
+  workflow_call:
+    inputs:
+      merged_sha:
+        description: "The tested merge that could not be pushed"
+        type: string
+        required: true
+      bundle:
+        description: "Artifact that holds it"
+        type: string
+        required: true
+      upstream_sha:
+        type: string
+        required: true
+      attempt:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: false
+        default: peeps
+    secrets:
+      PEEPS_PUSH_KEY:
+        required: false
+      PEEPS_PUSH_TOKEN:
+        required: false
+    outputs:
+      sha:
+        description: "The pushed commit, empty when nothing was pushed"
+        value: ${{ jobs.push.outputs.sha }}
+      moved:
+        description: "true when peeps moved again"
+        value: ${{ jobs.push.outputs.moved }}
+      tip:
+        description: "The peeps commit that was merged in"
+        value: ${{ jobs.remerge.outputs.tip }}
+      merged_sha:
+        value: ${{ jobs.remerge.outputs.sha }}
+      bundle:
+        value: ${{ jobs.remerge.outputs.bundle }}
+      conflicts:
+        value: ${{ jobs.remerge.outputs.conflicts }}
+      failed_step:
+        value: ${{ jobs.remerge.outputs.failed_step }}
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_REPO: pingdotgg/t3code
+  PEEPS_BRANCH: ${{ inputs.branch }}
+
+jobs:
+  remerge:
+    name: Merge the new peeps tip and check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      sha: ${{ steps.bundle.outputs.sha }}
+      tip: ${{ steps.tip.outputs.sha }}
+      bundle: ${{ steps.bundle.outputs.name }}
+      conflicts: ${{ steps.remerge.outputs.conflicts }}
+      failed_step: ${{ steps.failed.outputs.step }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.bundle }}
+          path: ${{ runner.temp }}/bundle
+
+      - id: tip
+        name: Check out the tested merge
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          cp -r peeps/scripts "$RUNNER_TEMP/peeps-scripts"
+          bash "$RUNNER_TEMP/peeps-scripts/checkout-merge.sh" "${{ inputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ inputs.merged_sha }}"
+
+      - id: remerge
+        name: Merge the new peeps tip
+        run: bash "$RUNNER_TEMP/peeps-scripts/remerge.sh" "${{ steps.tip.outputs.sha }}"
+
+      - id: check_brand
+        name: Check Peeps brand still applies
+        run: node peeps/brand/brand.ts --check
+
+      - id: check_hooks
+        name: Check Peeps hooks in upstream files are still there
+        run: node peeps/scripts/check-hooks.ts
+
+      - name: Install browser secret helper build libraries
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - id: check_types
+        name: Typecheck
+        run: vp run typecheck
+
+      - id: check_types_branded
+        name: Typecheck with the Peeps brand applied
+        run: |
+          set -euo pipefail
+          node peeps/brand/brand.ts
+          node peeps/scripts/check-no-telemetry.ts
+          vp run typecheck
+          git checkout -- .
+
+      - name: Install Chromium for web browser tests
+        run: |
+          set -euo pipefail
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
+
+      # What moved peeps came through the PR check. What is new here is the combination, so the
+      # cheap tests of Peeps' own code run again; the full suites ran on the merge before this one.
+      - id: test_peeps
+        name: Web tests (Peeps bots)
+        working-directory: apps/web
+        run: vp test run --project unit --project browser src/components/peeps/ src/reactCompilerCoverage.test.ts
+
+      - id: bundle
+        name: Bundle the new merge commit
+        run: |
+          set -euo pipefail
+          git bundle create "$RUNNER_TEMP/merge.bundle" HEAD "^${{ steps.tip.outputs.sha }}" "^${{ inputs.upstream_sha }}"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "name=merge-bundle-retry-${{ inputs.attempt }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: ${{ runner.temp }}/merge.bundle
+          if-no-files-found: error
+          retention-days: 3
+
+      - id: failed
+        name: Name the failing step
+        if: failure() || cancelled()
+        run: |
+          step="setup"
+          if [[ "${{ steps.remerge.outputs.status }}" == "conflict" ]]; then step="merge (conflict)";
+          elif [[ "${{ steps.check_brand.outcome }}" == "failure" ]]; then step="brand check";
+          elif [[ "${{ steps.check_hooks.outcome }}" == "failure" ]]; then step="peeps hooks check";
+          elif [[ "${{ steps.check_types.outcome }}" == "failure" ]]; then step="typecheck";
+          elif [[ "${{ steps.check_types_branded.outcome }}" == "failure" ]]; then step="typecheck (branded)";
+          elif [[ "${{ steps.test_peeps.outcome }}" == "failure" ]]; then step="peeps web tests";
+          fi
+          echo "step=push retry ${{ inputs.attempt }}: ${step}" >> "$GITHUB_OUTPUT"
+
+  push:
+    name: Push peeps
+    needs: remerge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+      moved: ${{ steps.push.outputs.moved }}
+    steps:
+      - name: Checkout peeps (deploy key)
+        if: env.PEEPS_PUSH_TOKEN == ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.remerge.outputs.tip }}
+          ssh-key: ${{ secrets.PEEPS_PUSH_KEY }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: peeps
+      - name: Checkout peeps (token)
+        if: env.PEEPS_PUSH_TOKEN != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.remerge.outputs.tip }}
+          token: ${{ secrets.PEEPS_PUSH_TOKEN }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: peeps
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.remerge.outputs.bundle }}
+          path: ${{ runner.temp }}/bundle
+      - id: push
+        name: Push peeps
+        run: |
+          set -euo pipefail
+          cp -r peeps/scripts "$RUNNER_TEMP/peeps-scripts"
+          bash "$RUNNER_TEMP/peeps-scripts/checkout-merge.sh" "${{ inputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.remerge.outputs.sha }}"
+          bash "$RUNNER_TEMP/peeps-scripts/push-merge.sh" "${{ needs.remerge.outputs.sha }}"

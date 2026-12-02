@@ -10,6 +10,7 @@ identity is applied at build time by `peeps/brand/brand.ts`. Bots need a set of 
 | -------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `peeps-upstream-merge.yml` | daily 06:15 UTC, manual   | merge upstream `main` into `peeps`, check, push, call the nightly build                                                                                                |
 | `peeps-release.yml`        | called, manual            | build Windows x64 installer + Linux x64 server, publish a release (manual runs can set `publish: false` to keep the files as run artifacts only, for testing a branch) |
+| `peeps-push-retry.yml`     | called                    | merge a moved `peeps` into a tested merge, check, push                                                                                                                 |
 | `peeps-stable.yml`         | Mondays 09:00 UTC, manual | rebuild the newest nightly's source as the weekly stable                                                                                                               |
 | `peeps-pr-check.yml`       | PRs into `peeps`, manual  | brand check, hooks check, typecheck, package unit tests, Peeps web tests                                                                                               |
 
@@ -29,6 +30,9 @@ off after 60 days without activity).
    bundle artifact).
 4. Push `peeps` with the deploy key (secret `PEEPS_PUSH_KEY`; a token in `PEEPS_PUSH_TOKEN` with contents + workflows
    write is used instead if set). `GITHUB_TOKEN` cannot push upstream's workflow-file changes.
+   Never forced. If `peeps` moved during the run, `peeps-push-retry.yml` merges the new tip into the tested result, runs
+   the brand check, hooks check, both typechecks and the Peeps web tests again, and pushes; at most twice. A conflict or
+   a failed check stops and is reported like any other. The job that runs code there has no push key.
 5. Call `peeps-release.yml` with `channel: nightly`.
 
 ## When it is blocked
@@ -42,6 +46,10 @@ off after 60 days without activity).
 
 `kind` is `conflict` (merge stopped), `check-failed` (merge fine, a check failed, nothing pushed) or `build-failed`
 (pushed, but the nightly build failed).
+
+When a push retry stopped, `failed_step` starts with `push retry 1:` or `push retry 2:` (for example `push retry 1: merge
+(conflict)`), `peeps.sha` is the newer `peeps` commit it met, and `conflicts` are the files of that merge. `push (peeps moved
+during both retries)` means nothing is wrong with the merge; the next run tries again.
 
 ### Payload
 

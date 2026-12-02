@@ -9,7 +9,7 @@
 # Green run: closes the open issue, if any.
 #
 # Env: GH_TOKEN GITHUB_REPOSITORY MERGE_RESULT TEST_SERVER_RESULT TEST_WEB_RESULT PUSH_RESULT
-#      NIGHTLY_RESULT STATUS CONFLICTS FAILED_STEP
+#      NIGHTLY_RESULT STATUS CONFLICTS FAILED_STEP RETRY_FAILED_STEP PEEPS_MOVED
 #      UPSTREAM_SHA UPSTREAM_REPO BASE_SHA RUN_URL LABEL PEEPS_BRANCH
 set -euo pipefail
 
@@ -29,7 +29,15 @@ elif bad "${TEST_SERVER_RESULT:-}"; then
 elif bad "${TEST_WEB_RESULT:-}"; then
   kind=check-failed; FAILED_STEP="unit tests (web)"
 elif [[ "${STATUS:-}" == "merged" && "${PUSH_RESULT:-}" != "success" ]]; then
-  kind=check-failed; FAILED_STEP="push"
+  kind=check-failed
+  if [[ -n "${RETRY_FAILED_STEP:-}" ]]; then
+    FAILED_STEP="$RETRY_FAILED_STEP"
+    if [[ "$FAILED_STEP" == *"merge (conflict)" ]]; then kind=conflict; fi
+  elif [[ "${PEEPS_MOVED:-}" == "true" ]]; then
+    FAILED_STEP="push (${branch} moved during both retries)"
+  else
+    FAILED_STEP="push"
+  fi
 elif [[ "$MERGE_RESULT" == "success" ]] && bad "${NIGHTLY_RESULT:-}"; then
   kind=build-failed
   FAILED_STEP="nightly build"
@@ -67,6 +75,10 @@ case "$kind" in
   check-failed) what="upstream main merges, but the result fails a check, so it wasn't pushed." ;;
   build-failed) what="the merge went in, but the nightly build after it failed." ;;
 esac
+
+if [[ "$failed_step" == "push retry"*"merge (conflict)" ]]; then
+  what="upstream main merged and passed, but \`${branch}\` moved meanwhile and the two don't merge cleanly."
+fi
 
 body_file="$(mktemp)"
 cat > "$body_file" <<EOF
