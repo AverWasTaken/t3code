@@ -9,7 +9,9 @@ import {
   createEnvironmentRpcQueryAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  EnvironmentAuthorizationError,
   ORCHESTRATION_V2_WS_METHODS,
+  ProjectReadFileError,
   WS_METHODS,
   type EnvironmentId,
   type ProjectId,
@@ -17,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -73,10 +76,13 @@ export function refreshBotFile(
   appAtomRegistry.refresh(botFileAtomFor(project));
 }
 
+const isProjectReadFileError = Schema.is(ProjectReadFileError);
+const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+
 /** The machine itself said no. A lost connection fails too, but that passes by itself. */
-function machineRefused(result: AsyncResult.AsyncResult<unknown, { readonly _tag: string }>) {
-  const tag = Option.getOrUndefined(AsyncResult.error(result))?._tag;
-  return tag === "ProjectReadFileError" || tag === "EnvironmentAuthorizationError";
+export function machineRefused(result: AsyncResult.AsyncResult<unknown, unknown>): boolean {
+  const error = Option.getOrUndefined(AsyncResult.error(result));
+  return isProjectReadFileError(error) || isEnvironmentAuthorizationError(error);
 }
 
 const botsAtom = Atom.make((get): readonly PeepsBot[] =>
