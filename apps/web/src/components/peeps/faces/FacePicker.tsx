@@ -181,11 +181,8 @@ export function FacePicker({ value, onChange, nameHint, seedText }: FacePickerPr
       </div>
 
       <Collapsible>
-        <CollapsibleTrigger
-          render={<Button variant="ghost-muted" size="sm" />}
-          className="group/advanced"
-        >
-          <ChevronDownIcon className="transition-transform group-data-panel-open/advanced:rotate-180 motion-reduce:transition-none" />
+        <CollapsibleTrigger className="group/advanced inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+          <ChevronDownIcon className="size-3.5 transition-transform group-data-panel-open/advanced:rotate-180 motion-reduce:transition-none" />
           {m(FACE_PICKER_COPY.advanced)}
         </CollapsibleTrigger>
         <CollapsiblePanel>

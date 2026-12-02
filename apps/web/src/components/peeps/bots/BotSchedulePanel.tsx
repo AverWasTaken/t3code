@@ -52,6 +52,7 @@ const BOT_SCHEDULE_COPY = {
   when: msg("When"),
   onDays: msg({ context: "schedule kind: some weekdays at a time" })`On days`,
   everyHours: msg({ context: "schedule kind: repeat every N hours" })`Every few hours`,
+  timeLabel: msg({ context: "schedule: the time of day it runs" })`Time`,
   at: msg({ context: "schedule: weekdays at a time of day" })`at`,
   hours: msg({ context: "schedule: every N hours" })`hours`,
   clock: (machine: string, zone: string) => msg`Times use ${{ machine }}'s clock (${{ zone }}).`,
@@ -72,6 +73,7 @@ const BOT_SCHEDULE_COPY = {
   paused: msg("Paused"),
   failed: msg("Could not update the schedule."),
   invalidTime: msg("Enter a time like 09:00."),
+  missingPrompt: msg("Tell the bot what to do."),
 } as const;
 
 const draftOrDefault = (task: ScheduledTask | null): BotScheduleDraft =>
@@ -232,7 +234,11 @@ function ScheduleEditor({
     ),
   );
   const validTime = draft.kind !== "days" || isValidScheduleTime(draft.time);
-  const canSave = canOperate && !busy && prompt.trim().length > 0 && validTime && model !== null;
+  const canSave = canOperate && !busy && model !== null;
+  const missingPrompt = prompt.trim().length === 0;
+  // Only after a try to save: an empty form is not a mistake yet.
+  const [triedEmpty, setTriedEmpty] = useState(false);
+  const promptProblem = triedEmpty && missingPrompt;
 
   const run = async <A, E>(action: () => Promise<AtomCommandResult<A, E>>) => {
     setBusy(true);
@@ -247,6 +253,11 @@ function ScheduleEditor({
 
   const save = () => {
     if (!canSave || model === null) return;
+    if (missingPrompt || !validTime) {
+      setTriedEmpty(missingPrompt);
+      document.getElementById(missingPrompt ? `${ids}-prompt` : `${ids}-time`)?.focus();
+      return;
+    }
     void run(() =>
       upsert({
         environmentId: bot.environmentId,
@@ -265,7 +276,7 @@ function ScheduleEditor({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor={`${ids}-prompt`}>{m(BOT_SCHEDULE_COPY.promptLabel)}</Label>
         <Textarea
@@ -273,15 +284,27 @@ function ScheduleEditor({
           rows={3}
           value={prompt}
           placeholder={m(BOT_SCHEDULE_COPY.promptPlaceholder)}
+          aria-invalid={promptProblem}
+          aria-describedby={promptProblem ? `${ids}-prompt-problem` : undefined}
           onChange={(event) => setPrompt(event.target.value)}
         />
+        {promptProblem ? (
+          <p
+            id={`${ids}-prompt-problem`}
+            role="alert"
+            className="text-xs text-destructive-foreground"
+          >
+            {m(BOT_SCHEDULE_COPY.missingPrompt)}
+          </p>
+        ) : null}
       </div>
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <Label id={`${ids}-when`} render={<span />}>
           {m(BOT_SCHEDULE_COPY.when)}
         </Label>
         <ToggleGroup
           aria-labelledby={`${ids}-when`}
+          className="w-full *:flex-1"
           value={[draft.kind]}
           onValueChange={(value) => {
             const kind = value[0];
@@ -294,7 +317,7 @@ function ScheduleEditor({
           <Toggle value="hours">{m(BOT_SCHEDULE_COPY.everyHours)}</Toggle>
         </ToggleGroup>
         {draft.kind === "days" ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <ToggleGroup
               multiple
               size="compact"
@@ -313,8 +336,10 @@ function ScheduleEditor({
             <span className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">{m(BOT_SCHEDULE_COPY.at)}</span>
               <Input
+                id={`${ids}-time`}
                 type="time"
                 size="sm"
+                aria-label={m(BOT_SCHEDULE_COPY.timeLabel)}
                 className="w-32"
                 value={draft.time}
                 aria-invalid={!validTime}

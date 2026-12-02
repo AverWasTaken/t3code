@@ -5,9 +5,10 @@ import { useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { useEnvironmentIdentities } from "~/state/environments";
+import { SidebarHeaderIconButton } from "~/components/sidebar/SidebarThreadHeader";
 
 import { BotFace } from "./faces/BotFace";
-import { BOT_MOOD_COPY, BOT_OFFLINE, BOT_READY, BOTS_SECTION_COPY } from "./bots/botCopy";
+import { BOT_OFFLINE, BOT_READY, BOTS_SECTION_COPY, botStatusLine } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 
@@ -33,11 +34,12 @@ export function PeepsBotsSection() {
   const shown = expanded ? sorted : sorted.slice(0, FOLDED_COUNT);
 
   return (
+    // Above the header's artwork, which fades out over the first rows, like T3's own groups.
     <section
       aria-label={m(BOTS_SECTION_COPY.heading)}
-      className="flex shrink-0 flex-col gap-0.5 px-(--sidebar-content-inset) pb-2 [--bot-face-ring:var(--sidebar)]"
+      className="relative z-[1] flex shrink-0 flex-col gap-0.5 p-(--sidebar-content-inset) pb-0 [--bot-face-ring:var(--sidebar)]"
     >
-      <div className="flex h-8 items-center gap-1 ps-2 pe-1">
+      <div className="flex h-8 items-center gap-1 ps-(--sidebar-row-content-inset)">
         <Link
           to="/bots"
           className="min-w-0 flex-1 truncate rounded-sm text-xs font-medium text-sidebar-muted-foreground hover:text-sidebar-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -45,20 +47,18 @@ export function PeepsBotsSection() {
         >
           {m(BOTS_SECTION_COPY.heading)}
         </Link>
-        <button
-          type="button"
-          aria-label={m(BOTS_SECTION_COPY.newBot)}
+        <SidebarHeaderIconButton
+          label={m(BOTS_SECTION_COPY.newBot)}
           onClick={() => openCreateBot()}
-          className="grid size-6 cursor-pointer place-items-center rounded-md text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <PlusIcon className="size-3.5" />
-        </button>
+          <PlusIcon />
+        </SidebarHeaderIconButton>
       </div>
       {bots.length === 0 ? (
         <button
           type="button"
           onClick={() => openCreateBot()}
-          className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+          className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-(--sidebar-row-content-inset) text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
         >
           <PlusIcon className="size-4" />
           {m(BOTS_SECTION_COPY.firstBot)}
@@ -79,12 +79,15 @@ export function PeepsBotsSection() {
         <button
           type="button"
           onClick={() => setExpanded(!expanded)}
-          className="h-7 cursor-pointer rounded-md px-2.5 text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+          className="h-7 cursor-pointer rounded-md px-(--sidebar-row-content-inset) text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
         >
           {expanded ? m(BOTS_SECTION_COPY.showFewer) : m(BOTS_SECTION_COPY.showAll(sorted.length))}
         </button>
       ) : null}
-      <div role="separator" className="mx-2 mt-1.5 h-px bg-sidebar-border" />
+      <div
+        role="separator"
+        className="mx-(--sidebar-row-content-inset) mt-2 h-px bg-sidebar-border"
+      />
       <CreateBotDialogHost />
     </section>
   );
@@ -101,14 +104,14 @@ function BotRow({
 }) {
   const m = useMessages();
   const { mood, thread } = useBotMood(bot);
-  const line =
-    thread !== null && mood !== "idle" && mood !== "offline"
-      ? m(BOT_MOOD_COPY[mood](thread.title))
-      : mood === "offline"
-        ? m(BOT_OFFLINE)
+  const line = m(
+    botStatusLine(mood, thread, bot.file.mainThreadId) ??
+      (mood === "offline"
+        ? BOT_OFFLINE
         : machineLabel !== null
-          ? m(BOTS_SECTION_COPY.onMachine(machineLabel))
-          : m(BOT_READY);
+          ? BOTS_SECTION_COPY.onMachine(machineLabel)
+          : BOT_READY),
+  );
   return (
     <li>
       <Link
@@ -116,7 +119,7 @@ function BotRow({
         params={{ environmentId: bot.environmentId, projectId: bot.projectId }}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex h-11 w-full select-none items-center gap-2.5 rounded-md px-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex h-11 w-full select-none items-center gap-2.5 rounded-md px-(--sidebar-row-content-inset) text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           active
             ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
             : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
