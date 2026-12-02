@@ -37,6 +37,7 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 
+import { BotActivityPanel } from "./activity/BotActivityPanel";
 import { BotFace } from "./faces/BotFace";
 import type { FaceMood } from "./faces/faceSpec";
 import { BOT_MOOD_WORD } from "./bots/botCopy";
@@ -51,10 +52,11 @@ import { defaultBotModel, saveBotFile } from "./bots/createBot";
 const BOT_PAGE_COPY = {
   missing: msg("This bot is no longer on this machine, or its machine is offline."),
   allBots: msg("All bots"),
-  panel: msg("Schedule, runs, and settings"),
+  panel: msg("Schedule, runs, activity, and settings"),
   tabs: {
     schedule: msg("Schedule"),
     runs: msg({ context: "tab: the bot's past threads" })`Runs`,
+    activity: msg("Activity"),
     settings: msg("Settings"),
   },
   noChat: msg("This bot has no chat yet."),
@@ -211,6 +213,8 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
                   shownThreadId={shownThreadId}
                   onOpen={openThread}
                 />
+              ) : tab === "activity" ? (
+                <BotActivityPanel bot={bot} onOpenThread={openThread} />
               ) : (
                 // Starts over once the file is read, so a remembered one is never saved over it.
                 <BotSettingsPanel key={`${bot.file.id}:${bot.loaded}`} bot={bot} />

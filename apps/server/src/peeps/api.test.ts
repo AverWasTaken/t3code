@@ -1,0 +1,220 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  AuthEnvironmentScope,
+  AuthOrchestrationReadScope,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Etag from "effect/http/Etag";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as Api from "./api.ts";
+import { PeepsDatabaseError } from "./database.ts";
+import { PeepsRuntime } from "./runtime.ts";
+
+const project = {
+  id: ProjectId.make("project:pip"),
+  title: "Pip",
+  workspaceRoot: "/home/a/.peeps/bots/pip",
+  archived: false,
+  deleted: false,
+};
+const asked: string[] = [];
+let database: "ready" | "newer" = "ready";
+const layerRuntime = Layer.mock(PeepsRuntime)({
+  bot: (id) => Effect.succeed(id === project.id ? project : null),
+  activityOf: (_, options) =>
+    Effect.suspend(() => {
+      asked.push(JSON.stringify(options));
+      return database === "ready"
+        ? Effect.succeed({ items: [], next: null, counts: true })
+        : Effect.fail(new PeepsDatabaseError({ problem: "newer", detail: "/home/a secret path" }));
+    }),
+  identityOf: () =>
+    Effect.succeed({
+      counts: true as const,
+      chats: [{ threadId: ThreadId.make("thread:1"), counts: true, why: null }],
+    }),
+});
+
+const layerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "peeps-api-" });
+const layerAuth = EnvironmentAuth.layer.pipe(
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(layerConfig),
+);
+const layerPlatform = HttpPlatform.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provideMerge(Etag.layerWeak),
+);
+
+const PATH = `/api/peeps/bots/${encodeURIComponent(project.id)}`;
+
+/** The real sign-in, the real routes, over real requests. */
+const withRoutes = <A>(
+  use: (input: {
+    readonly get: (path: string, headers?: Record<string, string>) => Promise<Response>;
+    readonly auth: EnvironmentAuth.EnvironmentAuth["Service"];
+    readonly token: (scopes?: readonly AuthEnvironmentScope[]) => Effect.Effect<string>;
+  }) => Effect.Effect<A>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const context = yield* Layer.build(
+        layerAuth.pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+      );
+      const auth = Context.get(context, EnvironmentAuth.EnvironmentAuth);
+      const web = HttpRouter.toWebHandler(
+        Api.layer.pipe(
+          Layer.provide(layerRuntime),
+          Layer.provideMerge(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
+          Layer.provideMerge(layerPlatform),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
+      return yield* use({
+        auth,
+        get: (path, headers = {}) =>
+          web.handler(
+            new Request(`http://127.0.0.1${path}`, { headers }),
+            Context.make(EnvironmentAuth.EnvironmentAuth, auth) as never,
+          ),
+        token: (scopes) =>
+          auth.issueSession(scopes === undefined ? {} : { scopes }).pipe(
+            Effect.map((session) => session.token),
+            Effect.orDie,
+          ),
+      });
+    }),
+  );
+
+it.live("every route needs a sign-in, and one that may read", () =>
+  withRoutes(({ get, token, auth }) =>
+    Effect.gen(function* () {
+      const reader = yield* token([AuthOrchestrationReadScope]);
+      const weak = yield* token(["relay:read"]);
+      const agent = yield* auth
+        .issueMcpClientSession({
+          label: "agent",
+          access: "full-access",
+          peerLink: false,
+          client: { deviceType: "unknown" } as never,
+        })
+        .pipe(Effect.orDie);
+      const link = yield* auth
+        .issueMcpClientSession({
+          label: "link",
+          access: "full-access",
+          peerLink: true,
+          client: { deviceType: "unknown" } as never,
+        })
+        .pipe(Effect.orDie);
+      for (const path of [
+        `${PATH}/activity`,
+        `${PATH}/identity`,
+        "/api/peeps/anything",
+        "/api/peeps/",
+      ]) {
+        const status = (headers?: Record<string, string>) =>
+          Effect.promise(async () => (await get(path, headers)).status);
+        const bearer = (value: string) => ({ authorization: `Bearer ${value}` });
+        assert.equal(yield* status(), 401, path);
+        assert.equal(yield* status(bearer("nonsense")), 401, path);
+        assert.equal(yield* status(bearer(weak)), 403, path);
+        assert.equal(yield* status(bearer(agent.token)), 401, path);
+        assert.equal(yield* status(bearer(link.token)), 401, path);
+        // A token in the address is never read.
+        const inAddress = yield* Effect.promise(
+          async () => (await get(`${path}?token=${reader}&access_token=${reader}`)).status,
+        );
+        assert.equal(inAddress, 401, path);
+        assert.include([200, 404], yield* status(bearer(reader)), path);
+      }
+    }),
+  ),
+);
+
+it.live("a cookie counts from the app's own origin only", () =>
+  withRoutes(({ get, auth, token }) =>
+    Effect.gen(function* () {
+      const session = yield* token();
+      const { sessionCookieName } = yield* auth.getDescriptor();
+      const status = (headers: Record<string, string>) =>
+        Effect.promise(
+          async () =>
+            (
+              await get(`${PATH}/activity`, {
+                host: "127.0.0.1",
+                cookie: `${sessionCookieName}=${session}`,
+                ...headers,
+              })
+            ).status,
+        );
+      assert.equal(yield* status({}), 200);
+      assert.equal(yield* status({ origin: "http://127.0.0.1" }), 200);
+      assert.equal(yield* status({ origin: "https://evil.example" }), 401);
+      assert.equal(yield* status({ origin: "null" }), 401);
+    }),
+  ),
+);
+
+it.live("answers for bots only, never cached, and says nothing about the machine", () =>
+  withRoutes(({ get, token }) =>
+    Effect.gen(function* () {
+      const headers = { authorization: `Bearer ${yield* token()}` };
+      const ask = (path: string) => Effect.promise(() => get(path, headers));
+      const body = (response: Response) => Effect.promise(() => response.json());
+
+      const ready = yield* ask(`${PATH}/activity?limit=5&before=12`);
+      assert.equal(ready.status, 200);
+      assert.equal(ready.headers.get("cache-control"), "no-store");
+      assert.equal(ready.headers.get("x-content-type-options"), "nosniff");
+      assert.deepEqual(yield* body(ready), {
+        peeps: 1,
+        state: "ready",
+        items: [],
+        next: null,
+        counts: true,
+      });
+      assert.equal(asked.at(-1), JSON.stringify({ before: 12, limit: 5 }));
+      yield* ask(`${PATH}/activity?limit=1e9&before='%3BDROP%20TABLE%20audit`);
+      assert.equal(asked.at(-1), JSON.stringify({ before: null, limit: 100 }));
+
+      assert.deepEqual(yield* body(yield* ask(`${PATH}/identity`)), {
+        peeps: 1,
+        state: "ready",
+        counts: true,
+        chats: [{ threadId: "thread:1", counts: true, why: null }],
+      });
+      for (const path of [
+        "/api/peeps/bots/project%3Aother/activity",
+        "/api/peeps/bots/..%2F..%2Fetc/identity",
+        "/api/peeps/new-thing",
+      ]) {
+        const missing = yield* ask(path);
+        assert.equal(missing.status, 404, path);
+        assert.deepEqual(yield* body(missing), { peeps: 1, error: "not_found" });
+      }
+
+      database = "newer";
+      const newer = yield* body(yield* ask(`${PATH}/activity`));
+      database = "ready";
+      assert.deepEqual(newer, { peeps: 1, state: "unavailable", reason: "newer" });
+    }),
+  ),
+);
