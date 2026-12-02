@@ -38,6 +38,17 @@ to one made from the bot id, a broken model falls back to the machine's default.
   you, running turn = working, failed newest run = stuck, finished in the last 10 minutes = done) and the machine's
   connection (disconnected = offline).
 
+## Faces that move
+
+Faces animate by mood (`faces/faceMotion.ts`, `faces/faceClock.ts`), but upstream's rule is no continuously repainting
+animations. So motion is event driven: a blink, glance, scan or hop runs as a short tween, then nothing paints until the
+next cue. One shared clock runs a single frame loop only while a face is mid-tween, skips faces that are off screen,
+`still` or in a hidden tab, and keeps a page-wide budget: at most two faces move at once and the page rests for four
+times the length of each burst (a bot that needs you may hop during the rest). Small faces paint every other frame and
+do not glance. Measured: three working faces at 48 px plus three at 34 px use about 19% of frames, eight idle sidebar
+faces about 15%. Reduced motion turns all of it off; moods still change the pose. The preview's breathing and sway
+loops are left out for the same reason.
+
 ## Hooks in upstream files (merge risk)
 
 Six lines in three upstream files. `peeps/scripts/check-hooks.ts` lists them and fails the daily merge gate and the PR

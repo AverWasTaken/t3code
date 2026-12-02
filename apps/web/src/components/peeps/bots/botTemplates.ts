@@ -24,7 +24,7 @@ export interface BotTemplate {
   readonly schedulePrompt: string | null;
 }
 
-export const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
+const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
   id: "daily-summary",
   title: msg({ context: "ready-made bot" })`Daily summary`,
   blurb: msg("Looks over your threads and tells you what happened and what still needs you."),
@@ -53,7 +53,70 @@ export const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
   schedulePrompt: "Write today's summary of my threads. Use your daily-summary skill.",
 };
 
-export const BOT_TEMPLATES: readonly BotTemplate[] = [DAILY_SUMMARY_TEMPLATE];
+const CODE_REVIEWER_TEMPLATE: BotTemplate = {
+  id: "code-reviewer",
+  title: msg({ context: "ready-made bot" })`Code reviewer`,
+  blurb: msg("Reads your pull requests and changes to catch bugs before they ship."),
+  suggestedName: "Rex",
+  purpose:
+    "I review open pull requests and uncommitted work in your projects. I look for real bugs first, then things that will be hard to change later, and keep style comments brief.",
+  howIWork: [
+    "I read the actual diff and the code around it before I say anything.",
+    "I sort findings by how much they matter: bugs, then risks, then small things.",
+    "I say how sure I am, and I never invent a problem to look useful.",
+    "I note in MEMORY.md each project's conventions, so I stop flagging things you do on purpose.",
+  ],
+  skills: [
+    {
+      name: "review-changes",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- skill text is read by the agent, not shown in the UI
+      description: "Review a project's pull request or uncommitted changes and report findings.",
+      body: [
+        "1. Find what to review: the pull request or branch the owner named, or the project's uncommitted changes.",
+        "2. Start a thread in that project with `t3_thread_launch` (or message an existing one with `t3_thread_send`) and have it read the diff; do not edit code yourself.",
+        "3. Report findings as a short list, most important first, each with file:line and why it matters.",
+        "4. Add one dated line to MEMORY.md: what you reviewed and any convention you learned.",
+      ].join("\n"),
+    },
+  ],
+  schedulePrompt:
+    "Review the pull requests that changed since your last review. Use your review-changes skill.",
+};
+
+const PROJECT_HELPER_TEMPLATE: BotTemplate = {
+  id: "project-helper",
+  title: msg({ context: "ready-made bot" })`Project helper`,
+  blurb: msg("Remembers how your projects work and starts threads in them for you."),
+  suggestedName: "Pip",
+  purpose:
+    "I help you get things done across your projects. Tell me what you need, and I'll start or continue a thread in the right project, keep track of it, and remember how each project works.",
+  howIWork: [
+    "I find the right project first and work there, not in my own folder.",
+    "I check on the threads I start and tell you when one needs you.",
+    "I keep a short note per project in memory/<project>.md: how to build and test it, and what to avoid.",
+  ],
+  skills: [
+    {
+      name: "start-work",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- skill text is read by the agent, not shown in the UI
+      description: "Start a task in the right project and follow it.",
+      body: [
+        "1. List projects with `t3_project_list` or recent threads with `t3_thread_list` to find where the task belongs.",
+        "2. Read memory/<project>.md if it exists.",
+        "3. Start the work with `t3_thread_launch` in that project, or `t3_thread_send` to an existing thread.",
+        "4. Check back with `t3_thread_read`; tell the owner what happened and what needs them.",
+        "5. Update memory/<project>.md with anything you learned about the project.",
+      ].join("\n"),
+    },
+  ],
+  schedulePrompt: null,
+};
+
+export const BOT_TEMPLATES: readonly BotTemplate[] = [
+  DAILY_SUMMARY_TEMPLATE,
+  CODE_REVIEWER_TEMPLATE,
+  PROJECT_HELPER_TEMPLATE,
+];
 
 export const findBotTemplate = (id: string | null | undefined): BotTemplate | null =>
   BOT_TEMPLATES.find((template) => template.id === id) ?? null;
