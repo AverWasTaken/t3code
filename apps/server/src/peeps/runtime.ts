@@ -6,13 +6,24 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import { oneLine, readAbout } from "./about.ts";
 import * as Audit from "./audit.ts";
 import { botFolderName, isBotProject } from "./botFolder.ts";
 import { openDatabase, PeepsDatabaseError, type PeepsDatabase } from "./database.ts";
-import { makeIdentity, type Refusal } from "./identity.ts";
-import { trustOf, type TrustedSchedule } from "./trustedSchedule.ts";
+import type { Foreign } from "./history.ts";
+import { makeIdentity, type BotStanding, type Refusal } from "./identity.ts";
+import {
+  canBeTrusted,
+  canonical,
+  runsInChat,
+  sameTerms,
+  sha,
+  termsOf,
+  type ScheduleTerms,
+  type TrustedSchedule,
+} from "./trustedSchedule.ts";
 import * as Upstream from "./upstream.ts";
 
 const isDatabaseError = Schema.is(PeepsDatabaseError);
@@ -20,6 +31,7 @@ const isDatabaseError = Schema.is(PeepsDatabaseError);
 const DAY_MS = 24 * 60 * 60_000;
 const MAX_BOTS = 100;
 const MAX_CHATS = 30;
+const MAX_FOREIGN = 50;
 
 export interface ListedBot {
   readonly id: string;
@@ -35,9 +47,44 @@ export interface BotChat {
   readonly why: Refusal | null;
 }
 
-export type BotIdentity =
-  | { readonly counts: true; readonly chats: readonly BotChat[] }
-  | { readonly counts: false; readonly why: Refusal; readonly chats: readonly BotChat[] };
+export interface BotIdentity {
+  readonly counts: boolean;
+  readonly why: Refusal | null;
+  /** Where the bot's project points now, and where Peeps knows it from. The owner confirms these. */
+  readonly folder: string;
+  readonly knownFolder: string | null;
+  readonly chats: readonly BotChat[];
+}
+
+/** What the owner is asked about when bot tools stopped in a chat. */
+export interface ChatQuestion {
+  readonly items: readonly {
+    readonly key: string;
+    readonly why: Refusal;
+    readonly at: string | null;
+    readonly from: Foreign["from"]["kind"];
+    /** The chat's or the schedule's name, null when it is gone or there is none. */
+    readonly name: string | null;
+    readonly text: string | null;
+  }[];
+  /** Of exactly these items. Sent back with the click. */
+  readonly digest: string;
+  /** Why the click is not offered, or null. */
+  readonly blocked: "not-the-bot" | "working" | "cannot-be-shown" | "too-many" | null;
+  readonly why: Refusal | null;
+}
+
+export interface ScheduleState {
+  readonly taskId: string;
+  readonly terms: ScheduleTerms;
+  readonly state: "confirmed" | "changed" | "not-confirmed";
+  /** Only runs in the bot's own folder can be compared afterwards. */
+  readonly canBeTrusted: boolean;
+}
+
+export type ConfirmResult = "ok" | "changed" | "taken" | "not-a-bot";
+export type CoverResult = "ok" | "changed" | "blocked" | "not-the-bot";
+export type TrustResult = "ok" | "changed" | "gone" | "cannot";
 
 interface Caller {
   readonly threadId: ThreadId;
@@ -72,7 +119,8 @@ const make = Effect.gen(function* () {
       const known = yield* Effect.try({
         try: () =>
           db.all<{ id: string }>(
-            "SELECT project_id AS id FROM bot UNION SELECT project_id FROM trusted_schedule",
+            `SELECT project_id AS id FROM bot UNION SELECT project_id FROM confirmed_schedule
+             UNION SELECT project_id FROM covered`,
           ),
         catch: asBusy,
       });
@@ -81,7 +129,8 @@ const make = Effect.gen(function* () {
         try: () => {
           for (const id of gone) {
             db.run("DELETE FROM bot WHERE project_id = ?", id);
-            db.run("DELETE FROM trusted_schedule WHERE project_id = ?", id);
+            db.run("DELETE FROM confirmed_schedule WHERE project_id = ?", id);
+            db.run("DELETE FROM covered WHERE project_id = ?", id);
           }
         },
         catch: asBusy,
@@ -133,34 +182,40 @@ const make = Effect.gen(function* () {
         : query(read),
     );
 
+  const trusted = (taskId: string) =>
+    look<TrustedSchedule | undefined>(undefined, (db) => {
+      const row = db.all<{ terms: string }>(
+        "SELECT terms FROM confirmed_schedule WHERE task_id = ?",
+        taskId,
+      )[0];
+      return row === undefined
+        ? undefined
+        : { taskId, terms: JSON.parse(row.terms) as ScheduleTerms };
+    });
+
+  const folderOf = (projectId: string) =>
+    look(
+      null,
+      (db) =>
+        db.all<{ folder: string }>("SELECT folder FROM bot WHERE project_id = ?", projectId)[0]
+          ?.folder ?? null,
+    );
+
   const identity = makeIdentity(upstream, {
-    folderOf: (projectId) =>
-      look(
-        null,
-        (db) =>
-          db.all<{ folder: string }>("SELECT folder FROM bot WHERE project_id = ?", projectId)[0]
-            ?.folder ?? null,
-      ),
-    trusted: (taskId) =>
-      look<TrustedSchedule | undefined>(undefined, (db) => {
-        const row = db.all<{
-          taskId: string;
-          projectId: string;
-          threadId: string | null;
-          once: number;
-          promptSha: string;
-          digest: string;
-        }>(
-          `SELECT task_id AS "taskId", project_id AS "projectId", thread_id AS "threadId", once,
-                  prompt_sha AS "promptSha", digest
-           FROM trusted_schedule WHERE task_id = ?`,
-          taskId,
-        )[0];
-        return row === undefined
-          ? undefined
-          : ({ ...row, once: row.once === 1 } satisfies TrustedSchedule);
+    folderOf,
+    trusted,
+    covered: (threadId) =>
+      look<ReadonlyMap<string, string>>(new Map(), (db) => {
+        const rows = db.all<{ item: string; sha: string }>(
+          "SELECT item, sha FROM covered WHERE thread_id = ?",
+          threadId,
+        );
+        return new Map(rows.map((row) => [row.item, row.sha]));
       }),
   });
+
+  /** The owner's clicks, one at a time: each one checks what it is about and then writes. */
+  const clicks = yield* Semaphore.make(1);
 
   const now = Effect.map(DateTime.now, DateTime.formatIso);
 
@@ -234,6 +289,75 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const sender = Effect.fn("Peeps.sender")(function* (from: Foreign["from"]) {
+    switch (from.kind) {
+      case "chat": {
+        const thread = yield* upstream.thread(from.threadId);
+        if (thread === null || thread.deletedAt !== null) return null;
+        const project = yield* upstream.project(thread.projectId);
+        const isBot = project !== null && isBotProject(project, upstream.baseDir);
+        const title = oneLine(thread.title, 120);
+        return isBot ? `${oneLine(project.title, 60)}: ${title}` : title;
+      }
+      case "schedule": {
+        const task = yield* upstream.task(from.taskId);
+        return task === null ? null : oneLine(task.title, 120);
+      }
+      default:
+        return null;
+    }
+  });
+
+  /** Null when the thread isn't one this can be asked about. */
+  const chatQuestion = Effect.fn("Peeps.chatQuestion")(function* (threadId: ThreadId) {
+    const thread = yield* upstream.thread(threadId);
+    if (thread === null) return null;
+    const project = yield* upstream.project(thread.projectId);
+    if (project === null || !isBotProject(project, upstream.baseDir)) return null;
+    const verdict = yield* identity.threadVerdict(threadId, { subagent: false });
+    const found = verdict.ok ? yield* identity.foreign(thread) : [];
+    const items = yield* Effect.forEach(found.slice(0, MAX_FOREIGN), (issue) =>
+      Effect.map(sender(issue.from), (name) => ({
+        key: issue.key,
+        why: issue.why,
+        at: issue.at === 0 ? null : DateTime.formatIso(DateTime.makeUnsafe(issue.at)),
+        from: issue.from.kind,
+        name,
+        text: issue.text,
+      })),
+    );
+    const working =
+      (yield* upstream.activeRunId(threadId)) !== null ||
+      (yield* upstream.hasBackgroundWork(threadId));
+    const question: ChatQuestion = {
+      items,
+      digest: sha(canonical(found.map((issue) => [issue.key, issue.sha]))),
+      blocked: !verdict.ok
+        ? "not-the-bot"
+        : found.length > MAX_FOREIGN
+          ? "too-many"
+          : found.some((issue) => issue.text === null)
+            ? "cannot-be-shown"
+            : working
+              ? "working"
+              : null,
+      why: verdict.ok ? null : verdict.why,
+    };
+    return { project, question, found };
+  });
+
+  /**
+   * A schedule that runs in a chat is confirmed anew: what it already ran there stays the owner's, by
+   * content. Chats it started itself are done and are not looked at again.
+   */
+  const ranBefore = Effect.fn("Peeps.ranBefore")(function* (before: TrustedSchedule) {
+    const threadId = before.terms.threadId as ThreadId | null;
+    if (threadId === null || !runsInChat(before.terms)) return [];
+    const thread = yield* upstream.thread(threadId);
+    if (thread === null) return [];
+    return (yield* identity.ranAs(thread, before)).map((issue) => ({ threadId, issue }));
+  });
+
   return {
     /** Rule 1 alone: whether the thread is offered the bot tools at all. */
     offersTools: (caller: Caller) =>
@@ -248,7 +372,7 @@ const make = Effect.gen(function* () {
         }
         return { ok: false, why: verdict.why } as const;
       }
-      const turn = yield* identity.turnVerdict(verdict.thread);
+      const turn = yield* identity.chatVerdict(verdict.thread);
       if (turn.why !== null) {
         yield* refusedNote(verdict.project, caller.threadId, tool, turn.why, turn.runId);
         return { ok: false, why: turn.why } as const;
@@ -268,27 +392,175 @@ const make = Effect.gen(function* () {
 
     listBots,
 
-    /** The owner agrees to a schedule as it is now. Its button comes with slice 3b. */
-    trustSchedule: Effect.fn("Peeps.trustSchedule")(function* (taskId: string) {
-      const task = yield* upstream.task(taskId);
-      if (task === null) return false;
-      const trust = trustOf(task);
-      const at = yield* now;
-      yield* query((db) =>
-        db.run(
-          `INSERT OR REPLACE INTO trusted_schedule
-             (task_id, project_id, thread_id, once, prompt_sha, digest, trusted_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          trust.taskId,
-          trust.projectId,
-          trust.threadId,
-          trust.once ? 1 : 0,
-          trust.promptSha,
-          trust.digest,
-          at,
-        ),
+    /** What the owner sees before they agree to what others wrote into a chat. Never writes. */
+    chatQuestion,
+
+    /**
+     * The owner agrees to exactly what they were shown, by its content. Whatever comes later, or
+     * changes, is foreign again.
+     */
+    coverChat: (threadId: ThreadId, digest: string) =>
+      clicks.withPermits(1)(
+        Effect.gen(function* () {
+          const asked = yield* chatQuestion(threadId);
+          if (asked === null) return "not-the-bot" satisfies CoverResult;
+          if (asked.question.blocked !== null) return "blocked" satisfies CoverResult;
+          if (asked.question.digest !== digest || asked.found.length === 0) {
+            return "changed" satisfies CoverResult;
+          }
+          const at = yield* now;
+          yield* query((db) =>
+            db.together(() => {
+              for (const issue of asked.found) {
+                db.run(
+                  `INSERT OR REPLACE INTO covered (thread_id, item, sha, project_id, at)
+                   VALUES (?, ?, ?, ?, ?)`,
+                  threadId,
+                  issue.key,
+                  issue.sha,
+                  asked.project.id,
+                  at,
+                );
+              }
+              Audit.record(
+                db,
+                {
+                  projectId: asked.project.id,
+                  threadId,
+                  kind: "chat.covered",
+                  result: "ok",
+                  target: String(asked.found.length),
+                  digest,
+                  onceKey: `covered:${threadId}:${digest}:${at}`,
+                },
+                at,
+              );
+            }),
+          );
+          return "ok" satisfies CoverResult;
+        }),
+      ),
+
+    /** "Yes, this is my bot": the folder it has now, which the owner was shown. */
+    confirmBot: (project: Upstream.Project, seen: { folder: string; known: string | null }) =>
+      clicks.withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* upstream.project(project.id);
+          if (current === null || !isBotProject(current, upstream.baseDir)) {
+            return "not-a-bot" satisfies ConfirmResult;
+          }
+          const folder = botFolderName(current.workspaceRoot, upstream.baseDir)!;
+          if (folder !== seen.folder || (yield* folderOf(project.id)) !== seen.known) {
+            return "changed" satisfies ConfirmResult;
+          }
+          const at = yield* now;
+          const live = new Set(
+            (yield* upstream.projects)
+              .filter((other) => isBotProject(other, upstream.baseDir))
+              .map((other): string => other.id),
+          );
+          return yield* query((db) =>
+            db.together(() => {
+              const taken = db
+                .all<{ id: string }>("SELECT project_id AS id FROM bot WHERE folder = ?", folder)
+                .some((row) => row.id !== project.id && live.has(row.id));
+              if (taken) return "taken" satisfies ConfirmResult;
+              db.run(
+                `INSERT INTO bot (project_id, folder, created_at) VALUES (?, ?, ?)
+                 ON CONFLICT (project_id) DO UPDATE SET folder = excluded.folder`,
+                project.id,
+                folder,
+                at,
+              );
+              Audit.record(
+                db,
+                {
+                  projectId: project.id,
+                  threadId: null,
+                  kind: "bot.confirmed",
+                  result: seen.known === null ? "new" : "moved",
+                  onceKey: `confirmed:${project.id}:${at}`,
+                },
+                at,
+              );
+              return "ok" satisfies ConfirmResult;
+            }),
+          );
+        }),
+      ),
+
+    /** The owner agrees to a schedule as they were shown it. */
+    trustSchedule: (taskId: string, seen: ScheduleTerms) =>
+      clicks.withPermits(1)(
+        Effect.gen(function* () {
+          const task = yield* upstream.task(taskId);
+          if (task === null) return "gone" satisfies TrustResult;
+          const terms = termsOf(task);
+          if (!sameTerms(terms, seen)) return "changed" satisfies TrustResult;
+          if (!canBeTrusted(terms)) return "cannot" satisfies TrustResult;
+          const at = yield* now;
+          const before = yield* trusted(taskId);
+          const keep = before === undefined ? [] : yield* ranBefore(before);
+          yield* query((db) =>
+            db.together(() => {
+              for (const { threadId, issue } of keep) {
+                db.run(
+                  `INSERT OR REPLACE INTO covered (thread_id, item, sha, project_id, at)
+                   VALUES (?, ?, ?, ?, ?)`,
+                  threadId,
+                  issue.key,
+                  issue.sha,
+                  task.projectId,
+                  at,
+                );
+              }
+              db.run(
+                `INSERT OR REPLACE INTO confirmed_schedule
+                   (task_id, project_id, terms, confirmed_at)
+                 VALUES (?, ?, ?, ?)`,
+                taskId,
+                task.projectId,
+                canonical(terms),
+                at,
+              );
+              Audit.record(
+                db,
+                {
+                  projectId: task.projectId,
+                  threadId: task.threadId,
+                  kind: "schedule.trusted",
+                  result: "ok",
+                  target: oneLine(task.title, 120),
+                  digest: sha(canonical(terms)),
+                  onceKey: `trusted:${taskId}:${at}`,
+                },
+                at,
+              );
+            }),
+          );
+          return "ok" satisfies TrustResult;
+        }),
+      ),
+
+    schedulesOf: Effect.fn("Peeps.schedulesOf")(function* (project: Upstream.Project) {
+      const all = yield* upstream.tasks;
+      const own = all.filter((task) => task.projectId === project.id);
+      return yield* Effect.forEach(own, (task) =>
+        Effect.map(trusted(task.id), (before): ScheduleState => {
+          const terms = termsOf(task);
+          return {
+            taskId: task.id,
+            terms,
+            state:
+              before === undefined
+                ? "not-confirmed"
+                : sameTerms(before.terms, terms)
+                  ? "confirmed"
+                  : "changed",
+            canBeTrusted: canBeTrusted(terms),
+          };
+        }),
       );
-      return true;
     }),
 
     /** Null when the project is not a bot here. Never writes. */
@@ -315,11 +587,14 @@ const make = Effect.gen(function* () {
           ),
         { concurrency: 4 },
       );
-      const bot = yield* identity.isBot(project);
-      const result: BotIdentity = bot
-        ? { counts: true, chats }
-        : { counts: false, why: "moved", chats };
-      return result;
+      const standing = yield* identity.standing(project);
+      return {
+        counts: standing === "ok",
+        why: standing === "ok" ? null : standing,
+        folder: botFolderName(project.workspaceRoot, upstream.baseDir) ?? "",
+        knownFolder: yield* folderOf(project.id),
+        chats,
+      } satisfies BotIdentity;
     }),
 
     activityOf: Effect.fn("Peeps.activityOf")(function* (
@@ -329,7 +604,8 @@ const make = Effect.gen(function* () {
       const page = yield* look({ items: [], next: null } as ReturnType<typeof Audit.page>, (db) =>
         Audit.page(db, project.id, options),
       );
-      return { ...page, counts: yield* identity.isBot(project) };
+      const standing: BotStanding = yield* identity.standing(project);
+      return { ...page, counts: standing === "ok", why: standing === "ok" ? null : standing };
     }),
   };
 });

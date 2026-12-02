@@ -22,11 +22,9 @@ export function botFolderName(workspaceRoot: string, baseDir: string): string | 
   return name.includes("@") || name.startsWith(".") ? null : name;
 }
 
-/** Agents and the command line make projects whose id is their command's id. */
-const madeByAgent = (id: string) => id.startsWith("mcp:") || id.startsWith("command:mcp:");
+/** Where a bot's project sits. Whether the owner put it there is for the identity check. */
+export const isInBotsFolder = (project: Pick<Project, "workspaceRoot">, baseDir: string) =>
+  botFolderName(project.workspaceRoot, baseDir) !== null;
 
 export const isBotProject = (project: Project, baseDir: string) =>
-  !project.deleted &&
-  !project.archived &&
-  !madeByAgent(project.id) &&
-  botFolderName(project.workspaceRoot, baseDir) !== null;
+  !project.deleted && !project.archived && isInBotsFolder(project, baseDir);

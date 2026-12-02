@@ -1,6 +1,11 @@
+import { ThreadId } from "@t3tools/contracts";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import {
+  HttpIncomingMessage,
   HttpRouter,
   HttpServerRequest,
   HttpServerRespondable,
@@ -10,35 +15,70 @@ import {
 import { MAX_PAGE } from "./audit.ts";
 import type { PeepsDatabaseError } from "./database.ts";
 import { PeepsRuntime } from "./runtime.ts";
-import { requireReader } from "./upstream.ts";
+import { requireOperator, requireReader } from "./upstream.ts";
 
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+/** A schedule's words come back with the click that trusts it. */
+const MAX_BODY = 512 * 1024;
 
 /** `peeps` marks an answer as ours: an older server sends the app's page for unknown addresses. */
 const json = (body: Record<string, unknown>, status = 200) =>
   HttpServerResponse.jsonUnsafe({ peeps: 1, ...body }, { status, headers: HEADERS });
 
 const notFound = json({ error: "not_found" }, 404);
+const badRequest = json({ error: "bad_request" }, 400);
 
 const cursor = (text: string | null) =>
   text !== null && /^\d{1,15}$/.test(text) ? Number(text) : null;
+
+/** Why it failed is in the server's log; the page only needs to know that it did. */
+const orUnavailable = <E, R>(handle: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
+  handle.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("peeps request failed", { cause }).pipe(
+        Effect.as(json({ state: "unavailable", reason: "failed" })),
+      ),
+    ),
+  );
 
 const signedIn = <E, R>(handle: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
   requireReader.pipe(
     Effect.matchEffect({
       onFailure: HttpServerRespondable.toResponse,
-      onSuccess: () => handle,
+      onSuccess: () => orUnavailable(handle),
     }),
   );
 
+/** What a click sends. JSON only, so another site's form can't post it. */
+const readBody = Effect.fn("Peeps.readBody")(function* <S extends Schema.Top>(body: S) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  if (!(request.headers["content-type"] ?? "").startsWith("application/json")) return null;
+  if (!(Number(request.headers["content-length"] ?? "0") <= MAX_BODY)) return null;
+  const sent = yield* request.arrayBuffer.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY)),
+    Effect.option,
+  );
+  if (Option.isNone(sent) || sent.value.byteLength > MAX_BODY) return null;
+  const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(body))(
+    new TextDecoder().decode(sent.value),
+  ).pipe(Effect.option);
+  return Option.getOrNull(decoded);
+});
+
 type Runtime = PeepsRuntime["Service"];
+type Bot = Parameters<Runtime["identityOf"]>[0];
+
+const botOf = Effect.fn("Peeps.botOf")(function* (runtime: Runtime) {
+  const { projectId } = yield* HttpRouter.params;
+  return projectId === undefined || projectId.length > 200 ? null : yield* runtime.bot(projectId);
+});
 
 /** A bot's page. Reading it never writes, so it can't be used to make a project known to Peeps. */
 const botRoute = <E>(
   runtime: Runtime,
   path: `/${string}`,
   handle: (
-    project: Parameters<Runtime["identityOf"]>[0],
+    project: Bot,
     query: URLSearchParams,
   ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E>,
 ) =>
@@ -47,25 +87,57 @@ const botRoute = <E>(
     path,
     signedIn(
       Effect.gen(function* () {
-        const { projectId } = yield* HttpRouter.params;
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const project =
-          projectId === undefined || projectId.length > 200 ? null : yield* runtime.bot(projectId);
+        const project = yield* botOf(runtime);
         if (project === null) return notFound;
         return yield* handle(project, new URLSearchParams(request.url.split("?", 2)[1] ?? ""));
-      }).pipe(
-        // Why it failed is in the server's log; the page only needs to know that it did.
-        Effect.catchCause((cause) =>
-          Effect.logWarning("peeps request failed", { cause }).pipe(
-            Effect.as(json({ state: "unavailable", reason: "failed" })),
+      }),
+    ),
+  );
+
+/** One of the owner's clicks. */
+const clickRoute = <S extends Schema.Top, E, R>(
+  path: `/${string}`,
+  body: S,
+  handle: (body: S["Type"]) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+) =>
+  HttpRouter.add(
+    "POST",
+    path,
+    requireOperator.pipe(
+      Effect.matchEffect({
+        onFailure: HttpServerRespondable.toResponse,
+        onSuccess: () =>
+          readBody(body).pipe(
+            Effect.flatMap((sent) => (sent === null ? Effect.succeed(badRequest) : handle(sent))),
+            orUnavailable,
           ),
-        ),
-      ),
+      }),
     ),
   );
 
 const unavailable = (error: PeepsDatabaseError) =>
   Effect.succeed(json({ state: "unavailable", reason: error.problem }));
+
+const ShortText = Schema.String.check(Schema.isMaxLength(300));
+
+const ConfirmBody = Schema.Struct({ folder: ShortText, known: Schema.NullOr(ShortText) });
+const CoverBody = Schema.Struct({ digest: ShortText });
+const TrustBody = Schema.Struct({
+  seen: Schema.Struct({
+    prompt: Schema.String,
+    projectId: ShortText,
+    threadId: Schema.NullOr(ShortText),
+    threadMode: ShortText,
+    runtimeMode: ShortText,
+    interactionMode: ShortText,
+    workspaceStrategy: Schema.Unknown,
+    modelSelection: Schema.Unknown,
+    schedule: Schema.Unknown,
+  }),
+});
+
+const done = (result: string) => json({ state: "ready", result });
 
 const routes = (runtime: Runtime) =>
   Layer.mergeAll(
@@ -83,8 +155,55 @@ const routes = (runtime: Runtime) =>
     botRoute(runtime, "/api/peeps/bots/:projectId/identity", (project) =>
       runtime.identityOf(project).pipe(Effect.map((found) => json({ state: "ready", ...found }))),
     ),
+    botRoute(runtime, "/api/peeps/bots/:projectId/schedules", (project) =>
+      runtime
+        .schedulesOf(project)
+        .pipe(Effect.map((schedules) => json({ state: "ready", schedules }))),
+    ),
+    HttpRouter.add(
+      "GET",
+      "/api/peeps/chats/:threadId/foreign",
+      signedIn(
+        Effect.gen(function* () {
+          const { threadId } = yield* HttpRouter.params;
+          if (threadId === undefined || threadId.length > 200) return notFound;
+          const asked = yield* runtime.chatQuestion(ThreadId.make(threadId));
+          return asked === null ? notFound : json({ state: "ready", ...asked.question });
+        }),
+      ),
+    ),
+    clickRoute("/api/peeps/bots/:projectId/confirm", ConfirmBody, (seen) =>
+      Effect.gen(function* () {
+        const project = yield* botOf(runtime);
+        return project === null ? notFound : done(yield* runtime.confirmBot(project, seen));
+      }),
+    ),
+    clickRoute("/api/peeps/chats/:threadId/cover", CoverBody, ({ digest }) =>
+      Effect.gen(function* () {
+        const { threadId } = yield* HttpRouter.params;
+        if (threadId === undefined || threadId.length > 200) return notFound;
+        return done(yield* runtime.coverChat(ThreadId.make(threadId), digest));
+      }),
+    ),
+    clickRoute("/api/peeps/schedules/:taskId/trust", TrustBody, ({ seen }) =>
+      Effect.gen(function* () {
+        const { taskId } = yield* HttpRouter.params;
+        if (taskId === undefined || taskId.length > 300) return notFound;
+        return done(yield* runtime.trustSchedule(taskId, seen));
+      }),
+    ),
     // A newer app asks this server for something it does not have: say so, not with the app's page.
     HttpRouter.add("GET", "/api/peeps/*", signedIn(Effect.succeed(notFound))),
+    HttpRouter.add(
+      "POST",
+      "/api/peeps/*",
+      requireOperator.pipe(
+        Effect.matchEffect({
+          onFailure: HttpServerRespondable.toResponse,
+          onSuccess: () => Effect.succeed(notFound),
+        }),
+      ),
+    ),
   );
 
 export const layer = Layer.unwrap(Effect.map(PeepsRuntime, routes));

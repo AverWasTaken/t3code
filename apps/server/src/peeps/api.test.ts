@@ -39,13 +39,36 @@ const layerRuntime = Layer.mock(PeepsRuntime)({
     Effect.suspend(() => {
       asked.push(JSON.stringify(options));
       return database === "ready"
-        ? Effect.succeed({ items: [], next: null, counts: true })
+        ? Effect.succeed({ items: [], next: null, counts: true, why: null })
         : Effect.fail(new PeepsDatabaseError({ problem: "newer", detail: "/home/a secret path" }));
     }),
   identityOf: () =>
     Effect.succeed({
-      counts: true as const,
+      counts: true,
+      why: null,
+      folder: "pip",
+      knownFolder: "pip",
       chats: [{ threadId: ThreadId.make("thread:1"), counts: true, why: null }],
+    }),
+});
+
+const clicks: string[] = [];
+const layerClicks = Layer.mock(PeepsRuntime)({
+  bot: (id) => Effect.succeed(id === project.id ? project : null),
+  confirmBot: (_, seen) =>
+    Effect.sync(() => {
+      clicks.push(`confirm ${JSON.stringify(seen)}`);
+      return "ok" as const;
+    }),
+  coverChat: (threadId, digest) =>
+    Effect.sync(() => {
+      clicks.push(`cover ${threadId} ${digest}`);
+      return "ok" as const;
+    }),
+  trustSchedule: (taskId, seen) =>
+    Effect.sync(() => {
+      clicks.push(`trust ${taskId} ${seen.prompt}`);
+      return "ok" as const;
     }),
 });
 
@@ -68,9 +91,15 @@ const PATH = `/api/peeps/bots/${encodeURIComponent(project.id)}`;
 const withRoutes = <A>(
   use: (input: {
     readonly get: (path: string, headers?: Record<string, string>) => Promise<Response>;
+    readonly post: (
+      path: string,
+      body: string,
+      headers?: Record<string, string>,
+    ) => Promise<Response>;
     readonly auth: EnvironmentAuth.EnvironmentAuth["Service"];
     readonly token: (scopes?: readonly AuthEnvironmentScope[]) => Effect.Effect<string>;
   }) => Effect.Effect<A>,
+  layerPeeps: Layer.Layer<PeepsRuntime> = layerRuntime,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -80,7 +109,7 @@ const withRoutes = <A>(
       const auth = Context.get(context, EnvironmentAuth.EnvironmentAuth);
       const web = HttpRouter.toWebHandler(
         Api.layer.pipe(
-          Layer.provide(layerRuntime),
+          Layer.provide(layerPeeps),
           Layer.provideMerge(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
           Layer.provideMerge(layerPlatform),
         ),
@@ -92,6 +121,15 @@ const withRoutes = <A>(
         get: (path, headers = {}) =>
           web.handler(
             new Request(`http://127.0.0.1${path}`, { headers }),
+            Context.make(EnvironmentAuth.EnvironmentAuth, auth) as never,
+          ),
+        post: (path, body, headers = {}) =>
+          web.handler(
+            new Request(`http://127.0.0.1${path}`, {
+              method: "POST",
+              body,
+              headers: { "content-type": "application/json", ...headers },
+            }),
             Context.make(EnvironmentAuth.EnvironmentAuth, auth) as never,
           ),
         token: (scopes) =>
@@ -190,6 +228,7 @@ it.live("answers for bots only, never cached, and says nothing about the machine
         items: [],
         next: null,
         counts: true,
+        why: null,
       });
       assert.equal(asked.at(-1), JSON.stringify({ before: 12, limit: 5 }));
       yield* ask(`${PATH}/activity?limit=1e9&before='%3BDROP%20TABLE%20audit`);
@@ -199,6 +238,9 @@ it.live("answers for bots only, never cached, and says nothing about the machine
         peeps: 1,
         state: "ready",
         counts: true,
+        why: null,
+        folder: "pip",
+        knownFolder: "pip",
         chats: [{ threadId: "thread:1", counts: true, why: null }],
       });
       for (const path of [
@@ -216,5 +258,84 @@ it.live("answers for bots only, never cached, and says nothing about the machine
       database = "ready";
       assert.deepEqual(newer, { peeps: 1, state: "unavailable", reason: "newer" });
     }),
+  ),
+);
+
+const SEEN = {
+  prompt: "check my PRs",
+  projectId: project.id,
+  threadId: null,
+  threadMode: "new_thread",
+  runtimeMode: "auto",
+  interactionMode: "default",
+  workspaceStrategy: { type: "root" },
+  modelSelection: { instanceId: "codex", model: "gpt-5" },
+  schedule: { type: "interval", everyMs: 60_000 },
+};
+const CLICKS = [
+  [`${PATH}/confirm`, { folder: "pip", known: null }],
+  ["/api/peeps/chats/thread%3A1/cover", { digest: "abc" }],
+  ["/api/peeps/schedules/scheduled-task%3A1/trust", { seen: SEEN }],
+] as const;
+
+it.live("a click needs a session that may act, its own origin and JSON", () =>
+  withRoutes(
+    ({ post, auth, token }) =>
+      Effect.gen(function* () {
+        const owner = yield* token();
+        const reader = yield* token([AuthOrchestrationReadScope]);
+        const weak = yield* token(["relay:read"]);
+        const mcp = (peerLink: boolean) =>
+          auth
+            .issueMcpClientSession({
+              label: "agent",
+              access: "full-access",
+              peerLink,
+              client: { deviceType: "unknown" } as never,
+            })
+            .pipe(
+              Effect.orDie,
+              Effect.map(({ token: value }) => value),
+            );
+        const agent = yield* mcp(false);
+        const link = yield* mcp(true);
+        const { sessionCookieName } = yield* auth.getDescriptor();
+        const bearer = (value: string) => ({ authorization: `Bearer ${value}` });
+        const cookie = { host: "127.0.0.1", cookie: `${sessionCookieName}=${owner}` };
+        for (const [path, sent] of CLICKS) {
+          const body = JSON.stringify(sent);
+          const status = (headers: Record<string, string>, text = body) =>
+            Effect.promise(async () => (await post(path, text, headers)).status);
+          assert.equal(yield* status({}), 401, path);
+          assert.equal(yield* status(bearer("nonsense")), 401, path);
+          assert.equal(yield* status(bearer(agent)), 401, path);
+          assert.equal(yield* status(bearer(link)), 401, path);
+          assert.equal(yield* status(bearer(weak)), 403, path);
+          assert.equal(yield* status(bearer(reader)), 403, "may look, may not click");
+          assert.equal(yield* status({ ...cookie, origin: "https://evil.example" }), 401, path);
+          assert.equal(yield* status({ ...cookie, origin: "null" }), 401, path);
+          const form = { ...bearer(owner), "content-type": "text/plain" };
+          assert.equal(yield* status(form), 400, "another site's form");
+          assert.equal(yield* status(bearer(owner), "{"), 400, path);
+          assert.equal(yield* status(bearer(owner), "{}"), 400, path);
+          assert.equal(yield* status(bearer(owner), `{"x":"${"x".repeat(600_000)}"}`), 400, path);
+          assert.lengthOf(clicks, 0, "nothing got through");
+          assert.equal(yield* status(bearer(owner)), 200, path);
+          assert.equal(yield* status({ ...cookie, origin: "http://127.0.0.1" }), 200, path);
+          assert.lengthOf(clicks.splice(0), 2);
+        }
+        const other = yield* Effect.promise(
+          async () =>
+            (
+              await post(
+                "/api/peeps/bots/project%3Aother/confirm",
+                JSON.stringify({ folder: "pip", known: null }),
+                bearer(owner),
+              )
+            ).status,
+        );
+        assert.equal(other, 404);
+      }),
+    layerClicks,
   ),
 );
