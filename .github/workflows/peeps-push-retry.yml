@@ -39,6 +39,9 @@ on:
       moved:
         description: "true when peeps moved again"
         value: ${{ jobs.push.outputs.moved }}
+      tip:
+        description: "The peeps commit that was merged in"
+        value: ${{ jobs.remerge.outputs.tip }}
       merged_sha:
         value: ${{ jobs.remerge.outputs.sha }}
       bundle:

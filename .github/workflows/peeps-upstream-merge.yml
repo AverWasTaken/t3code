@@ -441,12 +441,13 @@ jobs:
       PUSH_RESULT: ${{ needs.push.result == 'success' && (needs.push.outputs.sha || needs.push_retry_1.outputs.sha || needs.push_retry_2.outputs.sha) == '' && 'failure' || needs.push.result }}
       NIGHTLY_RESULT: ${{ needs.nightly.result }}
       STATUS: ${{ needs.merge.outputs.status }}
-      CONFLICTS: ${{ needs.merge.outputs.conflicts || needs.push_retry_1.outputs.conflicts || needs.push_retry_2.outputs.conflicts }}
+      # The first merge lists the generated files it fixed here too, so a retry's own files win.
+      CONFLICTS: ${{ needs.push_retry_2.outputs.conflicts || needs.push_retry_1.outputs.conflicts || needs.merge.outputs.conflicts }}
       FAILED_STEP: ${{ needs.merge.outputs.failed_step }}
-      RETRY_FAILED_STEP: ${{ needs.push_retry_1.outputs.failed_step || needs.push_retry_2.outputs.failed_step }}
+      RETRY_FAILED_STEP: ${{ needs.push_retry_2.outputs.failed_step || needs.push_retry_1.outputs.failed_step }}
       PEEPS_MOVED: ${{ needs.push_retry_2.outputs.moved }}
       UPSTREAM_SHA: ${{ needs.merge.outputs.upstream_sha }}
-      BASE_SHA: ${{ needs.merge.outputs.base_sha }}
+      BASE_SHA: ${{ needs.push_retry_2.outputs.tip || needs.push_retry_1.outputs.tip || needs.merge.outputs.base_sha }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       LABEL: upstream-conflict
     steps:

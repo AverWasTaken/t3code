@@ -47,6 +47,10 @@ off after 60 days without activity).
 `kind` is `conflict` (merge stopped), `check-failed` (merge fine, a check failed, nothing pushed) or `build-failed`
 (pushed, but the nightly build failed).
 
+When a push retry stopped, `failed_step` starts with `push retry 1:` or `push retry 2:` (for example `push retry 1: merge
+(conflict)`), `peeps.sha` is the newer `peeps` commit it met, and `conflicts` are the files of that merge. `push (peeps moved
+during both retries)` means nothing is wrong with the merge; the next run tries again.
+
 ### Payload
 
 ```json
