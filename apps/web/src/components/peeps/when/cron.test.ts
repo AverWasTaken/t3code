@@ -17,35 +17,28 @@ it.each([
 });
 
 it.each([
-  ["*/15 * * * *", 15],
-  ["* * * * *", 1],
-  ["0 * * * *", 60],
-  ["@hourly", 60],
-  ["0 */6 * * *", 360],
-])("%s", (text, minutes) => {
-  expect(parseCron(text)).toEqual({
-    ok: true,
-    when: { kind: "interval", everyMs: minutes * 60_000 },
-  });
-});
-
-it.each([
   ["", "shape"],
   ["0 9 * *", "shape"],
   ["0 9 * * * *", "shape"],
   ["@yearly", "shape"],
+  ["@hourly", "shape"],
   ["0 25 * * *", "value"],
   ["61 9 * * *", "value"],
   ["0 9 * * 8", "value"],
   ["0 9 * * fry", "value"],
   ["0 9 * * 5-1", "value"],
-  ["*/0 * * * *", "value"],
   ["0 $(x) * * *", "value"],
   // Real cron, but not something T3's scheduler can keep.
   ["0 9,17 * * *", "unsupported"],
   ["0 9-17 * * *", "unsupported"],
   ["0 9 1 * *", "unsupported"],
   ["0 9 * 1 *", "unsupported"],
+  // T3 counts intervals from when they are saved, not from the full hour.
+  ["0 * * * *", "unsupported"],
+  ["30 * * * *", "unsupported"],
+  ["*/15 * * * *", "unsupported"],
+  ["0 */6 * * *", "unsupported"],
+  ["* * * * *", "unsupported"],
   ["*/7 * * * *", "unsupported"],
   ["0 */5 * * *", "unsupported"],
   ["*/15 * * * 1-5", "unsupported"],

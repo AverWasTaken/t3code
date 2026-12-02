@@ -40,7 +40,8 @@ to one made from the bot id, a broken model falls back to the machine's default.
   say which screen a task came from, also after a bot edited it. There is one web address per bot.
 - Plain words (`when/parseWhen.ts`) are read on the viewer's clock and zone; only shapes T3's scheduler has are taken.
   `once` is stored as an instant. Repeating times have no zone of their own in T3: they run on the machine's clock, and
-  the page says what that is on the viewer's. Cron lines are translated when T3 can keep them exactly and refused otherwise.
+  the page says what that is on the viewer's. A cron line is taken only when it is one time on some weekdays; T3's intervals count from when
+  they are saved, so "0 * * * *" is refused.
 - A reminder goes into the bot's main chat (`continue`), because a scheduled run's own thread is left out of the thread
   list and a reminder there would go unseen.
 - A web call starts a thread of its own in `approval-required` ("Careful"), without the caller's text unless the owner

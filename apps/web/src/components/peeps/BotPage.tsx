@@ -133,7 +133,12 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
-      <BotWaitingNotice bot={bot} shownThreadId={shownThreadId} onOpen={openThread} />
+      <BotWaitingNotice
+        bot={bot}
+        // On a narrow screen the panel covers the chat, so its question is not on screen either.
+        shownThreadId={panelOpen && window.matchMedia(NARROW_QUERY).matches ? null : shownThreadId}
+        onOpen={openThread}
+      />
       <div className="flex min-h-0 min-w-0 flex-1">
         <div
           className={cn("min-h-0 min-w-0 flex-1 flex-col", panelOpen ? "hidden md:flex" : "flex")}

@@ -99,9 +99,12 @@ const WEB_COPY = {
   callsFailed: msg("Could not load the calls."),
   open: msg({ context: "open the thread of a run" })`Open`,
   advanced: msg({ context: "section with rarely needed settings" })`Advanced`,
+  readsCaller: msg(
+    "The bot also reads what the caller sends. It is marked as untrusted, but clever text can still trick the bot.",
+  ),
   callerText: msg("Let the bot read the call's text"),
   callerTextHint: msg(
-    "Off: a call only starts the job. On: the bot also reads the caller's text. It is marked as untrusted, but clever text can still trick the bot.",
+    "Off, a call only starts the job, unless the job itself asks for parts of the call.",
   ),
   mode: msg("How it runs"),
   offline: msg("This machine is offline. Calls don't get through and nothing can be changed."),
@@ -289,6 +292,9 @@ export function BotWebAddressPanel({
           placeholder={m(WEB_COPY.jobPlaceholder)}
           onChange={(event) => setEdited({ ...edited, job: event.target.value })}
         />
+        {usesCallerText(draft) ? (
+          <p className="text-xs text-warning-foreground">{m(WEB_COPY.readsCaller)}</p>
+        ) : null}
       </div>
       {task === null || enabled ? (
         <>
@@ -350,14 +356,7 @@ export function BotWebAddressPanel({
             />
             {m(WEB_COPY.callerText)}
           </label>
-          <p
-            className={cn(
-              "text-xs",
-              usesCallerText(draft) ? "text-warning-foreground" : "text-muted-foreground",
-            )}
-          >
-            {m(WEB_COPY.callerTextHint)}
-          </p>
+          <p className="text-xs text-muted-foreground">{m(WEB_COPY.callerTextHint)}</p>
         </div>
         <div className="space-y-1.5">
           <Label render={<span />}>{m(WEB_COPY.mode)}</Label>

@@ -36,6 +36,7 @@ const REMINDER_COPY = {
   label: (bot: string) => msg`What should ${{ bot }} remind you of?`,
   placeholder: msg("Remind me Friday at 9 to call the dentist"),
   tells: (bot: string) => msg`${{ bot }} will remind you:`,
+  tellsBare: (bot: string) => msg`${{ bot }} will remind you. Add what it is about, if you like.`,
   does: (bot: string) => msg`${{ bot }} will do this:`,
   everyMinutes: (minutes: number) => msg`Every ${{ minutes }} minutes, counted from now`,
   everyMinute: msg("Every minute, counted from now"),
@@ -75,6 +76,7 @@ const NOTE_COPY: Record<WhenNote, string | Msg> = {
   assumedNine: msg("No time given, so it's 9 in the morning."),
   skipped: msg("Clocks jump forward over that time, so it runs later on the clock."),
   repeated: msg("Clocks go back then, so that time happens twice. It runs the first time."),
+  afterMidnight: msg("That is after midnight, so it counts as the next day."),
   otherTime: msg("Left another time in your text alone."),
 };
 
@@ -85,6 +87,8 @@ const PROBLEM_COPY: Record<WhenProblem, string | Msg> = {
   badTime: msg("Not a real time. Try 9:30 or 5 pm."),
   badDate: msg("That date doesn't exist."),
   slashDate: msg("A date like 3/4 can mean two days. Write “March 4” or “4 April”."),
+  zone: msg("For another time zone, leave it out here and set it under Advanced."),
+  unclear: msg("Couldn't read all of that time. Try one time, like “Friday at 9”."),
   tooOften: msg("At most once a minute."),
   tooFar: msg("Too far ahead. The most is 10 years."),
   repeat: msg(
@@ -96,7 +100,7 @@ const CRON_COPY: Record<CronProblem, string | Msg> = {
   shape: msg("A cron line has five parts, like “0 9 * * 1-5”."),
   value: msg("One part of this cron line isn't a real time or day."),
   unsupported: msg(
-    "This cron line isn't supported. Use one time on chosen days of the week, or a set number of minutes or hours.",
+    "This cron line isn't supported. Use one time on chosen days of the week. For every few minutes or hours, write it in words above.",
   ),
 };
 
@@ -411,19 +415,22 @@ function ReadingCard({
   return (
     <div className="space-y-1.5 rounded-lg border bg-card px-3 py-2 text-xs">
       <p className="text-sm font-medium">{whenLine}</p>
-      <p>
-        <span className="text-muted-foreground">
-          {m(
-            reading.remind ? REMINDER_COPY.tells(bot.file.name) : REMINDER_COPY.does(bot.file.name),
-          )}
-        </span>{" "}
-        <span className="break-words">{reading.what}</span>
-      </p>
+      {reading.what === "" ? (
+        <p className="text-muted-foreground">{m(REMINDER_COPY.tellsBare(bot.file.name))}</p>
+      ) : (
+        <p>
+          <span className="text-muted-foreground">
+            {m(
+              reading.remind
+                ? REMINDER_COPY.tells(bot.file.name)
+                : REMINDER_COPY.does(bot.file.name),
+            )}
+          </span>{" "}
+          <span className="break-words">{reading.what}</span>
+        </p>
+      )}
       {reading.notes.map((note) => (
-        <p
-          key={note}
-          className={note === "otherTime" ? "text-muted-foreground" : "text-warning-foreground"}
-        >
+        <p key={note} className="text-warning-foreground">
           {m(NOTE_COPY[note])}
         </p>
       ))}

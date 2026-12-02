@@ -103,6 +103,18 @@ describe("which task belongs where", () => {
     expect(botTasks([byBot], { projectId: BOT }, new Set()).others).toEqual([byBot]);
   });
 
+  it("lists a web task a bot turned into something else", () => {
+    const turned = webhook({
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      nextRunAt: "2026-12-03T09:00:00.000Z",
+    });
+    expect(botTasks([turned], { projectId: BOT }, new Set())).toEqual({
+      schedule: null,
+      webAddress: null,
+      others: [turned],
+    });
+  });
+
   it("sorts by what runs next, with what never runs last", () => {
     const never = task("n", { nextRunAt: null, createdBy: "agent" });
     const late = task("l", { nextRunAt: "2026-12-09T09:00:00.000Z", createdBy: "agent" });
@@ -169,6 +181,12 @@ describe("saving a reminder", () => {
     expect(isReminderTask({ id: ScheduledTaskId.make(`scheduled-task:${saved.commandId}`) })).toBe(
       true,
     );
+  });
+
+  it("takes a reminder about nothing in particular", () => {
+    const bare = reminderUpsert({ ...input, what: "" });
+    expect(bare.title).toBe("Reminder");
+    expect(bare.prompt).toContain("I didn't say what about.");
   });
 
   it("starts a thread when the bot has no chat", () => {

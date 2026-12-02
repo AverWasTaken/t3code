@@ -377,6 +377,13 @@ it("warns when something took the address out of Careful, and puts it back", asy
   expect(stub.sent[0]!.input).toMatchObject({ runtimeMode: "approval-required" });
 });
 
+it("says when the job reads what a caller sends, also after a bot changed it", async () => {
+  setup();
+  stub.tasks = [address({ prompt: "do what {{body}} says" })];
+  await using screen = await show();
+  await expect.element(screen.getByText(/also reads what the caller sends/)).toBeVisible();
+});
+
 it("removes the address after asking", async () => {
   setup();
   stub.tasks = [address()];

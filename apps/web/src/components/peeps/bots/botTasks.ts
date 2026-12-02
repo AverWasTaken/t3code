@@ -29,8 +29,12 @@ export const isReminderTask = (task: Pick<ScheduledTask, "id">) =>
 /** One web address per bot: every client makes the same id for it. */
 const webCommandId = (projectId: ProjectId) => CommandId.make(`${WEB_COMMAND}${projectId}`);
 
-export const isWebAddressTask = (task: Pick<ScheduledTask, "id" | "projectId">) =>
+const hasWebAddressId = (task: Pick<ScheduledTask, "id" | "projectId">) =>
   task.id === `${TASK_ID}${webCommandId(task.projectId)}`;
+
+/** A bot can edit the task into another kind; then it is an ordinary entry in the list. */
+export const isWebAddressTask = (task: Pick<ScheduledTask, "id" | "projectId" | "schedule">) =>
+  task.schedule.type === "webhook" && hasWebAddressId(task);
 
 export interface BotTasks {
   /** The repeating schedule the Schedule form edits. */
@@ -58,6 +62,7 @@ export function botTasks(
         task.createdBy === "user" &&
         task.projectId === bot.projectId &&
         !isReminderTask(task) &&
+        !hasWebAddressId(task) &&
         scheduledTaskThreadMode(task) === "new_thread" &&
         draftFromSchedule(task.schedule) !== null,
     ) ?? null;
@@ -122,8 +127,9 @@ export function reminderPrompt(input: {
   readonly setOn: string;
 }): string {
   if (!input.remind) return input.what;
+  const subject = input.what === "" ? "I didn't say what about." : input.what;
   // oxlint-disable-next-line t3code/no-untranslated-copy -- read by the bot, not shown as UI
-  return `Reminder: ${input.what}\n\nI asked for this reminder on ${input.setOn}. Remind me now in one or two lines. Don't start the work itself unless I ask.`;
+  return `Reminder: ${subject}\n\nI asked for this reminder on ${input.setOn}. Remind me now in one or two lines. Don't start the work itself unless I ask.`;
 }
 
 const shorten = (text: string, max: number) =>
@@ -144,7 +150,11 @@ export function reminderUpsert(input: {
   const title = shorten(input.what.split("\n")[0]!, 60);
   return {
     commandId: CommandId.make(`${REMINDER_COMMAND}${input.requestId}`),
-    title: input.remind ? m(msg`Reminder: ${{ title }}`) : title,
+    title: !input.remind
+      ? title
+      : title === ""
+        ? m(msg("Reminder"))
+        : m(msg`Reminder: ${{ title }}`),
     prompt: reminderPrompt(input),
     enabled: true,
     schedule: scheduleOfWhen(input.when),

@@ -8,7 +8,6 @@ export type CronResult =
 
 const NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MACROS: Record<string, string> = {
-  "@hourly": "0 * * * *",
   "@daily": "0 0 * * *",
   "@midnight": "0 0 * * *",
   "@weekly": "0 0 * * 0",
@@ -40,8 +39,9 @@ function weekdaysOf(field: string): readonly number[] | null {
 }
 
 /**
- * Reads the cron lines T3's scheduler can really keep: one time on some weekdays, or every N
- * minutes or hours. Anything else is refused instead of running at other times than it says.
+ * Reads the cron lines T3's scheduler can really keep: one time on some weekdays. Anything else is
+ * refused instead of running at other times than it says; T3's intervals count from when they are
+ * saved, not from the full hour, so "0 * * * *" is refused too.
  */
 export function parseCron(text: string): CronResult {
   const trimmed = text.trim().toLowerCase();
@@ -56,31 +56,6 @@ export function parseCron(text: string): CronResult {
   ];
   if (fields.some((field) => !/^[\d*,/a-z-]+$/.test(field))) return fail("value");
   if (dayField !== "*" || monthField !== "*") return fail("unsupported");
-
-  if (weekdayField === "*") {
-    const everyMinutes =
-      hourField !== "*"
-        ? null
-        : minuteField === "*"
-          ? 1
-          : minuteField.startsWith("*/")
-            ? number(minuteField.slice(2), 59)
-            : number(minuteField, 59) === null
-              ? null
-              : 60;
-    if (everyMinutes !== null) {
-      // "*/7" starts over each hour, which an even interval does not.
-      if (everyMinutes === 0) return fail("value");
-      if (60 % everyMinutes !== 0) return fail("unsupported");
-      return { ok: true, when: { kind: "interval", everyMs: everyMinutes * 60_000 } };
-    }
-    if (hourField.startsWith("*/")) {
-      const hours = number(hourField.slice(2), 23);
-      if (hours === null || hours === 0 || number(minuteField, 59) === null) return fail("value");
-      if (24 % hours !== 0) return fail("unsupported");
-      return { ok: true, when: { kind: "interval", everyMs: hours * 60 * 60_000 } };
-    }
-  }
 
   if (/[*,/-]/.test(minuteField) || /[*,/-]/.test(hourField)) return fail("unsupported");
   const minute = number(minuteField, 59);

@@ -22,6 +22,7 @@ export type WhenNote =
   | "assumedNine"
   | "skipped"
   | "repeated"
+  | "afterMidnight"
   | "otherTime";
 
 export type WhenProblem =
@@ -31,6 +32,8 @@ export type WhenProblem =
   | "badTime"
   | "badDate"
   | "slashDate"
+  | "zone"
+  | "unclear"
   | "tooOften"
   | "tooFar"
   | "repeat";
@@ -39,6 +42,7 @@ export type ParsedReminder =
   | {
       readonly ok: true;
       readonly when: When;
+      /** Empty for a bare "remind me Friday at 9". */
       readonly what: string;
       /** True for "remind me ...": the bot tells, it does not do. */
       readonly remind: boolean;
@@ -88,6 +92,9 @@ const MONTH =
 const COUNT = `(?:\\d+(?:\\.\\d+)?|${Object.keys(NUMBER_WORDS).join("|")})`;
 const UNIT = "(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|[mhdw])";
 const END = "(?![\\p{L}\\p{N}])";
+const AT = "(?:at |by |around |before |@ ?)";
+const ZONE =
+  "(?:utc|gmt|[ecmp][sd]?t|akst|akdt|hst|cet|cest|bst|ist|jst|kst|aest|aedt|(?:eastern|pacific|central|mountain)(?: time)?)";
 
 const indexOfName = (names: readonly string[], text: string) =>
   names.findIndex((name) => name.startsWith(text.toLowerCase().slice(0, 3)));
@@ -173,6 +180,21 @@ function clockOf(hourText: string, minuteText: string | undefined, half: string 
   return { hour: (hour % 12) + (afternoon ? 12 : 0), minute, open: false };
 }
 
+const TIME_FOLLOWS =
+  /^[\s,]*(?:(?:at|@|by|around)\s*\d|\d|noon|midnight|morning|afternoon|evening|night)/iu;
+const ASIDE_FOLLOWS = /^[\s,.!?]*(?:$|(?:to|that|about)\s)/iu;
+
+/** Whether words that are also ordinary ones ("sat", "march") stand where a time would. */
+function meantAsTime(match: RegExpExecArray): boolean {
+  const before = match.input.slice(0, match.index);
+  const after = match.input.slice(match.index + match[0].length);
+  if (/\bthe\s+$/iu.test(before)) return false;
+  return (
+    TIME_FOLLOWS.test(after) ||
+    (/(?:^|remind me|reminder(?: for)?)[\s:,]*$/iu.test(before) && ASIDE_FOLLOWS.test(after))
+  );
+}
+
 const sticky = (source: string) => new RegExp(source, "iuy");
 
 const MATCHERS: readonly Matcher[] = [
@@ -221,14 +243,36 @@ const MATCHERS: readonly Matcher[] = [
       `(?:(?:every|each) (?:single )?(day|weekday|workday|week ?day|weekend|week|morning|afternoon|evening|night)|(daily|weekly|on weekdays|on workdays|weekdays|on weekends|weekends))${END}`,
     ),
     (match, region) => {
-      if (region.every !== undefined || region.day !== undefined) return false;
       const word = (match[1] ?? match[2]!).toLowerCase();
+      // "Friday at 9 every week"
+      if (region.day?.kind === "weekday" && /^week(?:ly)?$/.test(word)) {
+        region.every = { weekdays: [region.day.weekday] };
+        delete region.day;
+        return true;
+      }
+      if (region.every !== undefined || region.day !== undefined) return false;
       if (/workday|week ?day/.test(word)) region.every = { weekdays: [1, 2, 3, 4, 5] };
       else if (word.includes("weekend")) region.every = { weekdays: [0, 6] };
       // Which day is filled in by "on Monday", or by today.
       else if (word.startsWith("week")) region.every = {};
       else region.every = { weekdays: [0, 1, 2, 3, 4, 5, 6] };
       if (word in PART_HOUR) region.part = word as DayPart;
+      return true;
+    },
+  ],
+  [
+    sticky(
+      `(?:(?:every|each|on|from) )?(${WEEKDAY}) ?(?:-|–|to|thru|through|till|until) ?(${WEEKDAY})${END}`,
+    ),
+    (match, region) => {
+      if (region.day !== undefined || region.every !== undefined) return false;
+      const from = weekdayIndex(match[1]!);
+      const count = ((weekdayIndex(match[2]!) - from + 7) % 7) + 1;
+      region.every = {
+        weekdays: Array.from({ length: count }, (_, index) => (from + index) % 7).toSorted(
+          (a, b) => a - b,
+        ),
+      };
       return true;
     },
   ],
@@ -241,7 +285,14 @@ const MATCHERS: readonly Matcher[] = [
       const plural = names.every((name) => /days$/i.test(name));
       const repeats = /^(?:every|each) /.test(words) || (plural && names.length > 0);
       const short = names.some((name) => /^(?:sun|sat|wed|mon)$/i.test(name));
-      if (short && !/^(?:every|each|on) /.test(words) && !/[A-Z]/.test(match[1]![0]!)) return false;
+      if (
+        short &&
+        !/^(?:every|each|on) /.test(words) &&
+        !/[A-Z]/.test(match[1]![0]!) &&
+        !meantAsTime(match)
+      ) {
+        return false;
+      }
       const days = [...new Set(names.map(weekdayIndex))].toSorted((a, b) => a - b);
       if (repeats || (region.every !== undefined && region.every.weekdays === undefined)) {
         if (region.day !== undefined) return false;
@@ -253,6 +304,10 @@ const MATCHERS: readonly Matcher[] = [
       }
       if (days.length > 1) {
         region.problem ??= "repeat";
+        return true;
+      }
+      if (region.day?.kind === "nextWeek") {
+        region.day = { kind: "weekday", weekday: days[0]!, next: true };
         return true;
       }
       return setDay(region, { kind: "weekday", weekday: days[0]!, next: false });
@@ -267,7 +322,35 @@ const MATCHERS: readonly Matcher[] = [
         next: match[1]!.toLowerCase() === "next",
       }),
   ],
-  [sticky(`next week${END}`), (_match, region) => setDay(region, { kind: "nextWeek" })],
+  [
+    sticky(`next week${END}`),
+    (_match, region) => {
+      if (region.day?.kind === "weekday") {
+        region.day = { ...region.day, next: true };
+        return true;
+      }
+      return setDay(region, { kind: "nextWeek" });
+    },
+  ],
+  [
+    // "a week from Friday" counts from a day, which is easy to get wrong by a week.
+    sticky(`${COUNT} ${UNIT} (?:from|after) (?!now${END})`),
+    (_match, region) => {
+      region.problem ??= "unclear";
+      return true;
+    },
+  ],
+  [
+    sticky(`(${COUNT}) ?(minutes?|mins?|hours?|hrs?) from now${END}`),
+    (match, region) => {
+      if (region.day || region.clock || region.every || region.relativeMs !== undefined) {
+        return false;
+      }
+      const size = unitOf(match[2]!) === "minute" ? MINUTE_MS : 60 * MINUTE_MS;
+      region.relativeMs = Math.round(countOf(match[1]!) * size);
+      return true;
+    },
+  ],
   [
     sticky(
       `in (${COUNT}|half an) ?(${UNIT})(?:(?:,? and | )(a half|half|${COUNT})(?: ?(${UNIT}))?)?${END}`,
@@ -339,7 +422,9 @@ const MATCHERS: readonly Matcher[] = [
   ],
   [
     // 3/4 is March 4 to some and April 3 to others.
-    sticky(`(?:on )?\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})${END}|(?:on )?\\d{1,2}/\\d{1,2}${END}`),
+    sticky(
+      `(?:on )?\\d{1,2}[/.]\\d{1,2}(?:[/.]\\d{2,4})${END}|(?:on )?\\d{1,2}\\.\\d{1,2}\\.|(?:on )?\\d{1,2}/\\d{1,2}${END}`,
+    ),
     (_match, region) => {
       region.problem ??= "slashDate";
       return true;
@@ -348,6 +433,8 @@ const MATCHERS: readonly Matcher[] = [
   [
     sticky(`(?:on )?(${MONTH})\\.? (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?${END}`),
     (match, region) =>
+      // "march 3 miles" is not a date.
+      (/[A-Z]/.test(match[1]![0]!) || /^on /i.test(match[0]) || meantAsTime(match)) &&
       setDay(region, {
         kind: "date",
         year: match[3] === undefined ? null : Number(match[3]),
@@ -372,7 +459,7 @@ const MATCHERS: readonly Matcher[] = [
     (match, region) => setDay(region, { kind: "ofMonth", day: Number(match[1]) }),
   ],
   [
-    sticky(`(?:at |by |around )?(noon|midday|midnight)${END}`),
+    sticky(`${AT}?(noon|midday|midnight)${END}`),
     (match, region) =>
       setClock(region, {
         hour: match[1]!.toLowerCase() === "midnight" ? 0 : 12,
@@ -381,16 +468,30 @@ const MATCHERS: readonly Matcher[] = [
       }),
   ],
   [
-    sticky(`(?:at |by |around )?(\\d{1,2})(?::(\\d{2}))? ?(a\\.?m\\.?|p\\.?m\\.?)${END}`),
+    sticky(`${AT}?(\\d{1,2})(?::(\\d{2}))? ?(a\\.?m\\.?|p\\.?m\\.?)${END}`),
     (match, region) => setClock(region, clockOf(match[1]!, match[2], match[3])),
   ],
   [
-    sticky(`(?:at |by |around )?(\\d{1,2}):(\\d{2})(?::00)?${END}`),
+    sticky(`${AT}?(\\d{1,2}):(\\d{2})(?::00)?${END}`),
     (match, region) => setClock(region, clockOf(match[1]!, match[2], undefined)),
   ],
   [
-    sticky(`(?:at |by |around )(\\d{1,2})(?: o['’]clock)?${END}(?![:.]\\d)`),
+    sticky(`${AT}(\\d{1,2})(?: o['’]clock)?${END}(?![:.]\\d)`),
     (match, region) => setClock(region, clockOf(match[1]!, undefined, undefined)),
+  ],
+  [
+    sticky(`${AT}(\\d{1,2})h(\\d{2})?${END}`),
+    (match, region) => {
+      const clock = clockOf(match[1]!, match[2], undefined);
+      return setClock(region, clock === null ? null : { ...clock, open: false });
+    },
+  ],
+  [
+    sticky(`on \\d{1,2}(?=,? (?:at|@) )`),
+    (_match, region) => {
+      region.problem ??= "unclear";
+      return true;
+    },
   ],
   [
     sticky(`(\\d{1,2}) o['’]clock${END}`),
@@ -406,12 +507,20 @@ const MATCHERS: readonly Matcher[] = [
         : false,
   ],
   [
-    sticky(`(?:in the )?(morning|afternoon|evening)${END}|at night${END}`),
+    sticky(`(?:in the |at )?(morning|afternoon|evening|night)s?${END}`),
     (match, region) => {
       if (region.part !== undefined) return false;
-      const anchored = region.day ?? region.every ?? region.clock;
-      if (anchored === undefined) return false;
-      region.part = (match[1]?.toLowerCase() as DayPart | undefined) ?? "night";
+      if ((region.day ?? region.every ?? region.clock) === undefined) return false;
+      region.part = match[1]!.toLowerCase() as DayPart;
+      return true;
+    },
+  ],
+  [
+    sticky(`\\(?${ZONE}\\)?${END}`),
+    (_match, region) => {
+      if (region.clock === undefined) return false;
+      // Reading "9 EST" as 9 here would be hours off.
+      region.problem ??= "zone";
       return true;
     },
   ],
@@ -477,17 +586,31 @@ function whatOf(text: string, used: readonly Region[], prefixEnd: number): strin
     .trim();
 }
 
-/** The half of the day a bare "9" most likely means on a day that is not today. */
-function closeClock(clock: Clock, part: DayPart | undefined): { clock: Clock; note?: WhenNote } {
-  if (!clock.open) return { clock };
-  const hour = clock.hour % 12;
+/**
+ * The half of the day a bare "9" most likely means on a day that is not today. "Friday night at 1"
+ * is already Saturday, which is the `shift`.
+ */
+function closeClock(
+  clock: Clock,
+  part: DayPart | undefined,
+): { clock: Clock; shift: 0 | 1; notes: WhenNote[] } {
+  const half = clock.hour % 12;
+  const late =
+    (part === "night" && (clock.open ? half < 5 : clock.hour < 5)) ||
+    (part === "evening" && (clock.open ? half === 0 : clock.hour === 0));
+  if (late) {
+    return { clock: { ...clock, hour: half, open: false }, shift: 1, notes: ["afterMidnight"] };
+  }
+  if (!clock.open) return { clock, shift: 0, notes: [] };
   if (part !== undefined) {
-    return { clock: { ...clock, hour: part === "morning" ? hour : hour + 12, open: false } };
+    const hour = part === "morning" ? half : half + 12;
+    return { clock: { ...clock, hour, open: false }, shift: 0, notes: [] };
   }
   const afternoon = clock.hour === 12 || clock.hour <= 6;
   return {
-    clock: { ...clock, hour: afternoon ? hour + 12 : hour, open: false },
-    note: afternoon ? "assumedPm" : "assumedAm",
+    clock: { ...clock, hour: afternoon ? half + 12 : half, open: false },
+    shift: 0,
+    notes: [afternoon ? "assumedPm" : "assumedAm"],
   };
 }
 
@@ -509,18 +632,22 @@ function resolveRepeat(region: Region, now: number, timeZone: string): Resolved 
   }
   const notes: WhenNote[] = [];
   let clock = region.clock;
+  let shift = 0;
   if (clock === undefined) {
     clock = { hour: region.part ? PART_HOUR[region.part] : 9, minute: 0, open: false };
     if (region.part === undefined) notes.push("assumedNine");
   } else {
     const closed = closeClock(clock, region.part);
     clock = closed.clock;
-    if (closed.note) notes.push(closed.note);
+    shift = closed.shift;
+    notes.push(...closed.notes);
   }
   return {
     when: {
       kind: "weekly",
-      weekdays: weekdays ?? [weekdayOf(wallTimeAt(now, timeZone))],
+      weekdays: (weekdays ?? [weekdayOf(wallTimeAt(now, timeZone))])
+        .map((day) => (day + shift) % 7)
+        .toSorted((a, b) => a - b),
       time: `${String(clock.hour).padStart(2, "0")}:${String(clock.minute).padStart(2, "0")}`,
     },
     notes,
@@ -540,8 +667,8 @@ function resolveOnce(region: Region, now: number, timeZone: string): Resolved {
   }
   const today = wallTimeAt(now, timeZone);
   const day = region.day;
-  const atClock = (base: WallTime, clock: Pick<Clock, "hour" | "minute">) =>
-    instantOf({ ...base, hour: clock.hour, minute: clock.minute }, timeZone);
+  const atClock = (base: WallTime, clock: Pick<Clock, "hour" | "minute">, shift = 0) =>
+    instantOf({ ...addDays(base, shift), hour: clock.hour, minute: clock.minute }, timeZone);
 
   // Today, or no day at all: "at 9" is the next 9 o'clock there is.
   if (day === undefined || (day.kind === "offset" && day.named === "today")) {
@@ -553,15 +680,11 @@ function resolveOnce(region: Region, now: number, timeZone: string): Resolved {
     }
     const half = clock.hour % 12;
     // "tonight at 1" is after midnight.
-    const afterMidnight = region.part === "night" && clock.open && half < 5;
-    const hours = !clock.open
-      ? [clock.hour]
-      : region.part === "morning" || afterMidnight
-        ? [half]
-        : region.part !== undefined
-          ? [half + 12]
-          : [half, half + 12];
-    const days = isToday ? (afterMidnight ? [1] : [0]) : [0, 1];
+    const closed = region.part === undefined ? null : closeClock(clock, region.part);
+    const shift = closed?.shift ?? 0;
+    if (closed) notes.push(...closed.notes);
+    const hours = closed ? [closed.clock.hour] : clock.open ? [half, half + 12] : [clock.hour];
+    const days = isToday ? [shift] : [shift, shift + 1];
     for (const offset of days) {
       for (const hour of hours) {
         const instant = atClock(addDays(today, offset), { hour, minute: clock.minute });
@@ -576,10 +699,12 @@ function resolveOnce(region: Region, now: number, timeZone: string): Resolved {
   }
 
   let clock: Pick<Clock, "hour" | "minute">;
+  let shift = 0;
   if (region.clock !== undefined) {
     const closed = closeClock(region.clock, region.part);
     clock = closed.clock;
-    if (closed.note) notes.push(closed.note);
+    shift = closed.shift;
+    notes.push(...closed.notes);
   } else if (region.part !== undefined) {
     clock = { hour: PART_HOUR[region.part], minute: 0 };
   } else if (region.keepsClock === true) {
@@ -591,13 +716,13 @@ function resolveOnce(region: Region, now: number, timeZone: string): Resolved {
 
   switch (day.kind) {
     case "offset":
-      return done(atClock(addDays(today, day.days), clock));
+      return done(atClock(addDays(today, day.days), clock, shift));
     case "months":
       if (day.months > 120) return { problem: "tooFar" };
-      return done(atClock(monthsLater(today, day.months), clock));
+      return done(atClock(monthsLater(today, day.months), clock, shift));
     case "nextWeek": {
       const untilMonday = (8 - weekdayOf(today)) % 7 || 7;
-      return done(atClock(addDays(today, untilMonday), clock));
+      return done(atClock(addDays(today, untilMonday), clock, shift));
     }
     case "weekday": {
       let ahead = (day.weekday - weekdayOf(today) + 7) % 7;
@@ -606,15 +731,15 @@ function resolveOnce(region: Region, now: number, timeZone: string): Resolved {
         const mondayOffset = (weekdayOf(today) + 6) % 7;
         ahead = 7 - mondayOffset + ((day.weekday + 6) % 7);
       }
-      const instant = atClock(addDays(today, ahead), clock);
-      return done(instant.at > now ? instant : atClock(addDays(today, ahead + 7), clock));
+      const instant = atClock(addDays(today, ahead), clock, shift);
+      return done(instant.at > now ? instant : atClock(addDays(today, ahead + 7), clock, shift));
     }
     case "ofMonth": {
       if (day.day < 1 || day.day > 31) return { problem: "badDate" };
       for (let month = 0; month < 3; month += 1) {
         const base = monthsLater({ ...today, day: 1 }, month);
         if (!isRealDate(base.year, base.month, day.day)) continue;
-        const instant = atClock({ ...base, day: day.day }, clock);
+        const instant = atClock({ ...base, day: day.day }, clock, shift);
         if (instant.at > now) return done(instant);
       }
       return { problem: "badDate" };
@@ -624,12 +749,16 @@ function resolveOnce(region: Region, now: number, timeZone: string): Resolved {
       const { month } = day;
       if (day.year !== null) {
         if (!isRealDate(year, month, day.day)) return { problem: "badDate" };
-        return done(atClock({ ...today, year, month, day: day.day }, clock));
+        return done(atClock({ ...today, year, month, day: day.day }, clock, shift));
       }
       // Without a year it is the next one there is; February 29 may be a few years away.
       for (let ahead = 0; ahead <= 8; ahead += 1) {
         if (!isRealDate(year + ahead, month, day.day)) continue;
-        const instant = atClock({ ...today, year: year + ahead, month, day: day.day }, clock);
+        const instant = atClock(
+          { ...today, year: year + ahead, month, day: day.day },
+          clock,
+          shift,
+        );
         if (instant.at > now) return done(instant);
       }
       return { problem: "badDate" };
@@ -642,7 +771,10 @@ const hasDayAndTime = (region: Region) =>
   region.every !== undefined ||
   (region.day !== undefined && region.clock !== undefined);
 
-const LIMITED_REPEAT = /(?<![\p{L}])(?:until|till|starting|except|for the next)(?![\p{L}])/iu;
+const LIMITED_REPEAT =
+  /(?<![\p{L}])(?:until|till|starting|except|for the next|between\s+\d|from\s+(?:\d|noon|midnight))/iu;
+/** Only these words between two time phrases means both belong to the same time. */
+const JOINS_TIMES = /^(?:[\s,&@]|(?:and|or|on|at|then)(?![\p{L}]))*$/iu;
 
 /**
  * Reads "Remind me Friday at 9 to call mom". English only. `now` and `timeZone` are the
@@ -678,16 +810,36 @@ export function parseReminder(
   const merged: Region = { ...used[0]!, ...used[1], start: used[0]!.start };
   const problem = used.find((region) => region.problem !== undefined)?.problem;
   if (problem !== undefined) return { ok: false, problem };
-  if (merged.every !== undefined && LIMITED_REPEAT.test(text.slice(prefixEnd))) {
+  const what = whatOf(text, used, prefixEnd);
+  if (merged.every !== undefined && LIMITED_REPEAT.test(what)) {
     return { ok: false, problem: "repeat" };
   }
+  // A second time phrase right beside the one used ("9am and 5pm") was part of what was meant.
+  const unread = regions.some(
+    (region) =>
+      !used.includes(region) &&
+      used.some((one) =>
+        JOINS_TIMES.test(
+          region.start > one.end
+            ? text.slice(one.end, region.start)
+            : text.slice(region.end, one.start),
+        ),
+      ),
+  );
+  if (unread) return { ok: false, problem: "unclear" };
   const resolved = merged.every
     ? resolveRepeat(merged, context.now, context.timeZone)
     : resolveOnce(merged, context.now, context.timeZone);
   if ("problem" in resolved) return { ok: false, problem: resolved.problem };
-  const what = whatOf(text, used, prefixEnd);
-  if (what.length === 0) return { ok: false, problem: "noWhat" };
+  // "Friday at 9 remind me to call mom"
+  const inner = prefix === null ? PREFIX.exec(what) : null;
+  const subject = (inner === null ? what : whatOf(what, [], inner[0].length)).replace(
+    /^[?!.]+$/u,
+    "",
+  );
+  const remind = prefix !== null || inner !== null;
+  if (subject.length === 0 && !remind) return { ok: false, problem: "noWhat" };
   const notes = [...resolved.notes];
   if (regions.some((region) => !used.includes(region))) notes.push("otherTime");
-  return { ok: true, when: resolved.when, what, remind: prefix !== null, notes };
+  return { ok: true, when: resolved.when, what: subject, remind, notes };
 }

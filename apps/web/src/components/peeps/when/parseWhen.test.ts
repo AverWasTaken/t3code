@@ -41,6 +41,30 @@ describe("one time", () => {
     ["set a reminder for Friday at 9: call mom", "2026-12-04T09:00", "call mom"],
     ["Reminder: call mom Friday at 9", "2026-12-04T09:00", "call mom"],
     ["check the build Friday at 9", "2026-12-04T09:00", "check the build"],
+    ["Remind me Friday at 9", "2026-12-04T09:00", ""],
+    ["can you remind me at 5pm?", "2026-12-02T17:00", ""],
+    ["Friday at 9 remind me to call mom", "2026-12-04T09:00", "call mom"],
+    ["remind me wed at 3 to call bob", "2026-12-02T15:00", "call bob"],
+    ["remind me sat at 9 to mow", "2026-12-05T09:00", "mow"],
+    ["remind me mon 9am to pay rent", "2026-12-07T09:00", "pay rent"],
+    ["remind me sun to call mom", "2026-12-06T09:00", "call mom"],
+    ["remind me Friday @ 5pm to call mom", "2026-12-04T17:00", "call mom"],
+    ["remind me tomorrow @3pm to call mom", "2026-12-03T15:00", "call mom"],
+    ["remind me tomorrow at 14h to call mom", "2026-12-03T14:00", "call mom"],
+    ["remind me before 5pm to call mom", "2026-12-02T17:00", "call mom"],
+    ["remind me Friday night to lock up", "2026-12-04T20:00", "lock up"],
+    ["remind me Friday night at 11 to lock up", "2026-12-04T23:00", "lock up"],
+    ["remind me Friday night at 12 to lock up", "2026-12-05T00:00", "lock up"],
+    ["remind me tomorrow night at 12am to lock up", "2026-12-04T00:00", "lock up"],
+    ["remind me Friday night at 1 to lock up", "2026-12-05T01:00", "lock up"],
+    ["remind me Friday evening at 12 to lock up", "2026-12-05T00:00", "lock up"],
+    ["remind me tonight at 1 to lock up", "2026-12-03T01:00", "lock up"],
+    ["remind me tonight at 12am to lock up", "2026-12-03T00:00", "lock up"],
+    ["remind me Friday next week at 9 to call mom", "2026-12-11T09:00", "call mom"],
+    ["remind me next week on Friday at 9 to call mom", "2026-12-11T09:00", "call mom"],
+    ["remind me 20 minutes from now to call mom", "2026-12-02T14:20", "call mom"],
+    ["remind me to march 3 miles at 5pm", "2026-12-02T17:00", "march 3 miles"],
+    ["remind me march 3 at 9 to file", "2027-03-03T09:00", "file"],
   ])("%s", (text, at, what) => {
     expect(once(text)).toMatchObject({ at: local(at), what });
   });
@@ -103,6 +127,11 @@ describe("one time", () => {
     expect(once("remind me February 29 at 9 to jump").at).toBe(
       new Date("2028-02-29T09:00:00-08:00").toISOString(),
     );
+  });
+
+  it("says when a time is after midnight", () => {
+    expect(once("remind me Friday night at 1 to lock up").notes).toEqual(["afterMidnight"]);
+    expect(once("remind me Friday night at 11 to lock up").notes).toEqual([]);
   });
 
   it("leaves another time in the text alone and says so", () => {
@@ -179,6 +208,15 @@ describe("repeating", () => {
     ["remind me every evening at 7 to stretch", ALL, "19:00", "stretch"],
     ["remind me every week on Tuesday at 3 to plan", [2], "15:00", "plan"],
     ["remind me weekly at 3pm to plan", [3], "15:00", "plan"],
+    ["remind me mon-fri at 8 to stretch", [1, 2, 3, 4, 5], "08:00", "stretch"],
+    ["remind me every Monday to Friday at 8 to stretch", [1, 2, 3, 4, 5], "08:00", "stretch"],
+    ["Monday through Thursday at 8 check my PRs", [1, 2, 3, 4], "08:00", "check my PRs"],
+    ["remind me Sat-Mon at 8 to stretch", [0, 1, 6], "08:00", "stretch"],
+    ["remind me Friday at 9 every week to plan", [5], "09:00", "plan"],
+    ["remind me every Tuesday night to take the trash out", [2], "20:00", "take the trash out"],
+    ["remind me every night at 12 to lock up", ALL, "00:00", "lock up"],
+    ["remind me every Tuesday night at 1 to lock up", [3], "01:00", "lock up"],
+    ["remind me every day at 9 to get the mail from Bob", ALL, "09:00", "get the mail from Bob"],
   ])("%s", (text, weekdays, time, what) => {
     expect(read(text)).toMatchObject({ ok: true, what, when: { kind: "weekly", weekdays, time } });
   });
@@ -208,7 +246,6 @@ describe("what it refuses", () => {
     ["", "noTime"],
     ["remind me to call mom", "noTime"],
     ["remind me today to call mom", "noTime"],
-    ["remind me Friday at 9", "noWhat"],
     ["Friday at 9", "noWhat"],
     ["remind me today at 9am to call", "past"],
     ["remind me yesterday to call", "past"],
@@ -233,6 +270,16 @@ describe("what it refuses", () => {
     ["remind me every day at 9 until Friday to call", "repeat"],
     ["remind me Monday and Friday at 9 to call", "repeat"],
     ["every 2 hours at 9 check the queue", "repeat"],
+    ["remind me every hour between 9 and 5 to stretch", "repeat"],
+    ["remind me every 2 hours from 9 to 5 to stretch", "repeat"],
+    ["remind me Friday at 9am UTC to call", "zone"],
+    ["remind me Friday at 9 est to call", "zone"],
+    ["remind me Friday at 9 eastern to call", "zone"],
+    ["remind me a week from Friday to call", "unclear"],
+    ["remind me in 2 weeks on Friday to call", "unclear"],
+    ["remind me each day at 9am and 5pm to take pills", "unclear"],
+    ["remind me on 5 at 9 to call", "unclear"],
+    ["remind me 5.12. at 9 to call", "slashDate"],
   ])("%s", (text, problem) => {
     expect(read(text)).toEqual({ ok: false, problem });
   });
