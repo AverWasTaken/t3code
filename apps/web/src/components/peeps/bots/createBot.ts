@@ -32,6 +32,7 @@ import { BotCreationError, runBotCreation } from "./createBotFlow";
 const isBotCreationError = Schema.is(BotCreationError);
 
 export interface CreateBotInput {
+  readonly id: string;
   readonly environmentId: EnvironmentId;
   readonly name: string;
   readonly purpose: string;
@@ -86,6 +87,7 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
   try {
     const created = await runBotCreation(
       {
+        id: input.id,
         name: input.name,
         purpose: input.purpose,
         face: input.face,

@@ -65,6 +65,12 @@ describe("creating a bot", () => {
     });
   });
 
+  it("keeps the face picker's seed as the bot id", async () => {
+    const { ports, files } = fakeMachine();
+    await runBotCreation({ ...request, id: "seed-1" }, ports);
+    expect(parseBotFile(files.get("bot.json") ?? "", () => request.face)?.id).toBe("seed-1");
+  });
+
   it("skips folders that already exist on disk or belong to another bot", async () => {
     const { ports, steps } = fakeMachine(["C:\\Users\\J\\.peeps\\bots\\leo-2"], {
       takenFolderNames: ["leo"],

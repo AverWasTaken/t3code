@@ -148,6 +148,7 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
     setError(null);
     try {
       const created = await createBot({
+        id: seedText,
         environmentId: machine,
         name: trimmedName,
         purpose: purpose.trim(),

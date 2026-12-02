@@ -33,6 +33,8 @@ export interface BotCreationPorts {
 }
 
 export interface BotCreationRequest {
+  /** The seed the face picker used, so the bot page offers the same face variants. */
+  readonly id?: string;
   readonly name: string;
   readonly purpose: string;
   readonly face: FaceSpec;
@@ -77,7 +79,7 @@ export async function runBotCreation(request: BotCreationRequest, ports: BotCrea
   const threadId = ports.newThreadId();
   const bot: BotFile = {
     version: BOT_FILE_VERSION,
-    id: ports.newBotId(),
+    id: request.id ?? ports.newBotId(),
     name,
     face: request.face,
     model: request.model,

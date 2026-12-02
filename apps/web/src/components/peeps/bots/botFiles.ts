@@ -96,7 +96,9 @@ export function initialBotFiles(input: {
   readonly template: BotTemplate | null;
 }): BotFolderFile[] {
   const { bot, purpose, template } = input;
-  const createdOn = bot.createdAt.slice(0, 10);
+  // The bot dates its memory lines in the machine's local day, so the first line does too.
+  const created = new Date(bot.createdAt);
+  const createdOn = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}`;
   const skills = template?.skills ?? [];
   return [
     {
