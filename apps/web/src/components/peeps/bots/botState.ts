@@ -147,12 +147,14 @@ const startedByScheduleAtom = Atom.make((get): ReadonlyMap<string, boolean> => {
   const botKeys = get(botProjectKeysAtom);
   const started = new Map<string, boolean>();
   if (botKeys.size === 0) return started;
-  let reading = 0;
+  // Counted per machine, so one that is offline does not hold up the others.
+  const reading = new Map<EnvironmentId, number>();
   for (const thread of get(environmentThreadShells.quietThreadShellsAtom)) {
     if (!botKeys.has(botKey(thread.environmentId, thread.projectId))) continue;
     if (!maybeScheduledRun(thread)) continue;
     const key = `${thread.environmentId}:${thread.id}`;
-    if (!knownStarts.has(key) && reading < RUN_CHECKS_AT_ONCE) {
+    const busy = reading.get(thread.environmentId) ?? 0;
+    if (!knownStarts.has(key) && busy < RUN_CHECKS_AT_ONCE) {
       const result = get(
         scheduledRunQuery({
           environmentId: thread.environmentId,
@@ -160,7 +162,7 @@ const startedByScheduleAtom = Atom.make((get): ReadonlyMap<string, boolean> => {
         }),
       );
       if (result._tag === "Success") knownStarts.set(key, result.value);
-      else reading += 1;
+      else reading.set(thread.environmentId, busy + 1);
     }
     const known = knownStarts.get(key);
     if (known !== undefined && known !== null) started.set(thread.id, known);
