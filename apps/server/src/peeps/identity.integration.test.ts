@@ -723,6 +723,29 @@ it.layer(layerTest)("clean turn", (it) => {
       }),
   );
 
+  it.effect("a helper that a spoiled turn left working can't act in the owner's next turn", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { projectId, threadId } = yield* ownerChat();
+      yield* send(threadId);
+      const helper = (pending: boolean) => sql`
+        UPDATE orchestration_v2_projection_provider_threads
+        SET payload_json = json_set(payload_json, '$.pendingBackgroundTasks',
+          json(${pending ? '[{"taskId":"task","kind":"subagent"}]' : "[]"}))
+        WHERE json_extract(payload_json, '$.appThreadId') = ${threadId}`;
+      yield* helper(true);
+      assert.equal(yield* botList(scopeOf(threadId)), "ok", "its own helper, in a clean chat");
+      yield* finishAll(threadId);
+      yield* send(threadId, { createdBy: "agent", creationSource: "mcp" });
+      yield* finishAll(threadId);
+      yield* send(threadId);
+      yield* helper(true);
+      yield* expectRefused(projectId, threadId, "continues-other-work");
+      yield* helper(false);
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+    }),
+  );
+
   it.effect("a resumed or restarted turn is as clean as the one it continues", () =>
     Effect.gen(function* () {
       for (const link of [

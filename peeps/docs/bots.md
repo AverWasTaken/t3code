@@ -4,8 +4,9 @@ A bot is a T3 project whose folder sits in the machine's bots folder, next to it
 `dirname(newProjectsRoot)/bots/<slug>` (`~/.peeps/bots/sunny` on a Peeps machine, `~/.t3/bots/sunny` on a plain T3
 server). `newProjectsRoot` comes from the server config, so the client builds the path without a probe.
 
-Bots are client code in `apps/web/src/components/peeps/`; there is no Peeps server code. The tray on Windows is in
-`apps/desktop/src/peeps/` ([below](#keep-running-when-the-window-closes-windows)).
+Bots are client code in `apps/web/src/components/peeps/`. The server part, which decides who a bot is, is in
+`apps/server/src/peeps/` ([below](#the-server-part)). The tray on Windows is in `apps/desktop/src/peeps/`
+([below](#keep-running-when-the-window-closes-windows)).
 
 ## The bot folder (the files are the source of truth)
 
@@ -75,6 +76,53 @@ only when one of Peeps' own sections is out of date, shows it first, and reads t
 the owner changed, deleted or added stays. One limit: a bot with the first instructions and one whose owner deleted a
 later section look the same, so the owner is offered that section again (never given it without a click).
 
+## The server part
+
+`apps/server/src/peeps/`. `upstream.ts` is the only file that imports upstream services. Nothing runs at startup, there is
+no timer, and the database file is made the first time a bot's own chat uses a bot tool. A bot tool that can't check who
+asks refuses.
+
+**Is this the bot?** (`identity.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked)
+
+- The folder: an active project directly inside `<home>/bots`, not made by an agent or the command line (their project ids
+  are command ids), and the folder Peeps first saw it with, because a full-access agent can point any project at any folder.
+- The chat: the owner started it. `createdBy` alone is not enough; the command that made the thread must not be an agent's
+  (`mcp:`, `command:mcp:`). A thread a schedule started counts only while the owner trusts that schedule, whoever T3 says
+  made it. Never a helper's, a linked machine's, a workflow's, an imported one, or one shared with guests.
+- The turn: every message in the running turn is the owner's, a trusted schedule's, or the chat's own background work, and
+  that work must come from a clean turn too. Where T3 stores no link to the turn that started it, every earlier turn of the
+  chat has to be clean.
+
+Traps in T3's data, each with a test in `identity.integration.test.ts`:
+
+- `createdBy: "user"` is also on scheduled runs of owner-made tasks (which any agent may edit), on guest text, on imports
+  and on answers to questions.
+- `t3_queue edit` rewrites the owner's waiting message and the row still says the owner wrote it; moving it into a turn also
+  resets its date. `t3_pending_request respond` leaves no name at all. Both are found in the command receipts.
+- A pull request watch, which any agent can put on any thread, writes like the thread's own background work.
+- `run.userMessageId` changes when a turn is restarted; messages are read by run.
+- A schedule can be edited, fired and edited back, so the words of the message are compared too, not only the task.
+
+What it can't see: Claude's own helper agents and shells inside a chat use that chat's credential; text from an earlier
+spoiled turn stays in the model's memory; a delegated child that another agent wrote to answers as the child; and a shell
+can do anything (PLAN 3.10).
+
+**Trusted schedules** are stored (a digest of prompt, modes, project, thread mode, workspace and kind, plus the thread and the
+prompt) but nothing can trust one yet. Until the button exists every scheduled turn is refused.
+
+**Offering the tools.** `McpServer.visibility` asks on every list and call; it only hides. Harnesses that search for tools
+(`tool_search`) may find the name from any thread; calling it there still says there is no such tool. `bot_list` gives names,
+the first paragraph of each `SOUL.md` as that bot's own words (no links followed, 200 characters) and whether a run is going.
+
+**The database** is `<state>/peeps/peeps.sqlite`, its own file and connection (`SqlClient` always means upstream's). Migrations
+only add, in one transaction. A file from a newer build, or one that is not ours, is opened read-only, left as it is and
+reported; T3 starts as usual. Data of a bot goes when T3 marks its project deleted, not when it is archived.
+
+**Web calls.** `GET /api/peeps/*`, each with T3's own sign-in and `orchestration:read`. The app sends them with upstream's
+`executeConnectedEnvironmentHttpRequest`, which handles the cookie, a paired machine's token and relay sign-in; the group is
+`projects` only to get the machine's address. An older server answers unknown addresses with the app's page and 200, so
+only JSON with `peeps: 1` counts.
+
 ## Keep running when the window closes (Windows)
 
 Not a service. The app stays, hidden, with the same bundled server, so there is one version and one home folder.
@@ -108,7 +156,7 @@ What it leans on upstream: `DesktopWindow.revealOrCreateMain`, `DesktopState.pri
 ## Hooks in upstream files (merge risk)
 
 The lines are listed with their reason and November churn in `peeps/scripts/check-hooks.ts`, which fails the daily
-merge gate and the PR check if one is missing. They do five things:
+merge gate and the PR check if one is missing. They do six things:
 
 - **Section and lists.** `Sidebar.tsx` and `useSidebarProjectGroups.ts` render the Bots section, keep bot folders out of
   the project list, and keep a bot's own chat and its scheduled runs out of the thread list. Only those are hidden: the
@@ -128,11 +176,16 @@ merge gate and the PR check if one is missing. They do five things:
 
 - **Window lifecycle.** `DesktopLifecycle.ts`: one import, one line before upstream's own rule for the last window.
 - **Settings.** `SettingsPanels.tsx`: one import, `<PeepsSettings />` at the top of General.
+- **Server.** `server.ts`: one import, the routes, and the runtime for the tools (in the short pipe of `McpHttpServer.layer`,
+  since the pipe of the routes is one short of the 20 the types allow). `McpHttpServer.ts`: one import, and the tools as the
+  first entry of `layerTools` (as the last one it conflicted on 3 and 12 Nov). Without the runtime the entry adds nothing,
+  so upstream's context budget test measures only upstream's tools.
 
 Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.
 Replayed again with the message, tray and settings lines (40 hooks): 2 of 30 days, 11 and 13 Nov, both `Sidebar.tsx`. The
-tray and settings lines add none. `TimelineWorkEntryRow.tsx` is not really measured: T3's code its lines sit in is from
+tray and settings lines add none. With the five server lines (45 hooks) it is still 2 of 30, both
+`Sidebar.tsx`. `TimelineWorkEntryRow.tsx` is not really measured: T3's code its lines sit in is from
 about 29 Nov, so measure it again on 2027-01-02.
 
 `apps/web/src/routeTree.gen.ts` also changes (two new routes). It is generated; the daily merge regenerates it on a

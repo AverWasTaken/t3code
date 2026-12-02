@@ -72,9 +72,7 @@ const refused = {
 
 it("lists what happened, says why not, and opens the chat", async () => {
   await using screen = await show(ready([refused]));
-  await expect
-    .element(screen.getByText("Because another agent wrote into the chat."))
-    .toBeVisible();
+  await expect.element(screen.getByText("Because another chat wrote into it.")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /Do this for me/ }));
   expect(state.opened).toEqual(["thread:other"]);
 });
@@ -86,18 +84,18 @@ it("shows older pages one at a time", async () => {
     ready([{ ...refused, id: 1, kind: "bot.noticed", result: "ok", threadId: null }]),
   );
   await userEvent.click(screen.getByRole("button", { name: "Show older" }));
-  await expect.element(screen.getByText("This log started")).toBeVisible();
+  await expect.element(screen.getByText("Started keeping activity")).toBeVisible();
   expect(screen.getByRole("button", { name: "Show older" }).elements()).toEqual([]);
 });
 
 it.each([
-  ["an older server", AsyncResult.success({ state: "older" }), /older Peeps, or T3 Code/],
+  ["an older server", AsyncResult.success({ state: "older" }), /older version/],
   [
     "a folder that is no bot there",
     AsyncResult.success({ state: "not-a-bot" }),
     /doesn't count this folder/,
   ],
-  ["a sign-in that may not look", AsyncResult.success({ state: "denied" }), /may not read/],
+  ["a sign-in that may not look", AsyncResult.success({ state: "denied" }), /can't view/],
   [
     "newer data",
     AsyncResult.success({ peeps: 1, state: "unavailable", reason: "newer" }),
@@ -142,7 +140,5 @@ it("tells under Advanced which chats count, and why not", async () => {
   });
   await using screen = await show(ready([]));
   await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
-  await expect
-    .element(screen.getByText("Doesn't count: an agent started that chat, not you"))
-    .toBeVisible();
+  await expect.element(screen.getByText("Doesn't count: you didn't start the chat")).toBeVisible();
 });

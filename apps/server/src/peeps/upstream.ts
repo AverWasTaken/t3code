@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationReadScope,
+  isOrchestrationV2WorkActive,
   ProjectId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ContextTransfer,
@@ -104,6 +105,27 @@ const make = Effect.gen(function* () {
         Effect.map((shell) => shell?.activeRunId ?? null),
         wrap("a thread's run"),
       ),
+    /** A helper that an earlier turn started still works. The shell hides it while a turn runs. */
+    hasEarlierHelpers: (id: ThreadId, runId: RunId) =>
+      projections
+        .getThreadRecords(id, ["turnItems", "providerThreads"], { turnItemTypes: ["subagent"] })
+        .pipe(
+          Effect.map(
+            ({ turnItems, providerThreads }) =>
+              turnItems.some(
+                (item) =>
+                  item.type === "subagent" &&
+                  isOrchestrationV2WorkActive(item.status) &&
+                  item.runId !== runId,
+              ) ||
+              providerThreads.some((provider) =>
+                (provider.pendingBackgroundTasks ?? []).some(
+                  (task) => task.kind === "subagent" && task.runId !== runId,
+                ),
+              ),
+          ),
+          wrap("a thread's helpers"),
+        ),
     run: (threadId: ThreadId, runId: RunId) =>
       projections.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
         Effect.map(({ runs }): Run | undefined => runs.find((run) => run.id === runId)),

@@ -343,6 +343,14 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
     if (runId === null) return { runId: null, why: "no-running-turn" as Refusal };
     const run = yield* upstream.run(thread.id, runId);
     if (run === undefined) return { runId: null, why: "no-running-turn" as Refusal };
+    // Claude's own helpers call with the chat's credential. One that an earlier, spoiled turn left
+    // working would otherwise act in the owner's next turn.
+    if (
+      (yield* upstream.hasEarlierHelpers(thread.id, runId)) &&
+      !(yield* historyIsClean(thread, run))
+    ) {
+      return { runId, why: "continues-other-work" as Refusal };
+    }
     return { runId, why: yield* runIsClean(thread, run, 0) };
   });
 

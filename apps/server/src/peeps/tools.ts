@@ -46,27 +46,28 @@ const PeepsToolkit = Toolkit.make(BotListTool);
 export const refusalText: Record<Refusal, string> = {
   "not-a-bot": "This chat is not a bot's chat.",
   moved:
-    "This bot's folder changed since Peeps first saw it, so Peeps does not treat it as the bot. The owner has to look at it.",
+    "This bot's folder changed since Peeps first saw it, so it doesn't count as this bot. The owner needs to check it.",
   "thread-gone": "This chat is archived or deleted.",
   subagent: "A helper's chat can't use bot tools. Do it from the bot's own chat.",
-  "not-started-by-you": "Bot tools work in chats the owner started. An agent started this one.",
+  "not-started-by-you":
+    "Bot tools only work in chats the owner started. The owner didn't start this one.",
   "from-another-machine": "Bot tools don't work in chats another machine started.",
   "shared-with-guests": "Bot tools don't work in a chat that is shared with guests.",
   "schedule-not-trusted":
-    "A schedule the owner has not confirmed started this turn, so bot tools are off for it.",
-  "no-running-turn": "Bot tools work only while this chat's turn is running.",
+    "This run was started by a schedule the owner hasn't confirmed, so bot tools are off for it.",
+  "no-running-turn": "Bot tools only work while the bot is working in this chat.",
   "another-agent-wrote":
-    "Another agent wrote into this turn, so bot tools are off until the owner's next message.",
+    "Another chat wrote into this one, so bot tools are off until the owner's next message.",
   "queue-edited-by-agent":
-    "Another agent edited a message waiting in this chat, so bot tools are off for this turn.",
+    "Another chat edited a message waiting in this one, so bot tools are off for this run.",
   "answered-by-agent":
-    "Another agent answered a question in this chat, so bot tools are off for this turn.",
+    "Another chat answered a question in this one, so bot tools are off for this run.",
   "merged-by-agent":
-    "Another agent merged a chat into this one, so bot tools are off for this turn.",
+    "Another chat was merged into this one, not by the owner, so bot tools are off for this run.",
   "pull-request-watch":
-    "A pull request watch started this turn, so bot tools are off until the owner's next message.",
+    "A pull request update started this run, so bot tools are off until the owner's next message.",
   "continues-other-work":
-    "This turn continues work that the owner may not have started, so bot tools are off for it.",
+    "This run continues work the owner may not have started, so bot tools are off for it.",
   unreadable: "Peeps can't check this chat right now, so bot tools are off.",
 };
 
