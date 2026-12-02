@@ -142,7 +142,9 @@ const routes = (runtime: Runtime) =>
     clickRoute("/api/peeps/bots/:projectId/confirm", ConfirmBody, (seen) =>
       Effect.gen(function* () {
         const project = yield* botOf(runtime);
-        return project === null ? notFound : json({ state: "ready", result: yield* runtime.confirmBot(project, seen) });
+        return project === null
+          ? notFound
+          : json({ state: "ready", result: yield* runtime.confirmBot(project, seen) });
       }),
     ),
     // A newer app asks this server for something it does not have: say so, not with the app's page.

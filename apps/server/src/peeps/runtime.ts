@@ -71,8 +71,7 @@ const make = Effect.gen(function* () {
   const forgetDeletedBots = Effect.fn("Peeps.forgetDeletedBots")(
     function* (db: PeepsDatabase) {
       const known = yield* Effect.try({
-        try: () =>
-          db.all<{ id: string }>("SELECT project_id AS id FROM bot"),
+        try: () => db.all<{ id: string }>("SELECT project_id AS id FROM bot"),
         catch: asBusy,
       });
       const gone = yield* upstream.deletedProjects(known.map((row) => row.id as ProjectId));
@@ -176,12 +175,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const refusedNote = (
-    project: Upstream.Project,
-    threadId: ThreadId,
-    tool: string,
-    why: Refusal,
-  ) =>
+  const refusedNote = (project: Upstream.Project, threadId: ThreadId, tool: string, why: Refusal) =>
     note({
       projectId: project.id,
       threadId,

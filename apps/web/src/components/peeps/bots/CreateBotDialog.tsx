@@ -367,7 +367,11 @@ function BotModelFields({
           <BotModelPicker key={machine} {...picker} />
         </div>
       </div>
-      <BotEffortField key={`${machine}:effort`} label={m(CREATE_BOT_COPY.effortLabel)} {...picker} />
+      <BotEffortField
+        key={`${machine}:effort`}
+        label={m(CREATE_BOT_COPY.effortLabel)}
+        {...picker}
+      />
     </div>
   );
 }

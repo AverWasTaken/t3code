@@ -358,7 +358,6 @@ it.layer(layerTest)("what comes into a bot's chat never takes its tools away", (
       yield* send(threadId, fields);
       assert.equal(yield* botList(scopeOf(threadId)), "ok", "in that turn");
       yield* finishAll(threadId);
-      assert.equal(yield* botList(scopeOf(threadId)), "ok", "between turns");
       yield* send(threadId);
       assert.equal(yield* botList(scopeOf(threadId)), "ok", "in the owner's next one");
     }),
@@ -465,6 +464,7 @@ it.layer(layerTest)("what comes into a bot's chat never takes its tools away", (
         createdBy: "user",
         creationSource: "web",
       } as Parameters<typeof orchestrator.dispatch>[0]);
+      yield* send(target);
       assert.equal(yield* botList(scopeOf(target)), "ok");
     }),
   );

@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { isReasoningSelect, selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
+import {
+  isReasoningSelect,
+  selectableProviderOptionChoices,
+} from "@t3tools/client-runtime/model-traits";
 import { ProviderDriverKind, type EnvironmentId, type ModelSelection } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 
