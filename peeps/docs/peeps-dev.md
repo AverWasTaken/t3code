@@ -24,7 +24,8 @@ The branch keeps upstream's files unbranded, and branding the app folder in plac
 local commit per branch commit (`Peeps Dev build of <sha>`): the branch commit, plus `brand.ts` run on a temporary copy of
 the files it touches, plus the icon and badge from `engine/devBrand.ts`. The app folder sits detached on that commit.
 Same input gives the same commit, git writes only files that really changed (so hot reload stays small), and `git status`
-is empty unless a person edited something, in which case updates stop. These commits are never pushed.
+is empty unless a person edited something, in which case updates stop. The one exception is
+`apps/web/src/routeTree.gen.ts`: it is generated, the dev server rewrites it, and edits to it are put back. These commits are never pushed.
 
 ## Updates
 

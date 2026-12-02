@@ -68,9 +68,13 @@ try {
 
   # ~/.peeps-dev goes only when Peeps Dev made it
   if (Test-Path (Join-Path $testData '.created-by-peeps-dev')) {
-    if (-not (Remove-Folder $testData)) { $failed += $testData }
     $profileFolder = Join-Path $env:APPDATA 'peeps-dev'
     if (-not (Remove-Folder $profileFolder)) { $failed += $profileFolder }
+    if (-not (Remove-Folder $testData)) {
+      $failed += $testData
+      # or the next try would take what is left for someone else's
+      Write-TextFile (Join-Path $testData '.created-by-peeps-dev') ''
+    }
   }
   # this script, its marker and its Start Menu entry go last, so a failed run can be repeated
   foreach ($folder in @(Get-ChildItem -LiteralPath $Root -Directory -Force | Where-Object { $_.Name -ne 'launcher' })) {

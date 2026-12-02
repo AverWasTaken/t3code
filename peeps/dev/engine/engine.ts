@@ -703,7 +703,8 @@ function enqueue(job: () => Promise<void>): Promise<void> {
       log(`job failed: ${cause instanceof Error ? cause.stack : String(cause)}`);
       notice(`Something went wrong (${plainProblem(cause)}).`, "problem");
       if (app.running) phase("running", "Running");
-      else if (status.phase !== "failed") phase("failed", "Peeps Dev is not open");
+      else await app.stop();
+      if (!app.running && status.phase !== "failed") phase("failed", "Peeps Dev is not open");
     }
   });
   return queue;
