@@ -114,10 +114,82 @@ const SchedulesAnswer = Schema.Union([
   Unavailable,
 ]);
 
-const DoneAnswer = Schema.Union([
-  Schema.Struct({ ...Ours, state: Schema.Literal("ready"), result: Schema.String }),
+const Pause = Schema.Struct({
+  state: Schema.String,
+  reason: Schema.String,
+  count: Schema.NullOr(Schema.Number),
+  at: Schema.String,
+});
+export type BotPause = typeof Pause.Type;
+
+const BotsAnswer = Schema.Union([
+  Schema.Struct({
+    ...Ours,
+    state: Schema.Literal("ready"),
+    bots: Schema.Array(
+      Schema.Struct({
+        projectId: Schema.String,
+        preset: Schema.NullOr(Schema.String),
+        mode: Schema.NullOr(Schema.String),
+        paused: Schema.NullOr(Pause),
+      }),
+    ),
+  }),
   Unavailable,
 ]);
+
+const StandingAnswer = Schema.Union([
+  Schema.Struct({
+    ...Ours,
+    state: Schema.Literal("ready"),
+    policy: Schema.NullOr(
+      Schema.Struct({
+        preset: Schema.String,
+        mode: Schema.String,
+        messages: Schema.String,
+        schedules: Schema.String,
+        turnsADay: Schema.Number,
+      }),
+    ),
+    policyAt: Schema.NullOr(Schema.String),
+    text: Schema.String,
+    pause: Schema.NullOr(Pause),
+    schedules: Schema.Array(
+      Schema.Struct({
+        taskId: Schema.String,
+        title: Schema.String,
+        was: Schema.String,
+        missed: Schema.Boolean,
+      }),
+    ),
+    turns: Schema.Struct({
+      today: Schema.Number,
+      limit: Schema.Number,
+      from: Schema.Array(
+        Schema.Struct({
+          source: Schema.String,
+          name: Schema.NullOr(Schema.String),
+          count: Schema.Number,
+        }),
+      ),
+    }),
+  }),
+  Unavailable,
+]);
+export type BotStanding = Extract<typeof StandingAnswer.Type, { readonly state: "ready" }>;
+
+const DoneAnswer = Schema.Union([
+  Schema.Struct({
+    ...Ours,
+    state: Schema.Literal("ready"),
+    result: Schema.String,
+    line: Schema.optional(Schema.Number),
+    problem: Schema.optional(Schema.String),
+    name: Schema.optional(Schema.String),
+  }),
+  Unavailable,
+]);
+export type ClickAnswer = typeof DoneAnswer.Type | NoAnswer;
 
 /** What a machine without (these) Peeps parts, or one that won't tell, comes down to. */
 export type NoAnswer =
@@ -262,11 +334,44 @@ export const trustScheduleCommand = createEnvironmentCommand(connectionAtomRunti
 });
 
 /** What a click came to: the server's own word, or that it could not be asked. */
-export const clickResult = (
-  result: AtomCommandResult<typeof DoneAnswer.Type | NoAnswer, unknown>,
-): string =>
+export const clickResult = (result: AtomCommandResult<ClickAnswer, unknown>): string =>
   result._tag === "Failure"
     ? "failed"
     : result.value.state === "ready"
       ? result.value.result
       : result.value.state;
+
+/** Every bot of a machine: whether it is paused, and its preset. One call for the whole sidebar. */
+export const botsSummaryQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "peeps:bots",
+  staleTimeMs: 5_000,
+  refreshIntervalMs: 30_000,
+  execute: (_: Record<string, never>) =>
+    ask("/api/peeps/bots", Schema.decodeUnknownEffect(BotsAnswer)),
+});
+
+export const botStandingQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "peeps:bot-standing",
+  staleTimeMs: 2_000,
+  refreshIntervalMs: 15_000,
+  execute: (input: { readonly projectId: ProjectId }) =>
+    ask(botPath(input.projectId, "standing"), Schema.decodeUnknownEffect(StandingAnswer)),
+});
+
+type BotClick =
+  | { readonly click: "pause" | "resume" }
+  | { readonly click: "preset"; readonly preset: string; readonly seen: string | null }
+  | { readonly click: "policy"; readonly text: string; readonly seen: string | null }
+  | { readonly click: "leave-off"; readonly taskId: string };
+
+/** One of the owner's clicks on a bot's permissions or pause. */
+export const botClickCommand = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "peeps:bot-click",
+  execute: ({ projectId, click, ...body }: { readonly projectId: ProjectId } & BotClick) =>
+    ask(botPath(projectId, click), decodeDone, body),
+});
+
+export const allBotsCommand = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "peeps:all-bots",
+  execute: (click: "pause-all" | "resume-all") => ask(`/api/peeps/${click}`, decodeDone, {}),
+});

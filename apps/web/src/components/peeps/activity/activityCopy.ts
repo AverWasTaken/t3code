@@ -30,6 +30,8 @@ export const refusalWords = (why: string) =>
     ? REFUSAL_WORDS[why as keyof typeof REFUSAL_WORDS]
     : msg("something else stopped it");
 
+const PRESET_NAMES = { careful: "Careful", normal: "Normal", trusted: "Trusted" } as const;
+
 export const activityLine = (item: { readonly kind: string; readonly result: string }) => {
   switch (item.kind) {
     case "bot.noticed":
@@ -38,6 +40,34 @@ export const activityLine = (item: { readonly kind: string; readonly result: str
       return msg("You said this is your bot");
     case "chat.covered":
       return msg("You allowed bot tools in a chat again");
+    case "policy.set":
+      return item.result === "careful" || item.result === "normal" || item.result === "trusted"
+        ? msg`You set its permissions to ${{ preset: PRESET_NAMES[item.result] }}`
+        : msg("You changed its permissions as text");
+    case "bot.paused":
+      return item.result === "limit"
+        ? msg("Paused: too many turns you didn't start")
+        : item.result === "all"
+          ? msg("You paused all bots")
+          : msg("You paused it");
+    case "bot.resumed":
+      return msg("You pressed Resume");
+    case "schedule.off":
+      return item.result === "paused"
+        ? msg("Switched a schedule off because it is paused")
+        : msg("Switched off a schedule you haven't confirmed");
+    case "run.stopped":
+      return item.result === "above-highest"
+        ? msg("Stopped a turn above its highest permissions")
+        : item.result === "sender-paused"
+          ? msg("Stopped a turn that a paused bot started")
+          : item.result === "owner-wrote"
+            ? msg("Stopped a turn just as you wrote in it. Send your message again")
+            : item.result === "failed"
+              ? msg("Could not stop a turn it started by itself")
+              : msg("Stopped a turn because it is paused");
+    case "message.dropped":
+      return msg("Took a waiting message out of the queue because it is paused");
     case "schedule.trusted":
       return msg("You trusted a schedule");
     case "bot.list":

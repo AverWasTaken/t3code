@@ -19,6 +19,7 @@ import { Textarea } from "~/components/ui/textarea";
 
 import { FacePicker } from "../faces/FacePicker";
 import type { FaceSpec } from "../faces/faceSpec";
+import { BotPermissions } from "../permissions/BotPermissions";
 import { BotInstructionsUpdate } from "./BotInstructionsUpdate";
 import { BotModelOptions, BotModelPicker } from "./BotModelPicker";
 import { SOUL_FILE_NAME } from "./botFiles";
@@ -135,6 +136,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
         />
         <p className="text-xs text-muted-foreground">{m(BOT_SETTINGS_COPY.soulHint)}</p>
       </div>
+      <BotPermissions bot={bot} />
       <BotInstructionsUpdate bot={bot} />
       <div className="space-y-1.5">
         <Label>{m(BOT_SETTINGS_COPY.folder)}</Label>

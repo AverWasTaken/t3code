@@ -44,6 +44,7 @@ import { BotSettingsPanel } from "./bots/BotSettingsPanel";
 import { BotWaitingNotice } from "./bots/BotWaitingNotice";
 import { refreshBotFile, useBot, useBotMood, useBotThreads, type PeepsBot } from "./bots/botState";
 import { startBotChat } from "./bots/createBot";
+import { BotPausedNotice } from "./permissions/BotPausedNotice";
 
 const BOT_PAGE_COPY = {
   missing: msg("This bot is no longer on this machine, or its machine is offline."),
@@ -153,6 +154,7 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
+      <BotPausedNotice bot={bot} />
       <BotToolsNotice bot={bot} threadId={shownThreadId} />
       <BotWaitingNotice
         bot={bot}
