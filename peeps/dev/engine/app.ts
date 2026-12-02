@@ -13,7 +13,7 @@ import { askToClose, canConnect, killTree, portIsFree, run, sleep, type Env } fr
 
 const BASE_SERVER_PORT = 14873;
 const BASE_WEB_PORT = 6833;
-const READY_TIMEOUT_MS = 180_000;
+const READY_TIMEOUT_MS = 120_000;
 const CLOSE_TIMEOUT_MS = 8_000;
 
 export interface AppConfig {
@@ -173,12 +173,19 @@ export class App {
       if (this.#stopping) throw new Error("stopped");
       if (exited !== undefined) throw new Error("the app window closed while it was starting");
       if (web.exitCode !== null) throw new Error("the part that serves the screens stopped");
+      if (this.#serverCrashes() >= 3) throw new Error("the server part keeps stopping");
       if (Date.now() > deadline) throw new Error("the app did not answer in time");
       ready = (await canConnect(ports.server)) && (await this.#webAnswers());
       if (!ready) await sleep(250);
     }
     const broken = await this.brokenFiles(changedFiles);
     if (broken.length > 0) throw new Error(`these files do not compile: ${broken.join(", ")}`);
+  }
+
+  // the window restarts its server forever, waiting longer each time. three times is an answer
+  #serverCrashes() {
+    const text = NodeFS.readFileSync(NodePath.join(this.config.logDir, "app.log"), "utf8");
+    return text.split("backend exited unexpectedly").length - 1;
   }
 
   async #webAnswers() {

@@ -266,7 +266,7 @@ function Update-Window {
       elseif ($status.steps -gt 0) { "Step $($status.step) of $($status.steps): $($status.headline)" }
       else { $status.headline }
     if ($status.label) {
-      $versionTitle.Text = if ($status.latest) { 'Latest (automatic)' } else { "Trying: $($status.branch)" }
+      $versionTitle.Text = if ($status.latest) { 'Latest (automatic)' } elseif ($status.title) { "Trying a fix: $($status.title)" } else { "Trying a branch: $($status.branch)" }
       $versionText.Text = "$($status.branch), version $($status.commit), $($status.changed)`n$($status.subject)"
     }
     if ($status.notice) {

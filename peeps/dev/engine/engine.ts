@@ -79,6 +79,7 @@ const status = {
   steps: 0,
   branch: BASE_BRANCH,
   latest: true,
+  title: "",
   label: "",
   commit: "",
   subject: "",
@@ -113,6 +114,8 @@ function phase(next: Phase, headline: string, step = 0, steps = 0) {
 
 const settings = readJson(SETTINGS_FILE, {
   branch: BASE_BRANCH,
+  /** the pull request title of the fix being tried, for the launcher window */
+  title: "",
   /** which dependency set is installed, "" while an install is under way */
   installed: "",
   /** branch commits that did not work, so they are not tried again every 40 seconds */
@@ -290,7 +293,7 @@ async function showVersion(build: string) {
   NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
   writeJson(file, { label, branch: settings.branch, commit: source });
   show({
-    ...{ branch: settings.branch, latest: settings.branch === BASE_BRANCH },
+    ...{ branch: settings.branch, latest: settings.branch === BASE_BRANCH, title: settings.title },
     ...{ label, commit: short, subject, changed: ago(date) },
   });
 }
@@ -474,9 +477,11 @@ async function switchTo(branch: string) {
     notice(`"${branch}" is not there any more.`, "problem");
     return;
   }
-  const previous = settings.branch;
-  const name = branch === BASE_BRANCH ? "the latest version" : `"${branch}"`;
-  settings.branch = branch;
+  const previous = { branch: settings.branch, title: settings.title };
+  const listed = status.versions?.find((version) => version.branch === branch)?.label ?? "";
+  const title = /^Try a fix: (.*)$/.exec(listed)?.[1] ?? "";
+  const name = branch === BASE_BRANCH ? "the latest version" : `"${title || branch}"`;
+  Object.assign(settings, { branch, title });
   // asked for by hand, so it gets another chance even if it failed before
   settings.bad = settings.bad.filter((commit) => commit !== target);
   saveSettings();
@@ -486,7 +491,7 @@ async function switchTo(branch: string) {
     moved = await moveTo(target, { asked: true });
   } finally {
     if (!moved) {
-      settings.branch = previous;
+      Object.assign(settings, previous);
       saveSettings();
       const head = await git.head();
       if (head) await showVersion(head);
