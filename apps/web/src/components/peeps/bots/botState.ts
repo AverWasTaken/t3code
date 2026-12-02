@@ -7,6 +7,7 @@ import { request } from "@t3tools/client-runtime/rpc";
 import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcQueryAtomFamily,
+  executeAtomQuery,
 } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentAuthorizationError,
@@ -79,6 +80,16 @@ export function refreshBotFile(
 
 const isProjectReadFileError = Schema.is(ProjectReadFileError);
 const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+
+/** Reads `bot.json` again and waits for it, so a page opened next starts from the new file. */
+export const readBotFileNow = (
+  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+) =>
+  executeAtomQuery(appAtomRegistry, botFileAtomFor(project), {
+    label: "Read bot file",
+    reportFailure: false,
+    refresh: true,
+  });
 
 /** The machine itself said no. A lost connection fails too, but that passes by itself. */
 export function machineRefused(result: AsyncResult.AsyncResult<unknown, unknown>): boolean {

@@ -73,6 +73,9 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
     model !== bot.file.model ||
     (soul !== null && soul !== soulRead?.contents);
 
+  // Saving rewrites all of bot.json, so never over one that has not been read.
+  const canSave = dirty && bot.loaded && !bot.broken;
+
   const modelPicker = {
     environmentId: bot.environmentId,
     value: model,
@@ -81,7 +84,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
   };
 
   const save = async () => {
-    if (!dirty || name.trim().length === 0) return;
+    if (!canSave || name.trim().length === 0) return;
     setState("saving");
     setError(null);
     try {
@@ -157,7 +160,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
       )}
       {/* Reaches into the panel's padding, so nothing scrolls past below it. */}
       <div className="sticky -bottom-4 -mx-4 -mb-4 flex items-center gap-2 border-t bg-background px-4 py-3">
-        <Button size="sm" disabled={!dirty || state === "saving"} onClick={() => void save()}>
+        <Button size="sm" disabled={!canSave || state === "saving"} onClick={() => void save()}>
           {state === "saving" ? m(BOT_SETTINGS_COPY.saving) : m(BOT_SETTINGS_COPY.save)}
         </Button>
         {state === "saved" && !dirty ? (

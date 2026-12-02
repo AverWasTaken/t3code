@@ -26,7 +26,7 @@ import type { FaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, serializeBotFile, type BotFile } from "./botFile";
 import { folderNameOf } from "./botFolder";
 import { botProjectsAtom } from "./botProjects";
-import { refreshBotFile } from "./botState";
+import { readBotFileNow, refreshBotFile } from "./botState";
 import type { BotTemplate } from "./botTemplates";
 import { BotCreationError, runBotCreation } from "./createBotFlow";
 
@@ -152,7 +152,7 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
         now: () => new Date(),
       },
     );
-    refreshBotFile({ environmentId, workspaceRoot: created.workspaceRoot });
+    await readBotFileNow({ environmentId, workspaceRoot: created.workspaceRoot });
     return {
       environmentId,
       projectId: ProjectId.make(created.projectId),
