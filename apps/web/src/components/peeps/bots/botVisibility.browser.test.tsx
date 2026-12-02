@@ -122,7 +122,9 @@ it("hides nothing when there are no bots", async () => {
 
 it("never sends a new thread to a bot's folder", () => {
   setup([botProject, codeProject], []);
-  expect(readPeepsVisibleProjects().map((project) => project.id)).toEqual([CODE]);
+  expect(
+    readPeepsVisibleProjects([botProject, codeProject] as never).map((project) => project.id),
+  ).toEqual([CODE]);
   expect(isPeepsBotProject({ environmentId, projectId: BOT })).toBe(true);
   const start = (defaultProjectId: ProjectId | null) =>
     resolveThreadActionProjectRef({

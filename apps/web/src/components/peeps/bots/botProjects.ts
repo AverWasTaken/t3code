@@ -52,11 +52,10 @@ export function usePeepsVisibleProjects(
 }
 
 /** Outside React: the projects a new thread may land in or be offered. */
-export function readPeepsVisibleProjects(): ReadonlyArray<EnvironmentProject> {
-  return appAtomRegistry
-    .get(environmentProjects.projectsAtom)
-    .filter((project) => !isPeepsBotProjectKey(botKey(project.environmentId, project.id)));
-}
+export const readPeepsVisibleProjects = (
+  projects: ReadonlyArray<EnvironmentProject>,
+): ReadonlyArray<EnvironmentProject> =>
+  projects.filter((project) => !isPeepsBotProjectKey(botKey(project.environmentId, project.id)));
 
 export const isPeepsBotProjectKey = (key: string): boolean =>
   appAtomRegistry.get(botProjectKeysAtom).has(key);

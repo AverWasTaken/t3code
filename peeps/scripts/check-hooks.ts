@@ -76,7 +76,7 @@ export const HOOKS: readonly Hook[] = [
   },
   {
     file: "apps/web/src/shortcuts/chatRouteCommands.ts",
-    line: "readPeepsVisibleProjects(),",
+    line: "readPeepsVisibleProjects(readProjects())",
     why: "keyboard new thread (file 9 days, line 0)",
   },
   {

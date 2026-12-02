@@ -28,7 +28,7 @@ export function startedBySchedule(
  * True for a bot's own chat and its scheduled runs, and nothing else. Anything unsure is shown,
  * because a hidden thread looks lost.
  */
-export function isBotOwnedThread(thread: OwnableThread, owned: BotOwnedThreads): boolean {
+function isBotOwnedThread(thread: OwnableThread, owned: BotOwnedThreads): boolean {
   if (thread.id === owned.mainThreadId) return true;
   if (!maybeScheduledRun(thread)) return false;
   return owned.startedBySchedule.get(thread.id) ?? owned.scheduleTitles.has(thread.title);
