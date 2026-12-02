@@ -48,7 +48,7 @@ const layerRuntime = Layer.mock(PeepsRuntime)({
       why: null,
       folder: "pip",
       knownFolder: "pip",
-      chats: [{ threadId: ThreadId.make("thread:1"), counts: true, why: null }],
+      chats: [{ threadId: ThreadId.make("thread:1"), counts: true, why: null, canAsk: false }],
     }),
 });
 
@@ -241,7 +241,7 @@ it.live("answers for bots only, never cached, and says nothing about the machine
         why: null,
         folder: "pip",
         knownFolder: "pip",
-        chats: [{ threadId: "thread:1", counts: true, why: null }],
+        chats: [{ threadId: "thread:1", counts: true, why: null, canAsk: false }],
       });
       for (const path of [
         "/api/peeps/bots/project%3Aother/activity",

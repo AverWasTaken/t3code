@@ -45,6 +45,8 @@ export interface BotChat {
   readonly threadId: ThreadId;
   readonly counts: boolean;
   readonly why: Refusal | null;
+  /** The owner can look at what came in and allow the tools here again. */
+  readonly canAsk: boolean;
 }
 
 export interface BotIdentity {
@@ -575,15 +577,29 @@ const make = Effect.gen(function* () {
 
     identityOf: Effect.fn("Peeps.identityOf")(function* (project: Upstream.Project) {
       const ids = yield* upstream.projectThreads(project.id, MAX_CHATS);
-      const chats = yield* Effect.forEach(
+      const chats: readonly BotChat[] = yield* Effect.forEach(
         ids,
         (threadId) =>
-          identity.threadVerdict(threadId, { subagent: false }).pipe(
-            Effect.map((verdict): BotChat => ({
+          Effect.gen(function* () {
+            const verdict = yield* identity.threadVerdict(threadId, { subagent: false });
+            if (!verdict.ok) return { threadId, counts: false, why: verdict.why, canAsk: false };
+            const found = yield* identity.foreign(verdict.thread);
+            const hidden = found.find((issue) => issue.text === null);
+            return {
               threadId,
-              counts: verdict.ok,
-              why: verdict.ok ? null : verdict.why,
-            })),
+              counts: found.length === 0,
+              why: hidden?.why ?? found.at(-1)?.why ?? null,
+              canAsk: found.length > 0,
+            };
+          }).pipe(
+            Effect.catchCause(() =>
+              Effect.succeed({
+                threadId,
+                counts: false,
+                why: "unreadable" as Refusal,
+                canAsk: false,
+              }),
+            ),
           ),
         { concurrency: 4 },
       );

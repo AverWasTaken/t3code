@@ -2,11 +2,12 @@ import { msg } from "gt-react";
 
 /** Why the server did not count a chat or a turn as the bot's. Keys are its words. */
 export const REFUSAL_WORDS = {
+  unconfirmed: msg("you haven't said yet that this is your bot"),
   moved: msg("the bot's folder changed"),
   "thread-gone": msg("the chat is archived or deleted"),
   subagent: msg("this is a helper's chat, not the bot's own"),
-  "not-started-by-you": msg("you didn't start the chat"),
-  "from-another-machine": msg("another machine started the chat"),
+  "not-started-by-you": msg("you didn't start the chat, or part of it was imported"),
+  "from-another-machine": msg("another machine took part in the chat"),
   "shared-with-guests": msg("the chat is shared with guests"),
   "schedule-not-trusted": msg("a schedule you haven't confirmed started this chat's work"),
   "no-running-turn": msg("the bot was not working at that moment"),
@@ -14,23 +15,15 @@ export const REFUSAL_WORDS = {
   "queue-edited-by-agent": msg("another chat edited a message waiting in this chat"),
   "answered-by-agent": msg("another chat answered a question in this chat"),
   "merged-by-agent": msg("another chat was merged into this chat, not by you"),
-  "pull-request-watch": msg("a pull request update started this chat's work"),
-  "continues-other-work": msg("this chat continued work you may not have started"),
+  "fork-not-clean": msg("it was forked from a chat where bot tools don't work"),
+  "helper-not-clean": msg("another chat wrote to one of this chat's helpers"),
+  "pull-request-watch": msg("a pull request update wrote into this chat"),
+  "continues-other-work": msg("something you didn't write came into this chat earlier"),
   unreadable: msg("Peeps could not check the chat"),
 } as const;
 
 /** Only the owner can put these right, so they stand out. */
-export const NEEDS_OWNER: ReadonlySet<string> = new Set(["moved", "unreadable"]);
-
-/** Over with the owner's next message. */
-export const ENDS_WITH_NEXT_MESSAGE: ReadonlySet<string> = new Set([
-  "another-agent-wrote",
-  "queue-edited-by-agent",
-  "answered-by-agent",
-  "merged-by-agent",
-  "pull-request-watch",
-  "schedule-not-trusted",
-]);
+export const NEEDS_OWNER: ReadonlySet<string> = new Set(["unconfirmed", "moved", "unreadable"]);
 
 export const refusalWords = (why: string) =>
   why in REFUSAL_WORDS
@@ -41,6 +34,12 @@ export const activityLine = (item: { readonly kind: string; readonly result: str
   switch (item.kind) {
     case "bot.noticed":
       return msg("Started keeping activity");
+    case "bot.confirmed":
+      return msg("You said this is your bot");
+    case "chat.covered":
+      return msg("You allowed bot tools in a chat again");
+    case "schedule.trusted":
+      return msg("You trusted a schedule");
     case "bot.list":
       return msg("Looked up the other bots");
     case "bot.refused":
@@ -57,8 +56,6 @@ export const ACTIVITY_COPY = {
   loading: msg("Loading…"),
   offline: msg("This machine is offline, so activity can't be shown."),
   offlineEmpty: msg("This machine is offline. Nothing was listed when it was last seen."),
-  again: msg("Works again after your next message."),
-  freshChat: msg("A new chat starts clean."),
   times: (count: number) => msg`${{ count }} times`,
   offlineOld: msg("This machine is offline. This is the last known activity."),
   older: msg(
@@ -81,7 +78,16 @@ export const ACTIVITY_COPY = {
   because: (why: string) => msg`Because ${{ why }}.`,
   advanced: msg("Advanced"),
   chats: msg("Chats where bot tools work"),
-  chatsHint: msg("Bot tools only work in chats you started, and stop if another chat writes in."),
+  chatsHint: msg(
+    "Bot tools only work in chats you started, and stop when somebody else writes in. Claude's own helpers, and those of other models, count as part of the bot.",
+  ),
+  stopped: msg("Bot tools are off in"),
+  look: msg("Take a look"),
+  lookNamed: (title: string) => msg`Take a look at “${{ title }}”`,
+  check: msg("Check this bot"),
+  unconfirmed: msg(
+    "Peeps isn't sure this is your bot, so bot tools don't work in any of its chats.",
+  ),
   counts: msg("Works here"),
   countsNot: (why: string) => msg`Doesn't work here: ${{ why }}`,
   noChats: msg("No chats yet."),

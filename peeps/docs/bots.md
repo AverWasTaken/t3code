@@ -82,42 +82,50 @@ later section look the same, so the owner is offered that section again (never g
 no timer, and the database file is made the first time a bot's own chat uses a bot tool. A bot tool that can't check who
 asks refuses.
 
-**Is this the bot?** (`identity.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked)
+**Is this the bot?** (`identity.ts`, `history.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked)
 
-- The folder: an active project directly inside `<home>/bots`, not made by an agent or the command line (their project ids
-  are command ids), and the folder Peeps first saw it with, because a full-access agent can point any project at any folder.
+- The project: active, directly inside `<home>/bots`, and the owner's. Peeps wrote it down with this folder, or every command in
+  the project's receipts (T3 keeps those for good, events for about a day) is one of the app's: a bare uuid, back to
+  `project.create`. Anything else is "unconfirmed", another folder than the one written down is "moved"; both end with the owner's
+  click, which shows the folders and is refused when they changed meanwhile or another bot has that folder. Only that click and a
+  successful tool call write a bot down: counting or a preset must not, or an agent could have itself confirmed.
 - The chat: the owner started it. `createdBy` alone is not enough; the command that made the thread must not be an agent's
   (`mcp:`, `command:mcp:`). A thread a schedule started counts only while the owner trusts that schedule, whoever T3 says
   made it. Never a helper's, a linked machine's, a workflow's, one T3 imported from its first version, or one shared with guests.
-- The turn: every message in the running turn is the owner's, a trusted schedule's, or the chat's own background work, and
-  that work must come from a clean turn too. Where T3 stores no link to the turn that started it, every other turn of the
-  chat that ever started has to be clean, and no more than 1000 of them. So one spoiled turn (today also any reminder) ends
-  this for the chat for good; the owner's own messages still work (unless a helper
-  of a spoiled turn is at it), and a fresh chat starts clean. Decide before waits
-  and mail lean on it.
+- What is in the chat, **all of it**: every message of every run that started is the owner's, a trusted schedule's, or the bot's own:
+  its background work, its provider's monitor, what it sent itself, helpers T3 started for it that nobody else wrote to, and
+  another chat of the same bot in which all of this holds too. A fork or the owner's merge counts by the chat behind it (a fork: by what had run when it was made).
+  A turn can't be judged by itself: the model remembers, Claude folds the result of old background work into the running turn without
+  a row, and every provider's helpers share the chat's credential (Codex and ACP even rewrite whose run a helper belongs to).
+- The way out is a new chat, or the owner's "Use bot tools in this chat again" (`coverChat`). The list and the verdict are one function. The
+  click carries a digest of what was listed, is refused while the chat or its background work runs, and stores each message's id and a
+  hash of its content, so a later edit makes it foreign again. It counts for that chat only. Everything that isn't plain, complete text
+  can't be covered: attachments, attached context, an agent's edit of a waiting message or answer to a question (T3 keeps neither the
+  old words nor the target), imports, merges, forks, spoiled helpers.
 
-Traps in T3's data (attacks in `identity.integration.test.ts`, which also pins the fields and commands they hang on; the pins
-go by name, and T3's internal commands are not exported, so a merge that adds a way to write into a thread needs a look):
+Traps in T3's data (attacks in `identity.integration.test.ts` and `history.integration.test.ts`, which also pin the fields and commands they
+hang on; the pins go by name, and T3's internal commands are not exported, so a merge that adds a way to write into a thread needs a look):
 
 - `createdBy: "user"` is also on scheduled runs of owner-made tasks (which any agent may edit), on guest text, on imports
   and on answers to questions.
-- `t3_queue edit` rewrites the owner's waiting message and the row still says the owner wrote it; moving it into a turn also
-  resets its date. `t3_pending_request respond` leaves no name at all. Both are found in the command receipts.
-- A pull request watch, which any agent can put on any thread, writes like the thread's own background work.
-- `run.userMessageId` changes when a turn is restarted; messages are read by run.
-- A run's `ordinal` is given when its message is queued, and any agent may move messages in the queue, so it says nothing
-  about what ran first.
-- A schedule can be edited, fired and edited back, so the words of the message are compared too, not only the task.
+- `t3_queue edit` rewrites the owner's waiting message and the row still says the owner wrote it; `t3_pending_request respond` leaves no
+  name at all. Both are found in the command receipts. The parent's own answer to its helper's question looks the same, so it ends bot tools too.
+- A pull request watch, which any agent can put on any thread, has the same kind as a provider's own monitor; the latter is
+  `creationSource: "provider"` without a pull request.
+- T3 writes `forkedFrom` on a helper's chat too. `run.userMessageId` changes when a turn is restarted; messages are read by run.
+- A run's `ordinal` is given when its message is queued, and any agent may move messages in the queue.
 
-What it can't see: Claude's own helper agents and shells inside a chat use that chat's credential (a helper left over from a
-spoiled turn is caught, the rest counts as the bot; Codex keeps the rows of a helper's helper in the helper's thread, where
-nobody looks: settle before mail); text from an earlier spoiled turn stays in the model's memory; a
-delegated child that another agent wrote to answers as the child; a full-access agent can change the bot's title, MCP
-servers, model and `/goal` between turns, fire a trusted schedule early, and point a project at `bots/x` before bot x was
-first seen; and a shell can do anything (PLAN 3.10).
+What it can't see: a provider's own helper agents and shells count as the bot; `/goal`, model, title, skills and MCP servers an agent
+sets; pages, files and chats the bot reads itself; a conversation the owner imported over ACP (no message rows); an agent that drives
+a browser signed in as the owner; and a shell can do anything (PLAN 3.10). Identity only keeps others from speaking as a bot.
 
-**Trusted schedules** are stored (a digest of prompt, modes, project, thread mode, workspace and kind, plus the thread and the
-prompt) but nothing can trust one yet. Until the button exists every scheduled turn is refused.
+**Trusted schedules** (`confirmed_schedule`, the whole terms). What **ran** is compared with what was trusted, never the live row, which any agent
+can edit, fire and edit back: the words; for a chat the schedule started also the model, the modes of the first attempt (`startedModes`) and
+`worktreePath === null`. In a chat that already exists T3 uses that chat's mode and model, so there only the words and the chat. Only runs in the bot's own folder
+can be trusted: T3 makes up a worktree's path and branch for each run. The live row only decides what the page says ("not confirmed", "changed").
+Saving on the bot's page trusts what was sent, if the answer is that; T3's own Settings and the phone app can't, so those say "Changed since you confirmed it". A
+web address is trusted by the click only. Confirming a changed reminder first covers what its old words already ran in its chat. An agent can still fire a
+trusted schedule early or often (the breaker counts).
 
 **Offering the tools.** `McpServer.visibility` asks on every list and call; it only hides. Harnesses that search for tools
 (`tool_search`) may find the name from any thread; calling it there still says there is no such tool. `bot_list` gives names,
@@ -128,7 +136,8 @@ only add, in one transaction. A file from a newer build, or one that is not ours
 reported; T3 starts as usual. What Peeps knows about a bot
 goes after T3 marked its project deleted (at the next start, or with the next use after a day), not when it is archived; activity lines stay 90 days.
 
-**Web calls.** `GET /api/peeps/*`, each with T3's own sign-in and `orchestration:read`. The app sends them with upstream's
+**Web calls.** `GET /api/peeps/*`, each with T3's own sign-in and `orchestration:read`; the owner's clicks are `POST`s with
+`orchestration:operate`, JSON only. Agent, link and guest tokens are refused by T3's own check. The app sends them with upstream's
 `executeConnectedEnvironmentHttpRequest`, which handles the cookie, a paired machine's token and relay sign-in; the group is
 `projects` only to get the machine's address. An older server answers unknown addresses with the app's page and 200, so
 only JSON with `peeps: 1` counts.

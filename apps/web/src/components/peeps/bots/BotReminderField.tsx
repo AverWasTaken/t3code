@@ -29,6 +29,7 @@ import { BotModeSelect } from "./BotModeSelect";
 import { BotAdvanced } from "./BotPanelSection";
 import { unattendedRuntimeMode } from "./botSchedule";
 import type { PeepsBot } from "./botState";
+import { useTrustSaved } from "./ScheduleTrust";
 import { reminderUpsert, scheduleOfWhen } from "./botTasks";
 import { defaultBotModel } from "./createBot";
 
@@ -171,6 +172,7 @@ export function BotReminderField({
     serverEnvironment.upsertScheduledTask.permissionAtom(bot.environmentId),
   );
   const upsert = useAtomCommand(serverEnvironment.upsertScheduledTask, { reportFailure: false });
+  const trustSaved = useTrustSaved(bot);
 
   const ownZone = viewerTimeZone();
   const [text, setText] = useState("");
@@ -232,22 +234,21 @@ export function BotReminderField({
     setBusy(true);
     setError(null);
     const today = wallTimeAt(savedAt, ownZone);
-    const result = await upsert({
-      environmentId: bot.environmentId,
-      input: reminderUpsert({
-        requestId,
-        projectId: bot.projectId,
-        when: latest.when,
-        what: latest.what,
-        remind: latest.remind,
-        setOn: [today.year, today.month, today.day]
-          .map((part) => String(part).padStart(2, "0"))
-          .join("-"),
-        model,
-        runtimeMode: mode,
-        threadId: startsThread ? null : chatThreadId,
-      }),
+    const input = reminderUpsert({
+      requestId,
+      projectId: bot.projectId,
+      when: latest.when,
+      what: latest.what,
+      remind: latest.remind,
+      setOn: [today.year, today.month, today.day]
+        .map((part) => String(part).padStart(2, "0"))
+        .join("-"),
+      model,
+      runtimeMode: mode,
+      threadId: startsThread ? null : chatThreadId,
     });
+    const result = await upsert({ environmentId: bot.environmentId, input });
+    if (result._tag !== "Failure") await trustSaved(input, result.value.task);
     setBusy(false);
     if (result._tag === "Failure") {
       setError(thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(REMINDER_COPY.failed));

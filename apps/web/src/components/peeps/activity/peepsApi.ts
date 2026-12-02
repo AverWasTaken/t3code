@@ -1,6 +1,10 @@
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
-import { createEnvironmentQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentAuthInvalidError, type ProjectId } from "@t3tools/contracts";
+import {
+  createEnvironmentCommand,
+  createEnvironmentQueryAtomFamily,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import { EnvironmentAuthInvalidError, type ProjectId, type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -30,6 +34,7 @@ export const ActivityAnswer = Schema.Union([
     ...Ours,
     state: Schema.Literal("ready"),
     counts: Schema.Boolean,
+    why: Schema.optional(Schema.NullOr(Schema.String)),
     items: Schema.Array(ActivityItem),
     next: Schema.NullOr(Schema.Number),
   }),
@@ -41,15 +46,76 @@ const IdentityAnswer = Schema.Union([
     ...Ours,
     state: Schema.Literal("ready"),
     counts: Schema.Boolean,
-    why: Schema.optional(Schema.String),
+    why: Schema.optional(Schema.NullOr(Schema.String)),
+    // Not from a server before bots were confirmed.
+    folder: Schema.optional(Schema.String),
+    knownFolder: Schema.optional(Schema.NullOr(Schema.String)),
     chats: Schema.Array(
       Schema.Struct({
         threadId: Schema.String,
         counts: Schema.Boolean,
         why: Schema.NullOr(Schema.String),
+        canAsk: Schema.optional(Schema.Boolean),
       }),
     ),
   }),
+  Unavailable,
+]);
+
+const ChatAnswer = Schema.Union([
+  Schema.Struct({
+    ...Ours,
+    state: Schema.Literal("ready"),
+    items: Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        why: Schema.String,
+        at: Schema.NullOr(Schema.String),
+        from: Schema.String,
+        name: Schema.NullOr(Schema.String),
+        text: Schema.NullOr(Schema.String),
+      }),
+    ),
+    digest: Schema.String,
+    blocked: Schema.NullOr(Schema.String),
+    why: Schema.NullOr(Schema.String),
+  }),
+  Unavailable,
+]);
+export type ChatQuestion = Extract<typeof ChatAnswer.Type, { readonly state: "ready" }>;
+
+/** What the owner agrees to when they trust a schedule: T3's own fields, as the server compares them. */
+export const ScheduleTerms = Schema.Struct({
+  prompt: Schema.String,
+  projectId: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  threadMode: Schema.String,
+  runtimeMode: Schema.String,
+  interactionMode: Schema.String,
+  workspaceStrategy: Schema.Unknown,
+  modelSelection: Schema.Unknown,
+  schedule: Schema.Unknown,
+});
+export type ScheduleTerms = typeof ScheduleTerms.Type;
+
+const SchedulesAnswer = Schema.Union([
+  Schema.Struct({
+    ...Ours,
+    state: Schema.Literal("ready"),
+    schedules: Schema.Array(
+      Schema.Struct({
+        taskId: Schema.String,
+        terms: ScheduleTerms,
+        state: Schema.String,
+        canBeTrusted: Schema.Boolean,
+      }),
+    ),
+  }),
+  Unavailable,
+]);
+
+const DoneAnswer = Schema.Union([
+  Schema.Struct({ ...Ours, state: Schema.Literal("ready"), result: Schema.String }),
   Unavailable,
 ]);
 
@@ -91,14 +157,19 @@ export const readAnswer = Effect.fn("peeps.readAnswer")(function* <A>(
   return yield* decode(body);
 });
 
-const get = <A>(path: string, decode: (body: unknown) => Effect.Effect<A, Schema.SchemaError>) => {
+const ask = <A>(
+  path: string,
+  decode: (body: unknown) => Effect.Effect<A, Schema.SchemaError>,
+  body?: unknown,
+) => {
   let address = "";
+  const method = body === undefined ? "GET" : "POST";
   return executeConnectedEnvironmentHttpRequest({
     // Only for the machine's base address: the request below is ours, the sign-in is T3's, so a
     // cookie, a paired machine's token and a relay sign-in all work. The address that is signed has
     // to be the one that is asked.
     group: "projects",
-    method: "GET",
+    method,
     url: (urls) => {
       address = new URL(path, urls.snapshot()).toString();
       return address;
@@ -107,14 +178,20 @@ const get = <A>(path: string, decode: (body: unknown) => Effect.Effect<A, Schema
     // The sign-in is for this machine, not for wherever it might send us.
     requestInit: { redirect: "error" },
     request: ({ headers }) =>
-      Effect.flatMap(HttpClient.HttpClient, (http) =>
-        http.execute(HttpClientRequest.get(address, { headers: { ...headers } })),
-      ).pipe(Effect.flatMap((response) => readAnswer(decode, response))),
+      Effect.flatMap(HttpClient.HttpClient, (http) => {
+        const request = HttpClientRequest.make(method)(address, { headers: { ...headers } });
+        return http.execute(
+          body === undefined ? request : HttpClientRequest.bodyJsonUnsafe(request, body),
+        );
+      }).pipe(Effect.flatMap((response) => readAnswer(decode, response))),
   });
 };
 
 const botPath = (projectId: ProjectId, part: string) =>
   `/api/peeps/bots/${encodeURIComponent(projectId)}/${part}`;
+
+const chatPath = (threadId: ThreadId, part: string) =>
+  `/api/peeps/chats/${encodeURIComponent(threadId)}/${part}`;
 
 const PAGE = 100;
 
@@ -124,7 +201,7 @@ export const botActivityQuery = createEnvironmentQueryAtomFamily(connectionAtomR
   // Only while the tab is open.
   refreshIntervalMs: 15_000,
   execute: (input: { readonly projectId: ProjectId; readonly before: number | null }) =>
-    get(
+    ask(
       `${botPath(input.projectId, "activity")}?limit=${PAGE}${input.before === null ? "" : `&before=${input.before}`}`,
       Schema.decodeUnknownEffect(ActivityAnswer),
     ),
@@ -134,5 +211,62 @@ export const botIdentityQuery = createEnvironmentQueryAtomFamily(connectionAtomR
   label: "peeps:bot-identity",
   staleTimeMs: 5_000,
   execute: (input: { readonly projectId: ProjectId }) =>
-    get(botPath(input.projectId, "identity"), Schema.decodeUnknownEffect(IdentityAnswer)),
+    ask(botPath(input.projectId, "identity"), Schema.decodeUnknownEffect(IdentityAnswer)),
 });
+
+/** What others wrote into a chat that the owner has not agreed to. */
+export const chatForeignQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "peeps:chat-foreign",
+  staleTimeMs: 5_000,
+  // Only while the chat or its question is on screen.
+  refreshIntervalMs: 60_000,
+  execute: (input: { readonly threadId: ThreadId }) =>
+    ask(chatPath(input.threadId, "foreign"), Schema.decodeUnknownEffect(ChatAnswer)),
+});
+
+export const botSchedulesQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "peeps:bot-schedules",
+  staleTimeMs: 2_000,
+  refreshIntervalMs: 30_000,
+  execute: (input: { readonly projectId: ProjectId }) =>
+    ask(botPath(input.projectId, "schedules"), Schema.decodeUnknownEffect(SchedulesAnswer)),
+});
+
+const decodeDone = Schema.decodeUnknownEffect(DoneAnswer);
+
+export const confirmBotCommand = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "peeps:confirm-bot",
+  execute: (input: {
+    readonly projectId: ProjectId;
+    readonly folder: string;
+    readonly known: string | null;
+  }) =>
+    ask(botPath(input.projectId, "confirm"), decodeDone, {
+      folder: input.folder,
+      known: input.known,
+    }),
+});
+
+export const coverChatCommand = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "peeps:cover-chat",
+  execute: (input: { readonly threadId: ThreadId; readonly digest: string }) =>
+    ask(chatPath(input.threadId, "cover"), decodeDone, { digest: input.digest }),
+});
+
+export const trustScheduleCommand = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "peeps:trust-schedule",
+  execute: (input: { readonly taskId: string; readonly seen: ScheduleTerms }) =>
+    ask(`/api/peeps/schedules/${encodeURIComponent(input.taskId)}/trust`, decodeDone, {
+      seen: input.seen,
+    }),
+});
+
+/** What a click came to: the server's own word, or that it could not be asked. */
+export const clickResult = (
+  result: AtomCommandResult<typeof DoneAnswer.Type | NoAnswer, unknown>,
+): string =>
+  result._tag === "Failure"
+    ? "failed"
+    : result.value.state === "ready"
+      ? result.value.result
+      : result.value.state;

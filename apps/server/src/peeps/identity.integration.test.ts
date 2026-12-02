@@ -661,7 +661,7 @@ it.layer(layerTest)("cost", (it) => {
       );
       const { chats, counts } = yield* runtime.identityOf(project);
       assert.isTrue(counts);
-      assert.deepEqual(chats, [{ threadId, counts: true, why: null }]);
+      assert.deepEqual(chats, [{ threadId, counts: true, why: null, canAsk: false }]);
     }),
   );
 });
