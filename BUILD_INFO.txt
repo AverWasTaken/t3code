@@ -1,0 +1,5 @@
+version=0.0.2-nightly.20261202.6
+channel=nightly
+source=AverWasTaken/t3code@eed17aafbd8634fa825ae884e8499fac90e3ae96
+upstream=pingdotgg/t3code@d6923c86c686d0c6e5ee7bd07c02b255e8ebb04c
+run=https://github.com/AverWasTaken/t3code/actions/runs/46821017150
