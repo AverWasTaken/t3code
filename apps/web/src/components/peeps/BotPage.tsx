@@ -34,6 +34,7 @@ import { BOT_MOOD_WORD } from "./bots/botCopy";
 import { resolveBotMood } from "./bots/botMood";
 import { BotSchedulePanel } from "./bots/BotSchedulePanel";
 import { BotSettingsPanel } from "./bots/BotSettingsPanel";
+import { BotWaitingNotice } from "./bots/BotWaitingNotice";
 import { refreshBotFile, useBot, useBotMood, useBotThreads, type PeepsBot } from "./bots/botState";
 import { defaultBotModel, saveBotFile } from "./bots/createBot";
 
@@ -96,6 +97,11 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
   const mainThreadId = (bot.file.mainThreadId as ThreadId | null) ?? null;
   const shownThreadId = openThreadId ?? mainThreadId;
 
+  const openThread = (threadId: ThreadId) => {
+    setOpenThreadId(threadId);
+    if (window.matchMedia(NARROW_QUERY).matches) setPanelOpen(false);
+  };
+
   // The bot's files are the source of truth and may have been edited outside the app.
   const { environmentId, workspaceRoot } = bot;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-reads bot.json from disk when the page opens
@@ -127,6 +133,12 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
+      <BotWaitingNotice
+        bot={bot}
+        // On a narrow screen the panel covers the chat, so its question is not on screen either.
+        shownThreadId={panelOpen && window.matchMedia(NARROW_QUERY).matches ? null : shownThreadId}
+        onOpen={openThread}
+      />
       <div className="flex min-h-0 min-w-0 flex-1">
         <div
           className={cn("min-h-0 min-w-0 flex-1 flex-col", panelOpen ? "hidden md:flex" : "flex")}
@@ -170,16 +182,13 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {tab === "schedule" ? (
-                <BotSchedulePanel bot={bot} machineLabel={machineLabel} />
+                <BotSchedulePanel bot={bot} machineLabel={machineLabel} onOpenThread={openThread} />
               ) : tab === "runs" ? (
                 <BotRuns
                   bot={bot}
                   mainThreadId={mainThreadId}
                   shownThreadId={shownThreadId}
-                  onOpen={(threadId) => {
-                    setOpenThreadId(threadId);
-                    if (window.matchMedia(NARROW_QUERY).matches) setPanelOpen(false);
-                  }}
+                  onOpen={openThread}
                 />
               ) : (
                 <BotSettingsPanel key={bot.file.id} bot={bot} />

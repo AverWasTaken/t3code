@@ -1,7 +1,12 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { startedBySchedule, withoutBotOwnedThreads, type BotOwnedThreads } from "./botThreads";
+import {
+  firstMessageId,
+  isScheduleMessage,
+  withoutBotOwnedThreads,
+  type BotOwnedThreads,
+} from "./botThreads";
 
 const environmentId = EnvironmentId.make("local");
 const BOT = ProjectId.make("bot-project");
@@ -84,7 +89,8 @@ describe("threads in a bot's folder", () => {
     const projection = {
       runs: runs.map(([ordinal, userMessageId]) => ({ ordinal, userMessageId })),
     };
-    expect(startedBySchedule(projection as never)).toBe(expected);
+    const first = firstMessageId(projection as never);
+    expect(first === null ? null : isScheduleMessage(first)).toBe(expected);
   });
 
   it("shows everything it cannot place: bot.json unread, schedules not loaded", () => {
