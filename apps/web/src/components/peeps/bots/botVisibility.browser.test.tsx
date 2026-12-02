@@ -46,8 +46,8 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
     stub.Atom.make(stub.AsyncResult.success(stub.runs.has(target.input.threadId))),
 }));
 
-const { isPeepsBotProject, readPeepsVisibleProjects, usePeepsVisibleProjects } =
-  await import("./botProjects");
+const { readPeepsVisibleProjects, usePeepsVisibleProjects } = await import("./botProjects");
+const { isPeepsBotProject } = await import("./botProjectCheck");
 const { usePeepsVisibleThreadShells } = await import("./botState");
 const { resolveThreadActionProjectRef } = await import("../../../lib/chatThreadActions");
 

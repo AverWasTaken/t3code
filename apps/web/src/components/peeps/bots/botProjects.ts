@@ -7,6 +7,7 @@ import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { environmentProjects } from "../../../state/projects";
 import { serverEnvironment } from "../../../state/server";
 import { botsRootFor, isInBotsRoot } from "./botFolder";
+import { provideBotProjectCheck } from "./botProjectCheck";
 
 // Core T3 files import this, so it stays small: which projects are bots, and nothing else.
 
@@ -54,14 +55,10 @@ export function usePeepsVisibleProjects(
 export function readPeepsVisibleProjects(): ReadonlyArray<EnvironmentProject> {
   return appAtomRegistry
     .get(environmentProjects.projectsAtom)
-    .filter((project) => !isPeepsBotProject({ ...project, projectId: project.id }));
+    .filter((project) => !isPeepsBotProjectKey(botKey(project.environmentId, project.id)));
 }
 
-/** A bot's folder is never where a new thread goes by default. */
 export const isPeepsBotProjectKey = (key: string): boolean =>
   appAtomRegistry.get(botProjectKeysAtom).has(key);
 
-export const isPeepsBotProject = (ref: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-}): boolean => isPeepsBotProjectKey(botKey(ref.environmentId, ref.projectId));
+provideBotProjectCheck((ref) => isPeepsBotProjectKey(botKey(ref.environmentId, ref.projectId)));
