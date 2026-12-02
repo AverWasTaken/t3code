@@ -136,6 +136,13 @@ setup; upstream up.txt new; merge
 printf 'tree %s\nparent %s\nparent %s\nauthor t <t@t> 1 +0000\ncommitter t <t@t> 1 +0000\nencoding UTF-7\n\n+AFs-skip ci+AF0-\n' "$(git -C "$dir/runner" rev-parse 'HEAD^{tree}')" "$base" "$up" > "$dir/raw"
 git -C "$dir/runner" checkout -q "$(git -C "$dir/runner" hash-object -t commit -w "$dir/raw")"; tested
 refuse "[skip ci] hidden behind an encoding" "the commit has an encoding"
+raw="$(cat "$dir/raw")"
+{ printf '%s\n' "${raw%%encoding*}" | sed '/^$/d'; echo '[skip ci]'; printf '\nno marker\n'; } > "$dir/raw"
+git -C "$dir/runner" checkout -q "$(git -C "$dir/runner" hash-object --literally -t commit -w "$dir/raw")"; tested
+refuse "[skip ci] as a header" "lacks [skip ci]"
+{ printf '%s\n' "${raw%%encoding*}" | sed '/^$/d'; echo 'encoding UTF-7'; seq 200000 | sed 's/^/x-pad /'; printf '\n[skip ci]\n'; } > "$dir/raw"
+git -C "$dir/runner" checkout -q "$(git -C "$dir/runner" hash-object --literally -t commit -w "$dir/raw")"; tested
+refuse "an encoding above a long header" "the commit has an encoding"
 
 setup; upstream peeps/evil.sh new; merge
 refuse "upstream adds a peeps script" "upstream changes Peeps' own scripts or workflows"

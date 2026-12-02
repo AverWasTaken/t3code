@@ -61,7 +61,10 @@ step it checks that:
 `peeps/scripts/push-merge.test.sh` runs those steps against tampered merges.
 
 A refusal (`failed_step` `push`) means a person has to look. If upstream really did add a file under one of the protected
-paths, merge by hand through a pull request.
+paths, merge by hand through a pull request. Two rare cases come from leaving workflow files out: git can take a left-out
+file for a renamed `peeps-*` workflow that looks like it and merge upstream's edits into ours, so in a hand merge check that no
+`peeps-*` file changed; and an upstream test can read a workflow file that isn't here, then the test has to be skipped in the
+hand merge (don't let the file in).
 
 Other rules for the `peeps-*` workflows:
 

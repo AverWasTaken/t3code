@@ -95,15 +95,19 @@ jobs:
           [[ "$(git rev-parse refs/peeps/merge)" == "$MERGED_SHA" ]] || die "the bundle holds another commit"
           # Second line of defence: GitHub starts no push workflow for it.
           git cat-file commit "$MERGED_SHA" > "$RUNNER_TEMP/commit"
-          ! sed '/^$/q' "$RUNNER_TEMP/commit" | grep -q '^encoding ' || die "the commit has an encoding"
-          grep -qxF '[skip ci]' "$RUNNER_TEMP/commit" || die "the commit message lacks [skip ci]"
+          sed '/^$/,$d' "$RUNNER_TEMP/commit" > "$RUNNER_TEMP/header"
+          sed '1,/^$/d' "$RUNNER_TEMP/commit" > "$RUNNER_TEMP/message"
+          if grep -q '^encoding ' "$RUNNER_TEMP/header"; then die "the commit has an encoding"; fi
+          grep -qxF '[skip ci]' "$RUNNER_TEMP/message" || die "the commit message lacks [skip ci]"
 
-          lacks() { [[ -z "$(git ls-tree "$1" -- "$2")" ]]; }
+          # into a variable first: a git that dies must not read as "nothing found"
+          lacks() { local found; found="$(git ls-tree "$1" -- "$2")" || die "git ls-tree failed"; [[ -z "$found" ]]; }
           left_out() { [[ "$1" =~ ^\.github/workflows/[A-Za-z0-9._-]+$ ]] && lacks "$ours" "$1" && lacks "$commit" "$1"; }
           commit="$MERGED_SHA"
           upstream_sha=""
           for _ in 1 2 3; do
-            read -r -a parents <<< "$(git log -1 --format=%P "$commit")"
+            parents_line="$(git log -1 --format=%P "$commit")"
+            read -r -a parents <<< "$parents_line"
             [[ ${#parents[@]} -eq 2 ]] || die "$commit does not have two parents"
             ours="${parents[0]}" theirs="${parents[1]}"
             status=0
@@ -125,10 +129,11 @@ jobs:
               git merge-base --is-ancestor "$theirs" refs/peeps/tip || die "$theirs is on neither upstream main nor $BRANCH"
               [[ ${#conflicts[@]} -eq 0 ]] || die "a conflict with the new $BRANCH tip"
             fi
+            differs="$(git -c core.quotePath=true diff-tree -r --no-renames --name-only "$tree" "$commit^{tree}")"
             while IFS= read -r file; do
               [[ -n "$file" ]] || continue
               [[ " ${conflicts[*]} " == *" $file "* ]] || { [[ -n "$upstream_sha" ]] && left_out "$file"; } || die "$commit is not the plain merge of its parents"
-            done <<< "$(git -c core.quotePath=true diff-tree -r --no-renames --name-only "$tree" "$commit^{tree}")"
+            done <<< "$differs"
             [[ -z "$upstream_sha" ]] || break
             commit="$ours"
           done
@@ -142,8 +147,8 @@ jobs:
           fi
           git diff --quiet --no-renames refs/peeps/tip "$MERGED_SHA" -- peeps '.github/workflows/peeps-*' .gitmodules ||
             die "upstream changes Peeps' own scripts or workflows, a person has to look at it"
-          [[ -z "$(git diff --no-renames --diff-filter=A --name-only refs/peeps/tip "$MERGED_SHA" -- .github/workflows)" ]] ||
-            die "it adds a workflow file"
+          added="$(git diff --no-renames --diff-filter=A --name-only refs/peeps/tip "$MERGED_SHA" -- .github/workflows)"
+          [[ -z "$added" ]] || die "it adds a workflow file"
           git diff --no-renames --shortstat refs/peeps/tip "$MERGED_SHA" || true
           echo "checked=true" >> "$GITHUB_OUTPUT"
 
