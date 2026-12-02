@@ -63,7 +63,7 @@ it.each([
   await using screen = await render(<AppRoot router={router} />, { router: false });
   const path = () => router.state.location.pathname;
   const startPage = screen.getByText("What should we work on?");
-  const addProject = screen.getByRole("dialog");
+  const addProject = page.getByRole("dialog");
 
   const pencil = screen.getByRole("button", { name: "New thread", exact: true });
   await pencil.click();
