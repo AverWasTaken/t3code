@@ -460,10 +460,10 @@ export function useThreadActions() {
     });
 
     if (shouldNavigateToDraft && router.state.location.href === requestingRouteHref) {
-      const navigationResult = await settlePromise(() =>
+      const navigationResult = await settlePromise(async () =>
         isPeepsBotProject(thread)
-          ? router.navigate({ to: "/" })
-          : handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
+          ? await router.navigate({ to: "/" })
+          : await handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
       );
       if (navigationResult._tag === "Failure") {
         return navigationResult;
