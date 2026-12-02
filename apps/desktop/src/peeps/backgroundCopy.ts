@@ -4,27 +4,27 @@ import { m } from "../i18n/messages.ts";
 
 /** Everything the tray and the popup say. Resolved when shown, so a language switch applies. */
 export const copy = {
-  popupTitle: () => m(msg("Your bots keep working in the background")),
+  popupTitle: () => m(msg("Keep your bots running after you close this window?")),
   popupText: () =>
     [
       m(
         msg(
-          "Closing this window doesn't stop Peeps. Your bots stay on and keep doing their schedules and messages. You'll find Peeps next to the clock, maybe under the small ^ arrow.",
+          "If you keep them running, they go on with their schedules and messages. You'll find Peeps next to the clock, maybe under the small ^ arrow.",
         ),
       ),
       m(
         msg(
-          "Your computer must stay on and you signed in. Peeps does not wake a sleeping computer. You can change this later in Settings.",
+          "The computer must stay on and you signed in. Peeps does not wake a sleeping computer. You can change this later in Settings.",
         ),
       ),
     ].join("\n\n"),
   popupSignIn: () => m(msg("Start Peeps when I sign in to Windows")),
-  popupKeep: () => m(msg("Keep running")),
-  popupClose: () => m(msg("Close Peeps instead")),
+  popupKeep: () => m(msg("Keep bots running")),
+  popupClose: () => m(msg("Close and stop bots")),
   open: () => m(msg("Open Peeps")),
   openToUpdate: () => m(msg("Open Peeps to update")),
   keepRunning: () => m(msg("Keep running when closed")),
-  quit: () => m(msg("Quit")),
+  quit: () => m(msg("Quit and stop bots")),
   tooltip: () => "Peeps",
   serverStopped: (time: string) => m(msg`Your bots stopped at ${{ time }}`),
   serverRestarted: (time: string) => m(msg`Your bots restarted at ${{ time }}`),

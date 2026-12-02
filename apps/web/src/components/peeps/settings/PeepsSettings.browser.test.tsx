@@ -38,6 +38,8 @@ function expose(bridge: PeepsDesktopBridge): Disposable {
 function fakeBridge(start: PeepsBackgroundState) {
   let state = start;
   const bridge = {
+    onCloseQuestion: () => () => {},
+    answerCloseQuestion: async () => {},
     readBackground: async () => state,
     setKeepRunning: async (on: boolean) => (state = { ...state, close: on ? "keep" : "close" }),
     setStartAtSignIn: async (on: boolean) => (state = { ...state, startAtSignIn: on }),

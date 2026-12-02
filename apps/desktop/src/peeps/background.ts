@@ -2,6 +2,7 @@
 // The one line upstream's window lifecycle calls (apps/desktop/src/app/DesktopLifecycle.ts). Loading
 // this module also starts the tray, so no second line is needed. Windows only: everywhere else
 // nothing here runs and `keepRunning` is false.
+import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -33,16 +34,25 @@ let background: ReturnType<typeof startBackground> | null = null;
 const start = () => {
   // A second start has no lock and is about to quit.
   if (!Electron.app.hasSingleInstanceLock()) return;
+  const appOrigin = ElectronProtocol.getDesktopOrigin(!Electron.app.isPackaged);
   const started = startBackground({
     electron: Electron,
     onUpdateEvent: (event, listener) => autoUpdater.on(event, listener),
-    appOrigin: ElectronProtocol.getDesktopOrigin(!Electron.app.isPackaged),
+    appOrigin,
     userDataPath: Electron.app.getPath("userData"),
     execPath: process.execPath,
     nightly: Electron.app.getVersion().includes("-nightly."),
     offerSignIn: Electron.app.isPackaged,
     readServerPid,
     now: () => Date.now(),
+    returnLink: (value) => {
+      const link = providerAuthReturnUrl(value);
+      return link?.startsWith(`${appOrigin}/`) ? link : undefined;
+    },
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms);
+      return () => clearTimeout(timer);
+    },
     every: (ms, run) => {
       const timer = setInterval(run, ms);
       return () => clearInterval(timer);

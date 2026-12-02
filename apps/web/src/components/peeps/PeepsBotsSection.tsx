@@ -11,6 +11,7 @@ import { BotFace } from "./faces/BotFace";
 import { BOT_OFFLINE, BOT_READY, BOTS_SECTION_COPY, botStatusLine } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
+import { CloseQuestion } from "./settings/CloseQuestion";
 
 export { usePeepsVisibleProjects } from "./bots/botProjects";
 export { usePeepsVisibleThreadShells } from "./bots/botState";
@@ -89,6 +90,7 @@ export function PeepsBotsSection() {
         className="mx-(--sidebar-row-content-inset) mt-2 h-px bg-sidebar-border"
       />
       <CreateBotDialogHost />
+      <CloseQuestion />
     </section>
   );
 }
