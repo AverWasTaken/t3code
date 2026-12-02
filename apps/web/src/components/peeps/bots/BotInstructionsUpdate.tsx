@@ -32,9 +32,7 @@ const COPY = {
     msg`Peeps has newer instructions for its bots. ${{ name }} still uses the ones it was made with.`,
   review: msg("See what changes"),
   title: (name: string) => msg`Update ${{ name }}'s instructions`,
-  intro: msg(
-    "This changes AGENTS.md in the bot's folder. Anything you wrote in it yourself stays as it is.",
-  ),
+  intro: msg("This changes AGENTS.md in the bot's folder. Anything you wrote stays as it is."),
   added: msg({ context: "a part of the instructions" })`New`,
   changed: msg({ context: "a part of the instructions" })`Changed`,
   removed: msg({ context: "a part of the instructions" })`Removed`,
@@ -42,11 +40,11 @@ const COPY = {
   after: msg({ context: "text after the update" })`After`,
   start: msg("Opening part"),
   kept: (headings: string) => msg`Left as you wrote it: ${{ headings }}`,
-  next: msg("The bot reads them when its next session starts. A new chat always does."),
+  next: msg("The bot reads them when its next session starts. A new chat uses them right away."),
   update: msg("Update instructions"),
   updating: msg("Updating…"),
   cancel: msg("Cancel"),
-  moved: msg("The file changed in the meantime. Look at the changes again before you update."),
+  moved: msg("The file changed while this was open. Check the changes again before you update."),
 } as const;
 
 /** Offers an older bot the current instructions. Shows nothing when there is nothing to update. */

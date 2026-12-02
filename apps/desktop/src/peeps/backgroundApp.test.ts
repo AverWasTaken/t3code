@@ -359,13 +359,13 @@ describe("the tray", () => {
     const t = setUp({ saved: { close: "keep" } });
     const openMain = vi.fn(async () => undefined);
     t.hide({ openMain });
-    expect(t.item("Keep running").checked).toBe(true);
-    t.item("Keep running").click({ checked: false });
+    expect(t.item("Keep running when closed").checked).toBe(true);
+    t.item("Keep running when closed").click({ checked: false });
     expect(openMain).toHaveBeenCalledOnce();
     expect(t.app.quit).not.toHaveBeenCalled();
     expect(t.saved()).toMatchObject({ close: "close" });
     expect(t.hide()).toBe(false);
-    t.item("Keep running").click({ checked: true });
+    t.item("Keep running when closed").click({ checked: true });
     expect(t.hide()).toBe(true);
   });
 
@@ -404,7 +404,7 @@ describe("the bundled server while hidden", () => {
     const window = t.openWindow();
     window.emit("ready-to-show");
     expect(window.destroyed).toBe(true);
-    expect(t.tray.tooltip).toMatch(/Your bots were restarted at/);
+    expect(t.tray.tooltip).toMatch(/Your bots restarted at/);
     expect(t.tray.balloons).toEqual([]);
   });
 
