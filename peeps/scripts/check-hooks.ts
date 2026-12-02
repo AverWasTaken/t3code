@@ -61,8 +61,8 @@ export const HOOKS: readonly Hook[] = [
   },
   {
     file: "apps/web/src/components/Sidebar.tsx",
-    line: "newThreadDisabled={projectGroups.length === 0}",
-    why: "bots only counts as no projects (0 days)",
+    line: "newThreadDisabled={newThreadDisabled}",
+    why: "the New thread button always does something (0 days)",
   },
   {
     file: "apps/web/src/components/Sidebar.tsx",
@@ -134,13 +134,36 @@ export const HOOKS: readonly Hook[] = [
     line: "isPeepsBotProject(thread)",
     why: "archiving the last thread of a bot folder goes to the start page",
   },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "if (!started && !startWithoutProject(router))",
+    why: "New thread with no project goes to the start page",
+  },
+  {
+    file: "apps/web/src/shortcuts/chatRouteCommands.ts",
+    line: "if (!started && !startWithoutProject(router))",
+    why: "same for the shortcut",
+  },
+  {
+    file: "apps/web/src/components/CommandPalette.tsx",
+    line: "peepsProjectTitle(currentProject);",
+    why: "the palette never offers a new thread in a bot (line 0)",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "const newThreadDisabled = usePeepsNewThreadDisabled(projectGroups.length);",
+    why: "New thread waits for projects to load, nothing else disables it",
+  },
 ];
 
 export function missingHooks(root: string): Hook[] {
   return HOOKS.filter((hook) => {
     const file = NodePath.join(root, hook.file);
     if (!NodeFS.existsSync(file)) return true;
-    return !NodeFS.readFileSync(file, "utf8").includes(hook.line);
+    const found = NodeFS.readFileSync(file, "utf8").split(hook.line).length - 1;
+    // One hook's text can sit inside another's, so each of them needs its own place in the file.
+    const wanted = HOOKS.filter((o) => o.file === hook.file && o.line.includes(hook.line)).length;
+    return found < wanted;
   });
 }
 

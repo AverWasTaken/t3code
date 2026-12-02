@@ -301,7 +301,7 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { isPeepsBotProject } from "./peeps/bots/botProjectCheck";
+import { isPeepsBotProject, peepsProjectTitle } from "./peeps/bots/botProjectCheck";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -1458,8 +1458,7 @@ function OpenCommandPaletteDialog(props: {
   if (projects.some((project) => !isPeepsBotProject({ ...project, projectId: project.id }))) {
     const activeProjectTitle =
       projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
-      currentProject?.title ??
-      null;
+      peepsProjectTitle(currentProject);
 
     if (activeProjectTitle) {
       actionItems.push({

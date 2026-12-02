@@ -24,6 +24,7 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readPeepsVisibleProjects } from "../components/peeps/bots/botProjects";
+import { startWithoutProject } from "../components/peeps/startWithoutProject";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
@@ -118,7 +119,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     claim(event);
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
-      if (!started) openCommandPalette({ open: "new-thread-in" });
+      if (!started && !startWithoutProject(router)) openCommandPalette({ open: "new-thread-in" });
     });
   };
 

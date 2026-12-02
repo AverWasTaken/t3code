@@ -267,7 +267,9 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { PeepsBotsSection, usePeepsVisibleThreadShells } from "./peeps/PeepsBotsSection";
+import { startWithoutProject } from "./peeps/startWithoutProject";
 import { usePeepsBotFolders } from "./peeps/usePeepsBotFolders";
+import { usePeepsNewThreadDisabled } from "./peeps/useNewThreadDisabled";
 import { isPeepsBotProject } from "./peeps/bots/botProjectCheck";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -1160,6 +1162,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const threads = usePeepsVisibleThreadShells(useQuietThreadShells());
   const botFolders = usePeepsBotFolders();
+  const newThreadDisabled = usePeepsNewThreadDisabled(projectGroups.length);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3146,7 +3149,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         defaultProjectRef: newThreadContext.defaultProjectRef,
         handleNewThread,
       }).then((started) => {
-        if (!started) openCommandPalette({ open: "new-thread-in" });
+        if (!started && !startWithoutProject(router)) openCommandPalette({ open: "new-thread-in" });
       });
       return;
     }
@@ -3411,7 +3414,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Combobox>
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projectGroups.length === 0}
+              newThreadDisabled={newThreadDisabled}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
