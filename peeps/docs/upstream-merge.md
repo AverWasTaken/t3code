@@ -1,8 +1,8 @@
 # Daily upstream merge and the fixer hook
 
 `peeps` is upstream `pingdotgg/t3code` `main` plus fork-only files (`peeps/`, `.github/workflows/peeps-*.yml`,
-`.github/README.md`, `apps/web/src/components/peeps/`, two `apps/web/src/routes/_chat.bots.*` routes). The Peeps
-identity is applied at build time by `peeps/brand/brand.ts`. Bots need a set of one-line hooks inside upstream web files, listed with their merge risk in [bots.md](bots.md) and checked by `peeps/scripts/check-hooks.ts`.
+`.github/README.md`, `apps/web/src/components/peeps/`, `apps/desktop/src/peeps/`, two `apps/web/src/routes/_chat.bots.*` routes). The Peeps
+identity is applied at build time by `peeps/brand/brand.ts`. Bots need a set of one-line hooks inside upstream files, listed with their merge risk in [bots.md](bots.md) and checked by `peeps/scripts/check-hooks.ts`.
 
 ## Workflows
 

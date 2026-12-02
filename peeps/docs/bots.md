@@ -4,7 +4,8 @@ A bot is a T3 project whose folder sits in the machine's bots folder, next to it
 `dirname(newProjectsRoot)/bots/<slug>` (`~/.peeps/bots/sunny` on a Peeps machine, `~/.t3/bots/sunny` on a plain T3
 server). `newProjectsRoot` comes from the server config, so the client builds the path without a probe.
 
-Everything is client code in `apps/web/src/components/peeps/`; there is no Peeps server code.
+Bots are client code in `apps/web/src/components/peeps/`; there is no Peeps server code. The tray on Windows is in
+`apps/desktop/src/peeps/` ([below](#keep-running-when-the-window-closes-windows)).
 
 ## The bot folder (the files are the source of truth)
 
@@ -66,10 +67,45 @@ do not glance. Measured: three working faces at 48 px plus three at 34 px use ab
 faces about 15%. Reduced motion turns all of it off; moods still change the pose. The preview's breathing and sway
 loops are left out for the same reason.
 
+## Instructions of older bots
+
+`botInstructions.ts` holds every AGENTS.md text bots were made with. A changed text is a new entry at the end; the old ones
+stay, because they are how an untouched section is told from one the owner wrote. The bot's Settings offers the update
+only when one of Peeps' own sections is out of date, shows it first, and reads the file again before writing. A section
+the owner changed, deleted or added stays. One limit: a bot with the first instructions and one whose owner deleted a
+later section look the same, so the owner is offered that section again (never given it without a click).
+
+## Keep running when the window closes (Windows)
+
+Not a service. The app stays, hidden, with the same bundled server, so there is one version and one home folder.
+
+- `background.ts` is the hook and starts everything when it is loaded: in the packaged app on Windows, nowhere else. On
+  macOS and Linux `keepRunning` is false and upstream's line decides, as before (`lifecycle.test.ts`).
+- Peeps Dev is not packaged, so closing its window exits and its launcher sees it. `PEEPS_BACKGROUND_TEST=1` turns the tray
+  on there for testing. It never writes a sign-in entry.
+- The question on the first close is a native box from the main process: it works when the page hangs, and it is one
+  modal on the window that closes. The choice is in `%APPDATA%\peeps\peeps-background.json`. Without a choice, and
+  without a tray icon, nothing is ever hidden.
+- Opening: a second start or the tray emits `activate` and asks for the main window by name, because `activate` opens
+  nothing while the server is down.
+- A server that crashes is started again by upstream, which then opens its window. While hidden, that window is destroyed
+  before it shows unless the owner asked; the tray says what happened instead. It sees a crash by the process in
+  `<state>/server-runtime.json`, so servers in WSL are not watched.
+- Upstream installs nothing by itself, so after 3 days hidden with a newer build known the tray says "Open Peeps to update".
+- The sign-in entry is `io.github.averwastaken.peeps` under HKCU Run, written and read through Electron, so switching it off
+  in Task Manager counts. The uninstaller clears it, updates don't (a macro `brand.ts` adds to `installer.nsh`).
+- Settings > General shows the rows of `PeepsSettings`, the one place for Peeps settings (later slices add rows there, not
+  another upstream line). Upstream's preload is untouched: a second sandboxed preload, written at each start to
+  `%APPDATA%\peeps\peeps\settings-bridge.js`, gives the app's own top-level page three calls that take at most one boolean.
+  The main process refuses any sender that is not the app's own window, top frame and origin.
+
+What it leans on upstream: `DesktopWindow.revealOrCreateMain`, `DesktopState.primaryBackendStartup` and `quitting`, the
+`server-runtime.json` file, the app's own-origin window, and that the main window is shown from `ready-to-show`.
+
 ## Hooks in upstream files (merge risk)
 
 The lines are listed with their reason and November churn in `peeps/scripts/check-hooks.ts`, which fails the daily
-merge gate and the PR check if one is missing. They do two things:
+merge gate and the PR check if one is missing. They do four things:
 
 - **Section and lists.** `Sidebar.tsx` and `useSidebarProjectGroups.ts` render the Bots section, keep bot folders out of
   the project list, and keep a bot's own chat and its scheduled runs out of the thread list. Only those are hidden: the
@@ -80,6 +116,9 @@ merge gate and the PR check if one is missing. They do two things:
   project, the start page, the palette and draft pickers, the keyboard shortcuts, deep links, the handoff chooser, and
   "new thread" from inside a bot's chat all go through `bots/botProjects.ts`. With only bots, T3 shows its usual
   "no projects" path. `useProjects()` itself is not filtered, because about 60 places look a project up by id.
+
+- **Window lifecycle.** `DesktopLifecycle.ts`: one import, one line before upstream's own rule for the last window.
+- **Settings.** `SettingsPanels.tsx`: one import, `<PeepsSettings />` at the top of General.
 
 Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.
