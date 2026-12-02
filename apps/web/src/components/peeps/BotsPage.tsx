@@ -11,7 +11,7 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 
 import { BotFace } from "./faces/BotFace";
 import { specFromName } from "./faces/faceSpec";
-import { BOT_MOOD_COPY, BOT_OFFLINE, BOT_READY } from "./bots/botCopy";
+import { botStatusLine, BOT_OFFLINE, BOT_READY } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 
@@ -114,9 +114,10 @@ function BotCard({ bot }: { readonly bot: PeepsBot }) {
                   : "text-muted-foreground",
             )}
           >
-            {thread !== null && mood !== "idle" && mood !== "offline"
-              ? m(BOT_MOOD_COPY[mood](thread.title))
-              : m(mood === "offline" ? BOT_OFFLINE : BOT_READY)}
+            {m(
+              botStatusLine(mood, thread, bot.file.mainThreadId) ??
+                (mood === "offline" ? BOT_OFFLINE : BOT_READY),
+            )}
           </span>
         </span>
       </Link>

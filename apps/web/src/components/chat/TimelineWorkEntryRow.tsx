@@ -60,6 +60,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentQuerySelector } from "../../state/query";
 import { workEntryDisplayLabel, workEntryReadOutput } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
+import * as peeps from "../peeps/messages/threadSend";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { FetchedToolOutput, V2ItemInspector } from "./V2ItemInspector";
@@ -96,7 +97,9 @@ export function useThreadReadTarget(
   sourceEnvironmentId: EnvironmentId,
   canNavigate: boolean,
 ) {
-  const target = threadReadTarget(entry.structuredPayload, sourceEnvironmentId);
+  const target =
+    threadReadTarget(entry.structuredPayload, sourceEnvironmentId) ??
+    peeps.threadSendTarget(entry.structuredPayload, sourceEnvironmentId);
   const ref = target?.ref ?? null;
   const remote = ref !== null && ref.environmentId !== sourceEnvironmentId;
   const connectionPhase = useAtomValue(
@@ -106,7 +109,8 @@ export function useThreadReadTarget(
     (environment) => environment?.connection.phase ?? null,
   );
   const connected = connectionPhase === "connected";
-  const shell = useThreadShell(canNavigate ? ref : null);
+  const namedShell = useThreadShell(canNavigate ? ref : null);
+  const shell = peeps.useBotNamedThread(namedShell, ref, entry, sourceEnvironmentId);
   const titles = useEnvironmentQuerySelector(
     canNavigate && ref && shell === null && (!remote || connected)
       ? orchestrationEnvironment.threadTitles({
@@ -167,6 +171,7 @@ export function threadReadLabel(
 ) {
   const status = target && threadReadStatus(label, entry, resolve);
   if (!target || !status) return null;
+  if (peeps.isThreadSend(entry)) return peeps.threadSendLabel(target, status, resolve);
   return {
     ...target,
     status,
@@ -223,6 +228,7 @@ export function ThreadReadLabel({
       params={{ environmentId: label.environmentId, threadId: label.threadId }}
     />
   );
+  if ("sends" in label) return <peeps.ThreadSendLabel {...{ label, linked, title }} />;
   return (
     <span className="flex min-w-0">
       {label.status === "completed" ? (

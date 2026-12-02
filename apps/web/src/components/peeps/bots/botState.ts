@@ -7,15 +7,20 @@ import { request } from "@t3tools/client-runtime/rpc";
 import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcQueryAtomFamily,
+  executeAtomQuery,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  EnvironmentAuthorizationError,
   ORCHESTRATION_V2_WS_METHODS,
+  ProjectReadFileError,
   WS_METHODS,
   type EnvironmentId,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -26,6 +31,7 @@ import { serverEnvironment } from "../../../state/server";
 import { environmentThreadShells } from "../../../state/threads";
 import { randomFaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, parseBotFile, type BotFile } from "./botFile";
+import { recallBotFile, rememberBotFile } from "./botFileMemory";
 import { resolveBotMood, type BotMoodResult } from "./botMood";
 import { botKey, botProjectKeysAtom, botProjectsAtom } from "./botProjects";
 import {
@@ -43,9 +49,9 @@ export interface PeepsBot {
   readonly projectId: ProjectId;
   readonly workspaceRoot: string;
   readonly file: BotFile;
-  /** False while `bot.json` has not been read yet (for example, the machine is offline). */
+  /** False while `bot.json` has not been read yet; `file` is then the last one read here, if any. */
   readonly loaded: boolean;
-  /** True when `bot.json` exists but could not be read; the bot page offers to repair it. */
+  /** True when the machine answered but `bot.json` is missing or makes no sense. */
   readonly broken: boolean;
 }
 
@@ -70,6 +76,25 @@ export function refreshBotFile(
   project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
 ): void {
   appAtomRegistry.refresh(botFileAtomFor(project));
+}
+
+const isProjectReadFileError = Schema.is(ProjectReadFileError);
+const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+
+/** Reads `bot.json` again and waits for it, so a page opened next starts from the new file. */
+export const readBotFileNow = (
+  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+) =>
+  executeAtomQuery(appAtomRegistry, botFileAtomFor(project), {
+    label: "Read bot file",
+    reportFailure: false,
+    refresh: true,
+  });
+
+/** The machine itself said no. A lost connection fails too, but that passes by itself. */
+export function machineRefused(result: AsyncResult.AsyncResult<unknown, unknown>): boolean {
+  const error = Option.getOrUndefined(AsyncResult.error(result));
+  return isProjectReadFileError(error) || isEnvironmentAuthorizationError(error);
 }
 
 const botsAtom = Atom.make((get): readonly PeepsBot[] =>
@@ -97,11 +122,22 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
         createdAt: project.createdAt,
       },
     });
-    if (read === null) return [placeholder(false)];
+    if (read === null) {
+      const broken = machineRefused(result);
+      const last = broken ? null : recallBotFile(base.key);
+      const file = last === null ? null : parseBotFile(last, randomFaceSpec);
+      return [
+        file === null
+          ? { ...placeholder(false), broken }
+          : { ...base, loaded: false, broken, file },
+      ];
+    }
     // A folder in the bots folder without bot.json is not a bot (yet).
     if (read.exists === false) return [];
     const file = parseBotFile(read.contents, randomFaceSpec);
-    return [file === null ? placeholder(true) : { ...base, loaded: true, broken: false, file }];
+    if (file === null) return [placeholder(true)];
+    rememberBotFile(base.key, read.contents);
+    return [{ ...base, loaded: true, broken: false, file }];
   }),
 ).pipe(Atom.withLabel("peeps:bots"));
 

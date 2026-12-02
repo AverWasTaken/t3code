@@ -174,6 +174,56 @@ export const HOOKS: readonly Hook[] = [
     line: "<PeepsSettings />",
     why: "renders it above Notifications (line 0)",
   },
+  {
+    file: "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+    line: 'import * as peeps from "../peeps/messages/threadSend";',
+    why: 'imports the names for "send to a thread" rows (file 12 days in Nov)',
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+    line: "peeps.threadSendTarget(entry.structuredPayload, sourceEnvironmentId);",
+    why: "send rows look up their thread like T3 read rows do",
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+    line: "const shell = peeps.useBotNamedThread(namedShell, ref, entry, sourceEnvironmentId);",
+    why: "a bot goes by its name in tool rows",
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+    line: "if (peeps.isThreadSend(entry)) return peeps.threadSendLabel(target, status, resolve);",
+    why: '"Sending a message to <name>" instead of "Sending to a T3 thread"',
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
+    line: 'if ("sends" in label) return <peeps.ThreadSendLabel {...{ label, linked, title }} />;',
+    why: "the same, with the name linked",
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+    line: 'import { BotSenderLine, useBotSender } from "../peeps/messages/BotSenderLine";',
+    why: "imports the sender line (file 14 days in Nov)",
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+    line: "const from = useBotSender(folded ? senderRef : null, ctx.threadRef, senderTitle, canOpenSender);",
+    why: "who sent a message into a bot chat",
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+    line: "<BotSenderLine from={from} />",
+    why: '"<thread> sent a message" above the message',
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+    line: 'label={from ? "" : senderLabel}',
+    why: "the folded message does not repeat the sender",
+  },
+  {
+    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
+    line: '"shrink-0 text-muted-foreground empty:hidden",',
+    why: "an empty label takes no room in the folded message",
+  },
 ];
 
 export function missingHooks(root: string): Hook[] {
