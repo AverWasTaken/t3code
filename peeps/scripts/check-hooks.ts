@@ -44,6 +44,81 @@ export const HOOKS: readonly Hook[] = [
     line: 'pathname === "/bots" ||',
     why: "makes /bots a sidebar utility page, like /workflows (6 days in Nov for the function)",
   },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: 'import { usePeepsBotFolders } from "./peeps/usePeepsBotFolders";',
+    why: "folder sidebar: gives visible threads in a bot folder a folder (file 26 of 30 days)",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "const botFolders = usePeepsBotFolders();",
+    why: "the folders for it (0 days)",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "...projectGroups.filter((project) => project.archived), ...botFolders]",
+    why: "adds them after the normal folders (0 days)",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "newThreadDisabled={projectGroups.length === 0}",
+    why: "bots only counts as no projects (0 days)",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "{projectGroups.length === 0 ? (",
+    why: 'bots only shows "No projects yet" (0 days)',
+  },
+  {
+    file: "apps/web/src/hooks/useHandleNewThread.ts",
+    line: "const projects = usePeepsVisibleProjects(useProjects());",
+    why: "the default project is never a bot (file 6 days, line 0)",
+  },
+  {
+    file: "apps/web/src/shortcuts/chatRouteCommands.ts",
+    line: "readPeepsVisibleProjects(),",
+    why: "keyboard new thread (file 9 days, line 0)",
+  },
+  {
+    file: "apps/web/src/lib/chatThreadActions.ts",
+    line: "if (context.activeThread && !isPeepsBotProject(context.activeThread)) {",
+    why: "new thread from a bot chat leaves the bot folder (file 1 day, line 0)",
+  },
+  {
+    file: "apps/web/src/lib/chatThreadActions.ts",
+    line: "if (context.activeDraftThread && !isPeepsBotProject(context.activeDraftThread)) {",
+    why: "same for a draft (line 0)",
+  },
+  {
+    file: "apps/web/src/components/CommandPaletteLookups.ts",
+    line: "const projects = usePeepsVisibleProjects(useProjects());",
+    why: "palette and draft pickers (file 2 days, line 0)",
+  },
+  {
+    file: "apps/web/src/components/CommandPalette.tsx",
+    line: "if (projects.some((project) => !isPeepsBotProject({ ...project, projectId: project.id }))) {",
+    why: "palette new thread action (file 23 days, line 0)",
+  },
+  {
+    file: "apps/web/src/routes/_chat.index.tsx",
+    line: "const projects = usePeepsVisibleProjects(useProjects());",
+    why: "start page (file 2 days, line 0)",
+  },
+  {
+    file: "apps/web/src/components/promptLinks/NewThreadLinkView.tsx",
+    line: "const visibleProjects = usePeepsVisibleProjects(projects);",
+    why: "deep link fallback (file 4 days, line 0)",
+  },
+  {
+    file: "apps/web/src/components/desktop/SnapShotCoordinator.tsx",
+    line: "!isPeepsBotProjectKey(projectKey)",
+    why: "a bot is never the last used project (file 5 days, line 1)",
+  },
+  {
+    file: "apps/web/src/components/chat/useHandoffProject.tsx",
+    line: "const projects = usePeepsVisibleProjects(useProjects());",
+    why: "handoff chooser (file 1 day, line 0)",
+  },
 ];
 
 export function missingHooks(root: string): Hook[] {
