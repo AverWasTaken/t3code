@@ -91,7 +91,10 @@ export class Git {
     // .repos is 24000 files of reference code nothing here builds
     await this.run(["sparse-checkout", "set", "--no-cone", "/*", "!/.repos/"], at);
     await this.run(["rev-parse", `refs/remotes/origin/${branch}`], at);
-    NodeFS.appendFileSync(NodePath.join(partial, ".git/info/exclude"), `/${BADGE_DIR}/version.json\n`);
+    NodeFS.appendFileSync(
+      NodePath.join(partial, ".git/info/exclude"),
+      `/${BADGE_DIR}/version.json\n`,
+    );
     NodeFS.renameSync(partial, appDir);
   }
 
@@ -173,8 +176,18 @@ export class Git {
     const before = await this.head();
     const indexed = await this.out(["ls-files", "--", "package.json"]);
     if (before !== undefined && indexed !== "") {
-      const raw = await this.out(["diff-tree", "-r", "--no-renames", "--raw", "-z", before, commit]);
-      const changed = [...raw.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) /g)].map((match) => match[1]);
+      const raw = await this.out([
+        "diff-tree",
+        "-r",
+        "--no-renames",
+        "--raw",
+        "-z",
+        before,
+        commit,
+      ]);
+      const changed = [...raw.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) /g)].map(
+        (match) => match[1],
+      );
       await this.#download(changed.filter((id) => id !== undefined));
     }
     await this.run(["checkout", "-q", "--detach", commit], { timeoutMs: 900_000 });
@@ -185,7 +198,8 @@ export class Git {
       input: missing,
       timeoutMs: 900_000,
     });
-    if ((await this.run(["ls-files", "-d", "-z"])) !== "") throw new Error("some files are missing");
+    if ((await this.run(["ls-files", "-d", "-z"])) !== "")
+      throw new Error("some files are missing");
   }
 
   /** Downloads the given blobs in one go. git by itself fetches them one at a time, slowly. */

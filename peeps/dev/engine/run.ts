@@ -26,7 +26,11 @@ export interface RunOptions {
 // children of a run that is still going, so quitting mid-install does not leave them behind
 const active = new Set<NodeChildProcess.ChildProcess>();
 
-export function run(command: string, args: readonly string[], options: RunOptions): Promise<string> {
+export function run(
+  command: string,
+  args: readonly string[],
+  options: RunOptions,
+): Promise<string> {
   const label = options.label ?? `${command} ${args[0] ?? ""}`;
   return new Promise((resolve, reject) => {
     const child = NodeChildProcess.spawn(command, args, {

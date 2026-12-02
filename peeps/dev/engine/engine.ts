@@ -279,7 +279,8 @@ async function install(commit: string, key: string) {
 const installKey = async (commit: string) =>
   `${await git.dependencyKey(commit)}/${process.platform}-${process.arch}`;
 
-const isInstalled = (key: string) => settings.installed === key && NodeFS.existsSync(app.electronPath());
+const isInstalled = (key: string) =>
+  settings.installed === key && NodeFS.existsSync(app.electronPath());
 
 // ---- which version is on screen
 
@@ -345,7 +346,11 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
     if (broken.length > 0) {
       await git.checkout(before);
       await showVersion(before);
-      return rejected(source, new Error(`these files do not compile: ${broken.join(", ")}`), options.asked);
+      return rejected(
+        source,
+        new Error(`these files do not compile: ${broken.join(", ")}`),
+        options.asked,
+      );
     }
     return true;
   }
@@ -536,7 +541,13 @@ async function copyMyBots() {
           ...[at("app/apps/server/dist/bin.mjs"), "project", "add", bot.path],
           ...["--title", bot.name, "--base-dir", HOME_DIR],
         ],
-        { cwd: HOME_DIR, env: toolEnv(), logFile: LOG_FILE, timeoutMs: 60_000, label: "adding a bot" },
+        {
+          cwd: HOME_DIR,
+          env: toolEnv(),
+          logFile: LOG_FILE,
+          timeoutMs: 60_000,
+          label: "adding a bot",
+        },
       );
     } catch (cause) {
       log(`could not add ${bot.folder}: ${String(cause)}`);
@@ -651,7 +662,12 @@ async function setUp() {
     await install(head, key);
   }
   await showVersion(head);
-  phase(status.phase === "setup" && status.step > 0 ? "setup" : "starting", "Opening Peeps Dev", 3, 5);
+  phase(
+    status.phase === "setup" && status.step > 0 ? "setup" : "starting",
+    "Opening Peeps Dev",
+    3,
+    5,
+  );
   await app.start(head);
   phase("running", "Running");
   await saveLauncher();

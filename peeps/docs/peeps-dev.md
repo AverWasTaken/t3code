@@ -4,12 +4,12 @@ Peeps Dev is the test copy for Windows in `peeps/dev/`. How to use it: [peeps/RE
 
 ## Parts
 
-| file                                        | does                                                                                                   |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `install.ps1`                               | downloads the launcher files, adds the Start Menu entries. Its file list must match `peeps/dev/`       |
-| `launcher.ps1`                              | the window. Starts the engine, shows `state/status.json`, sends commands as JSON lines on stdin        |
-| `engine/engine.ts`                          | set up, run, check the branch every 40 s, switch versions, copy bots                                   |
-| `engine/git.ts`                             | clone, build commits, checkout. `engine/app.ts` builds and runs the app                                |
+| file                                         | does                                                                                                      |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `install.ps1`                                | downloads the launcher files, adds the Start Menu entries. Its file list must match `peeps/dev/`          |
+| `launcher.ps1`                               | the window. Starts the engine, shows `state/status.json`, sends commands as JSON lines on stdin           |
+| `engine/engine.ts`                           | set up, run, check the branch every 40 s, switch versions, copy bots                                      |
+| `engine/git.ts`                              | clone, build commits, checkout. `engine/app.ts` builds and runs the app                                   |
 | `get-tools.ps1`, `stop.ps1`, `uninstall.ps1` | Node (nodejs.org, SHA-256 checked) and MinGit (pinned hash) when needed; end leftovers; remove everything |
 
 Everything lives in `%USERPROFILE%\peeps-dev` (code, tools, caches, logs), `%USERPROFILE%\.peeps-dev` (the home folder,

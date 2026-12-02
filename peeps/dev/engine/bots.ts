@@ -10,7 +10,8 @@ const BOT_FILE = "bot.json";
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 // a person can put anything in a skill folder
-const SECRET = /^\.env|\.(pem|key|pfx|p12|sqlite3?|db)$|^(id_rsa|id_ed25519|credentials|secrets?)\b/i;
+const SECRET =
+  /^\.env|\.(pem|key|pfx|p12|sqlite3?|db)$|^(id_rsa|id_ed25519|credentials|secrets?)\b/i;
 
 export interface BotCopy {
   readonly folder: string;

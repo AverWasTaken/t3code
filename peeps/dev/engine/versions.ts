@@ -33,15 +33,12 @@ export function parsePullRequests(json: unknown, repository: string): PullReques
       title?: unknown;
       head?: { ref?: unknown; repo?: { full_name?: unknown } | null };
     };
+    const { number, title } = pull;
+    const branch = pull.head?.ref;
     const from = pull.head?.repo?.full_name;
-    const ok =
-      typeof pull.number === "number" &&
-      typeof pull.title === "string" &&
-      typeof pull.head?.ref === "string" &&
-      typeof from === "string" &&
-      from.toLowerCase() === repository.toLowerCase();
-    if (!ok) return [];
-    return [{ number: pull.number, title: pull.title, branch: pull.head.ref } as PullRequest];
+    if (typeof number !== "number" || typeof title !== "string") return [];
+    if (typeof branch !== "string" || typeof from !== "string") return [];
+    return from.toLowerCase() === repository.toLowerCase() ? [{ number, title, branch }] : [];
   });
 }
 
