@@ -45,7 +45,7 @@ export interface PeepsBot {
   readonly file: BotFile;
   /** False while `bot.json` has not been read yet (for example, the machine is offline). */
   readonly loaded: boolean;
-  /** True when `bot.json` exists but could not be read; the bot page offers to repair it. */
+  /** True when the machine answered but `bot.json` is missing or makes no sense. */
   readonly broken: boolean;
 }
 
@@ -97,7 +97,8 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
         createdAt: project.createdAt,
       },
     });
-    if (read === null) return [placeholder(false)];
+    // Still asking, or the machine could not give the file. It keeps being asked.
+    if (read === null) return [{ ...placeholder(false), broken: AsyncResult.isFailure(result) }];
     // A folder in the bots folder without bot.json is not a bot (yet).
     if (read.exists === false) return [];
     const file = parseBotFile(read.contents, randomFaceSpec);

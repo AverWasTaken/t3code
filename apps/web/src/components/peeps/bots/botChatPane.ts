@@ -1,7 +1,7 @@
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 
 /** What the middle of a bot's page shows. */
-export type BotChatPane = "chat" | "loading" | "offline" | "start";
+export type BotChatPane = "chat" | "loading" | "offline" | "unreadable" | "start";
 
 export type BotConnection = "connected" | "connecting" | "away";
 
@@ -14,22 +14,23 @@ export function botConnection(
 }
 
 /**
- * A new chat is offered only when the machine itself says there is none: while it is away, or
- * bot.json has not been read, a missing chat means "not known here" and a second one would split it.
+ * A new chat is offered only when the machine itself says there is none. While it is away, or
+ * bot.json cannot be read, a missing chat means "not known here" and a second one would split it.
  */
 export function botChatPane(input: {
   readonly connection: BotConnection;
-  /** Whether bot.json has been read. */
-  readonly botLoaded: boolean;
+  readonly botFile: "reading" | "read" | "unreadable";
   readonly threadId: string | null;
   readonly isMain: boolean;
   /** Whether the thread is known here. A cached one opens even while the machine is away. */
   readonly threadKnown: boolean;
-  readonly threadListLoaded: boolean;
+  /** Whether the thread list is the machine's own right now, not a cached one. */
+  readonly threadListLive: boolean;
 }): BotChatPane {
   if (input.threadId !== null && input.threadKnown) return "chat";
   if (input.connection === "away") return "offline";
-  if (input.connection === "connecting" || !input.botLoaded) return "loading";
+  if (input.connection === "connecting") return "loading";
+  if (input.botFile !== "read") return input.botFile === "reading" ? "loading" : "unreadable";
   if (input.threadId === null) return "start";
-  return input.threadListLoaded && input.isMain ? "start" : "loading";
+  return input.threadListLive && input.isMain ? "start" : "loading";
 }

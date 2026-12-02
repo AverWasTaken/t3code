@@ -18,7 +18,7 @@ interface ToolEntry {
   readonly structuredPayload?: OrchestrationV2TurnItem | undefined;
 }
 
-/** The thread's shell, titled with the bot's name when the thread is a bot's. */
+/** For send rows, the thread's shell, titled with the bot's name when the thread is a bot's. */
 export function useBotNamedThread(
   shell: EnvironmentThreadShell | null,
   ref: ScopedThreadRef | null,
@@ -32,7 +32,8 @@ export function useBotNamedThread(
       ? null
       : { environmentId: sourceEnvironmentId, threadId: viewerThreadId },
   );
-  if (ref === null) return null;
+  // Read rows keep the title: which of a bot's threads was read is the point there.
+  if (ref === null || !isThreadSend(entry)) return shell;
   const bot = botNameFor(
     bots,
     { ...ref, projectId: shell?.projectId ?? null },

@@ -17,7 +17,7 @@ import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentIdentities } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
-import { useEnvironmentShellHasSnapshot } from "~/state/shell";
+import { useEnvironmentShellStatus } from "~/state/shell";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { threadEnvironment } from "~/state/threads";
@@ -62,6 +62,9 @@ const BOT_PAGE_COPY = {
   offlineTitle: (machine: string) => msg`${{ machine }} is offline`,
   offlineTitleUnnamed: msg("This bot's machine is offline"),
   offline: msg("Your chat is safe on that machine. It will open again once it's back online."),
+  unreadableTitle: msg("This bot's file can't be read"),
+  unreadable: (path: string) => msg`Check bot.json in ${{ path }}, then try again.`,
+  tryAgain: msg("Try again"),
   loadingChat: msg("Loading chat…"),
   backToChat: msg("Back to chat"),
   openFull: msg("Open full thread"),
@@ -233,18 +236,18 @@ function BotChat({
   const m = useMessages();
   const navigate = useNavigate();
   const shell = useQuietThreadShell(threadRef);
-  const threadListLoaded = useEnvironmentShellHasSnapshot(bot.environmentId);
+  const threadListLive = useEnvironmentShellStatus(bot.environmentId) === "live";
   const phase = useAtomValue(
     environmentPresentations.presentationAtom(bot.environmentId),
     (environment) => environment?.connection.phase ?? null,
   );
   const pane = botChatPane({
     connection: botConnection(phase),
-    botLoaded: bot.loaded,
+    botFile: bot.broken ? "unreadable" : bot.loaded ? "read" : "reading",
     threadId: threadRef?.threadId ?? null,
     isMain,
     threadKnown: shell !== null,
-    threadListLoaded,
+    threadListLive,
   });
   if (threadRef === null || pane !== "chat") {
     return pane === "start" ? (
@@ -264,6 +267,20 @@ function BotChat({
           </EmptyTitle>
           <EmptyDescription>{m(BOT_PAGE_COPY.offline)}</EmptyDescription>
         </EmptyHeader>
+      </Empty>
+    ) : pane === "unreadable" ? (
+      <Empty size="compact">
+        <EmptyHeader>
+          <EmptyTitle>{m(BOT_PAGE_COPY.unreadableTitle)}</EmptyTitle>
+          <EmptyDescription className="wrap-anywhere">
+            {m(BOT_PAGE_COPY.unreadable(bot.workspaceRoot))}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" onClick={() => refreshBotFile(bot)}>
+            {m(BOT_PAGE_COPY.tryAgain)}
+          </Button>
+        </EmptyContent>
       </Empty>
     ) : (
       <p className="p-4 text-sm text-muted-foreground" role="status">

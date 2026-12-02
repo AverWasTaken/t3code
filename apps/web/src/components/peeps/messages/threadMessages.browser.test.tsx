@@ -216,6 +216,14 @@ describe("a tool row that sends a message", () => {
     await vi.waitFor(() => expect(text(screen)).toContain(`${words} sunny`));
   });
 
+  it("leaves T3's read rows alone", async () => {
+    await using screen = await sentFrom("plain", {
+      toolName: "mcp__t3-code__t3_thread_read",
+      input: { threadId: "run-sunny" },
+    });
+    await expect.element(screen.getByRole("link", { name: "Morning summary" })).toBeVisible();
+  });
+
   it("gives a plain thread its title and its link", async () => {
     await using screen = await sentFrom("plain", { input: { threadId: "other" } });
     await expect

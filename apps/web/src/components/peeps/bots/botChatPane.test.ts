@@ -4,11 +4,11 @@ import { botChatPane, botConnection } from "./botChatPane";
 
 const ready = {
   connection: "connected" as const,
-  botLoaded: true,
+  botFile: "read" as const,
   threadId: "main",
   isMain: true,
   threadKnown: true,
-  threadListLoaded: true,
+  threadListLive: true,
 };
 
 describe("botChatPane", () => {
@@ -25,9 +25,9 @@ describe("botChatPane", () => {
   it("says offline after a reload with the machine away", () => {
     const away = { ...ready, connection: "away" as const, threadKnown: false };
     expect(botChatPane(away)).toBe("offline");
-    expect(botChatPane({ ...away, threadListLoaded: false })).toBe("offline");
+    expect(botChatPane({ ...away, threadListLive: false })).toBe("offline");
     // bot.json could not be read either, so the chat's id is not known.
-    expect(botChatPane({ ...away, botLoaded: false, threadId: null })).toBe("offline");
+    expect(botChatPane({ ...away, botFile: "reading" as const, threadId: null })).toBe("offline");
   });
 
   it("does not say offline while the first connection is still being made", () => {
@@ -38,13 +38,27 @@ describe("botChatPane", () => {
     expect(botConnection("connected")).toBe("connected");
     const starting = { ...ready, connection: "connecting" as const, threadKnown: false };
     expect(botChatPane(starting)).toBe("loading");
-    expect(botChatPane({ ...starting, botLoaded: false, threadId: null })).toBe("loading");
+    expect(botChatPane({ ...starting, botFile: "reading" as const, threadId: null })).toBe(
+      "loading",
+    );
+  });
+
+  it("never offers a new chat over a bot.json it cannot read", () => {
+    const unreadable = {
+      ...ready,
+      botFile: "unreadable" as const,
+      threadId: null,
+      threadKnown: false,
+    };
+    expect(botChatPane(unreadable)).toBe("unreadable");
+    expect(botChatPane({ ...unreadable, connection: "away" })).toBe("offline");
+    expect(botChatPane({ ...unreadable, connection: "connecting" })).toBe("loading");
   });
 
   it("waits for bot.json and the thread list", () => {
-    const unread = { ...ready, botLoaded: false, threadId: null, threadKnown: false };
+    const unread = { ...ready, botFile: "reading" as const, threadId: null, threadKnown: false };
     expect(botChatPane(unread)).toBe("loading");
-    expect(botChatPane({ ...ready, threadKnown: false, threadListLoaded: false })).toBe("loading");
+    expect(botChatPane({ ...ready, threadKnown: false, threadListLive: false })).toBe("loading");
     expect(botChatPane({ ...ready, isMain: false, threadKnown: false })).toBe("loading");
   });
 });
