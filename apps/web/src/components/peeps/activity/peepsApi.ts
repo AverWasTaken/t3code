@@ -29,6 +29,7 @@ export const ActivityAnswer = Schema.Union([
   Schema.Struct({
     ...Ours,
     state: Schema.Literal("ready"),
+    counts: Schema.Boolean,
     items: Schema.Array(ActivityItem),
     next: Schema.NullOr(Schema.Number),
   }),
@@ -113,7 +114,7 @@ const get = <A>(path: string, decode: (body: unknown) => Effect.Effect<A, Schema
 const botPath = (projectId: ProjectId, part: string) =>
   `/api/peeps/bots/${encodeURIComponent(projectId)}/${part}`;
 
-const PAGE = 30;
+const PAGE = 100;
 
 export const botActivityQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
   label: "peeps:bot-activity",

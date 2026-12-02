@@ -61,7 +61,7 @@ const show = (page: unknown, options: { connected?: boolean } = {}) => {
 };
 
 const ready = (items: unknown[], next: number | null = null) =>
-  AsyncResult.success({ peeps: 1, state: "ready", items, next });
+  AsyncResult.success({ peeps: 1, state: "ready", counts: true, items, next });
 const refused = {
   id: 2,
   at: "2026-12-02T10:00:00.000Z",
@@ -72,9 +72,30 @@ const refused = {
 
 it("lists what happened, says why not, and opens the chat", async () => {
   await using screen = await show(ready([refused]));
-  await expect.element(screen.getByText("Because another chat wrote into it.")).toBeVisible();
+  await expect
+    .element(
+      screen.getByText(
+        "Because another chat wrote into this chat. Works again after your next message.",
+      ),
+    )
+    .toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /Do this for me/ }));
   expect(state.opened).toEqual(["thread:other"]);
+});
+
+it("joins what repeats, and says when the folder moved", async () => {
+  const again = { ...refused, id: 1, at: "2026-12-02T09:00:00.000Z" };
+  await using screen = await show(
+    AsyncResult.success({
+      peeps: 1,
+      state: "ready",
+      counts: false,
+      items: [refused, again],
+      next: null,
+    }),
+  );
+  await expect.element(screen.getByText(/2 times/)).toBeVisible();
+  await expect.element(screen.getByText(/don't work in any/)).toBeVisible();
 });
 
 it("shows older pages one at a time", async () => {
@@ -140,5 +161,7 @@ it("tells under Advanced which chats count, and why not", async () => {
   });
   await using screen = await show(ready([]));
   await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
-  await expect.element(screen.getByText("Doesn't count: you didn't start the chat")).toBeVisible();
+  await expect
+    .element(screen.getByText("Doesn't work here: you didn't start the chat"))
+    .toBeVisible();
 });

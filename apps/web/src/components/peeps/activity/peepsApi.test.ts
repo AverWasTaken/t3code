@@ -30,7 +30,7 @@ describe("what a machine answers", () => {
         kind: "bot.noticed",
         result: "ok",
       };
-      const body = { peeps: 1, state: "ready", items: [item], next: null } as const;
+      const body = { peeps: 1, state: "ready", counts: true, items: [item], next: null } as const;
       assert.deepEqual(yield* answerTo(200, body), body);
     }),
   );

@@ -4,20 +4,32 @@ import { msg } from "gt-react";
 export const REFUSAL_WORDS = {
   moved: msg("the bot's folder changed"),
   "thread-gone": msg("the chat is archived or deleted"),
-  subagent: msg("it's a helper's chat, not the bot's own"),
+  subagent: msg("this is a helper's chat, not the bot's own"),
   "not-started-by-you": msg("you didn't start the chat"),
   "from-another-machine": msg("another machine started the chat"),
   "shared-with-guests": msg("the chat is shared with guests"),
-  "schedule-not-trusted": msg("it was started by a schedule you haven't confirmed"),
+  "schedule-not-trusted": msg("a schedule you haven't confirmed started this chat's work"),
   "no-running-turn": msg("the bot was not working at that moment"),
-  "another-agent-wrote": msg("another chat wrote into it"),
-  "queue-edited-by-agent": msg("another chat edited a waiting message"),
-  "answered-by-agent": msg("another chat answered a question"),
-  "merged-by-agent": msg("another chat was merged into it, not by you"),
-  "pull-request-watch": msg("a pull request update started it"),
-  "continues-other-work": msg("it continued work you may not have started"),
+  "another-agent-wrote": msg("another chat wrote into this chat"),
+  "queue-edited-by-agent": msg("another chat edited a message waiting in this chat"),
+  "answered-by-agent": msg("another chat answered a question in this chat"),
+  "merged-by-agent": msg("another chat was merged into this chat, not by you"),
+  "pull-request-watch": msg("a pull request update started this chat's work"),
+  "continues-other-work": msg("this chat continued work you may not have started"),
   unreadable: msg("Peeps could not check the chat"),
 } as const;
+
+/** Only the owner can put these right, so they stand out. */
+export const NEEDS_OWNER: ReadonlySet<string> = new Set(["moved", "unreadable"]);
+
+/** Over with the owner's next message. */
+export const ENDS_WITH_NEXT_MESSAGE: ReadonlySet<string> = new Set([
+  "another-agent-wrote",
+  "queue-edited-by-agent",
+  "answered-by-agent",
+  "merged-by-agent",
+  "pull-request-watch",
+]);
 
 export const refusalWords = (why: string) =>
   why in REFUSAL_WORDS
@@ -39,10 +51,13 @@ export const activityLine = (item: { readonly kind: string; readonly result: str
 
 export const ACTIVITY_COPY = {
   intro: (bot: string) =>
-    msg`What ${{ bot }} does with Peeps' own tools. What it does in a chat is in that chat.`,
+    msg`What ${{ bot }} does with bot tools, such as looking up your other bots. Everything else is in its chats.`,
   empty: msg("Nothing yet."),
   loading: msg("Loading…"),
   offline: msg("This machine is offline, so activity can't be shown."),
+  offlineEmpty: msg("This machine is offline. Nothing was listed when it was last seen."),
+  again: msg("Works again after your next message."),
+  times: (count: number) => msg`${{ count }} times`,
   offlineOld: msg("This machine is offline. This is the last known activity."),
   older: msg(
     "This machine is running an older version that doesn't keep activity. Update it to see activity here.",
@@ -59,16 +74,16 @@ export const ACTIVITY_COPY = {
   tryAgain: msg("Try again"),
   more: msg("Show older"),
   openChat: (title: string) => msg`Open “${{ title }}”`,
-  inMainChat: msg("In the main chat"),
+  inMainChat: msg("Open main chat"),
   mainChat: msg({ context: "the bot's own chat thread" })`Main chat`,
   because: (why: string) => msg`Because ${{ why }}.`,
   advanced: msg("Advanced"),
-  chats: msg("Which chats count as this bot"),
-  chatsHint: msg(
-    "Bot tools only work in chats that count, and only while nobody else writes into them. Checked by the machine each time.",
-  ),
-  counts: msg("Counts"),
-  countsNot: (why: string) => msg`Doesn't count: ${{ why }}`,
+  chats: msg("Chats where bot tools work"),
+  chatsHint: msg("Bot tools only work in chats you started, and stop if another chat writes in."),
+  counts: msg("Works here"),
+  countsNot: (why: string) => msg`Doesn't work here: ${{ why }}`,
   noChats: msg("No chats yet."),
-  moved: msg("This bot's folder is not the one Peeps first saw, so none of its chats count."),
+  moved: msg(
+    "This bot's folder is not the one Peeps first saw, so bot tools don't work in any of its chats.",
+  ),
 } as const;

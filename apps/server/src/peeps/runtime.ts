@@ -310,13 +310,15 @@ const make = Effect.gen(function* () {
       return result;
     }),
 
-    activityOf: (
+    activityOf: Effect.fn("Peeps.activityOf")(function* (
       project: Upstream.Project,
       options: { readonly before: number | null; readonly limit: number },
-    ) =>
-      look({ items: [], next: null } as ReturnType<typeof Audit.page>, (db) =>
+    ) {
+      const page = yield* look({ items: [], next: null } as ReturnType<typeof Audit.page>, (db) =>
         Audit.page(db, project.id, options),
-      ),
+      );
+      return { ...page, counts: yield* identity.isBot(project) };
+    }),
   };
 });
 

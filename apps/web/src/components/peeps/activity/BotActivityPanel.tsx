@@ -11,8 +11,18 @@ import { Button } from "~/components/ui/button";
 
 import { BotAdvanced } from "../bots/BotPanelSection";
 import { useBotThreads, type PeepsBot } from "../bots/botState";
-import { ACTIVITY_COPY, activityLine, refusalWords } from "./activityCopy";
+import {
+  ACTIVITY_COPY,
+  activityLine,
+  ENDS_WITH_NEXT_MESSAGE,
+  NEEDS_OWNER,
+  refusalWords,
+} from "./activityCopy";
+import { joinRepeats } from "./joinRepeats";
 import { botActivityQuery, botIdentityQuery, type ActivityItem } from "./peepsApi";
+
+/** Half of what one request brings. */
+const SHOWN = 50;
 
 /** What a bot did with Peeps' own tools, newest first. Read from the machine the bot lives on. */
 export function BotActivityPanel({
@@ -33,7 +43,9 @@ export function BotActivityPanel({
   const answered = AsyncResult.getOrElse(newest, () => null)?.state === "ready";
   return (
     <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">{m(ACTIVITY_COPY.intro(bot.file.name))}</p>
+      {answered ? (
+        <p className="text-xs text-muted-foreground">{m(ACTIVITY_COPY.intro(bot.file.name))}</p>
+      ) : null}
       <ActivityPage bot={bot} before={null} connected={connected} onOpenThread={onOpenThread} />
       {connected && answered ? <Chats bot={bot} onOpenThread={onOpenThread} /> : null}
     </div>
@@ -67,7 +79,8 @@ function ActivityPage({
   });
   const result = useAtomValue(query);
   const refresh = useAtomRefresh(query);
-  const [older, setOlder] = useState(false);
+  // Kept from the click on, so a new line on top does not move the pages below it.
+  const [olderThan, setOlderThan] = useState<number | null>(null);
   const answer = AsyncResult.getOrElse(result, () => null);
 
   if (answer === null) {
@@ -91,23 +104,33 @@ function ActivityPage({
     case "ready":
       break;
   }
+  // More is fetched than shown, so lines that new ones push down stay listed above the older page.
+  const items =
+    olderThan === null
+      ? answer.items.slice(0, SHOWN)
+      : answer.items.filter((item) => item.id >= olderThan);
+  const last = answer.items.length > SHOWN ? answer.items[SHOWN - 1]!.id : answer.next;
+  const empty = answer.items.length === 0 && before === null;
   return (
     <>
-      {!connected && before === null ? <Note>{m(ACTIVITY_COPY.offlineOld)}</Note> : null}
-      {answer.items.length === 0 && before === null ? (
-        <p className="text-sm">{m(ACTIVITY_COPY.empty)}</p>
+      {answer.counts || before !== null ? null : <Note alert>{m(ACTIVITY_COPY.moved)}</Note>}
+      {empty ? (
+        <Note>{m(connected ? ACTIVITY_COPY.empty : ACTIVITY_COPY.offlineEmpty)}</Note>
       ) : (
-        <ActivityLines bot={bot} items={answer.items} onOpenThread={onOpenThread} />
+        <>
+          {connected || before !== null ? null : <Note>{m(ACTIVITY_COPY.offlineOld)}</Note>}
+          <ActivityLines bot={bot} items={items} onOpenThread={onOpenThread} />
+        </>
       )}
-      {answer.next === null ? null : older ? (
+      {olderThan !== null ? (
         <ActivityPage
           bot={bot}
-          before={answer.next}
+          before={olderThan}
           connected={connected}
           onOpenThread={onOpenThread}
         />
-      ) : (
-        <Button size="xs" variant="ghost" disabled={!connected} onClick={() => setOlder(true)}>
+      ) : last === null ? null : (
+        <Button size="xs" variant="ghost" disabled={!connected} onClick={() => setOlderThan(last)}>
           {m(ACTIVITY_COPY.more)}
         </Button>
       )}
@@ -142,13 +165,20 @@ function ActivityLines({
   const now = Date.parse(`${nowMinute}:00.000Z`);
   return (
     <ul className="divide-y rounded-lg border bg-card">
-      {items.map((item) => {
+      {joinRepeats(items).map(({ item, times }) => {
         const thread = threads.find((candidate) => candidate.id === item.threadId);
-        const refused = item.kind === "bot.refused";
         return (
           <li key={item.id} className="space-y-0.5 px-3 py-2">
             <div className="flex items-baseline gap-2">
-              <p className="min-w-0 flex-1 break-words text-sm">{m(activityLine(item))}</p>
+              <p className="min-w-0 flex-1 break-words text-sm">
+                {m(activityLine(item))}
+                {times === 1 ? null : (
+                  <span className="text-muted-foreground">
+                    {" · "}
+                    {m(ACTIVITY_COPY.times(times))}
+                  </span>
+                )}
+              </p>
               <time
                 dateTime={item.at}
                 className="shrink-0 text-xs tabular-nums text-muted-foreground"
@@ -156,15 +186,22 @@ function ActivityLines({
                 {formatRelativeTimeLabel(item.at, now, m)}
               </time>
             </div>
-            {refused ? (
-              <p className="text-xs text-warning-foreground">
+            {item.kind === "bot.refused" ? (
+              <p
+                className={
+                  NEEDS_OWNER.has(item.result)
+                    ? "text-xs text-warning-foreground"
+                    : "text-xs text-muted-foreground"
+                }
+              >
                 {m(ACTIVITY_COPY.because(m(refusalWords(item.result))))}
+                {ENDS_WITH_NEXT_MESSAGE.has(item.result) ? ` ${m(ACTIVITY_COPY.again)}` : null}
               </p>
             ) : null}
             {thread === undefined ? null : (
               <button
                 type="button"
-                className="block max-w-full cursor-pointer truncate text-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="block max-w-full cursor-pointer truncate text-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground pointer-coarse:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => onOpenThread(thread.id)}
               >
                 {m(
@@ -222,15 +259,21 @@ function ChatList({
   }
   // The list above already says why there is nothing to show.
   if (answer.state !== "ready") return <Note>{m(ACTIVITY_COPY.failed)}</Note>;
-  const known = answer.chats.flatMap((chat) => {
-    const thread = threads.find((candidate) => candidate.id === chat.threadId);
-    return thread === undefined ? [] : [{ ...chat, thread }];
-  });
+  const isMain = (id: string) => id === bot.file.mainThreadId;
+  const known = answer.chats
+    .flatMap((chat) => {
+      const thread = threads.find((candidate) => candidate.id === chat.threadId);
+      return thread === undefined ? [] : [{ ...chat, thread }];
+    })
+    .toSorted(
+      (a, b) =>
+        Number(b.counts) - Number(a.counts) ||
+        Number(isMain(b.thread.id)) - Number(isMain(a.thread.id)),
+    );
   return (
     <section className="space-y-2">
       <h3 className="text-sm font-medium">{m(ACTIVITY_COPY.chats)}</h3>
       <p className="text-xs text-muted-foreground">{m(ACTIVITY_COPY.chatsHint)}</p>
-      {answer.counts ? null : <Note alert>{m(ACTIVITY_COPY.moved)}</Note>}
       {known.length === 0 ? (
         <p className="text-xs text-muted-foreground">{m(ACTIVITY_COPY.noChats)}</p>
       ) : (
@@ -239,10 +282,10 @@ function ChatList({
             <li key={thread.id} className="space-y-0.5 px-3 py-2">
               <button
                 type="button"
-                className="block max-w-full cursor-pointer truncate text-start text-sm underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="block max-w-full cursor-pointer truncate text-start text-sm underline-offset-2 hover:underline pointer-coarse:min-h-11 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => onOpenThread(thread.id)}
               >
-                {thread.id === bot.file.mainThreadId ? m(ACTIVITY_COPY.mainChat) : thread.title}
+                {isMain(thread.id) ? m(ACTIVITY_COPY.mainChat) : thread.title}
               </button>
               <p className="text-xs text-muted-foreground">
                 {m(

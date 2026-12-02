@@ -39,7 +39,7 @@ const layerRuntime = Layer.mock(PeepsRuntime)({
     Effect.suspend(() => {
       asked.push(JSON.stringify(options));
       return database === "ready"
-        ? Effect.succeed({ items: [], next: null })
+        ? Effect.succeed({ items: [], next: null, counts: true })
         : Effect.fail(new PeepsDatabaseError({ problem: "newer", detail: "/home/a secret path" }));
     }),
   identityOf: () =>
@@ -184,7 +184,13 @@ it.live("answers for bots only, never cached, and says nothing about the machine
       assert.equal(ready.status, 200);
       assert.equal(ready.headers.get("cache-control"), "no-store");
       assert.equal(ready.headers.get("x-content-type-options"), "nosniff");
-      assert.deepEqual(yield* body(ready), { peeps: 1, state: "ready", items: [], next: null });
+      assert.deepEqual(yield* body(ready), {
+        peeps: 1,
+        state: "ready",
+        items: [],
+        next: null,
+        counts: true,
+      });
       assert.equal(asked.at(-1), JSON.stringify({ before: 12, limit: 5 }));
       yield* ask(`${PATH}/activity?limit=1e9&before='%3BDROP%20TABLE%20audit`);
       assert.equal(asked.at(-1), JSON.stringify({ before: null, limit: 100 }));

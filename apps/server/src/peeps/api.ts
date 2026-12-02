@@ -77,7 +77,7 @@ const routes = (runtime: Runtime) =>
         })
         .pipe(
           Effect.map((found) => json({ state: "ready", ...found })),
-          Effect.catch(unavailable),
+          Effect.catchTags({ PeepsDatabaseError: unavailable }),
         ),
     ),
     botRoute(runtime, "/api/peeps/bots/:projectId/identity", (project) =>
