@@ -15,22 +15,26 @@ type Range = readonly [min: number, max: number];
 
 const BLINK: Range = [2800, 6800];
 const CUES: Record<FaceMood, Partial<Record<FaceCue, Range>>> = {
-  idle: { blink: BLINK, glance: [2200, 5600] },
+  idle: { blink: BLINK, glance: [4000, 8000] },
   thinking: { blink: BLINK, drift: [2600, 5000] },
-  working: { blink: BLINK, scan: [2300, 2700] },
+  working: { blink: BLINK, scan: [4000, 6000] },
   needsYou: { blink: [4200, 8200], hop: [2250, 2550] },
   done: {},
   stuck: { blink: BLINK },
   offline: {},
 };
 // Sidebar-size faces read and hop less often, so a column of busy or waiting bots stays calm.
-const SMALL_SCAN: Range = [4600, 5400];
+const SMALL_SCAN: Range = [6000, 8000];
 const SMALL_HOP: Range = [4500, 5500];
 
-/** Recurring cues for a mood. None when motion is off (reduced motion, still, hidden). */
-export function faceCues(mood: FaceMood, motion: boolean): FaceCue[] {
+/**
+ * Recurring cues for a mood. None when motion is off (reduced motion, still, hidden).
+ * Faces at 44 px and under never glance: at that size it reads as jitter.
+ */
+export function faceCues(mood: FaceMood, lod: FaceLod, motion: boolean): FaceCue[] {
   if (!motion) return [];
-  return Object.keys(CUES[mood]) as FaceCue[];
+  const cues = Object.keys(CUES[mood]) as FaceCue[];
+  return lod < 2 ? cues.filter((cue) => cue !== "glance") : cues;
 }
 
 /** Milliseconds until the next cue of this kind, drawn from the face's own seeded stream. */
@@ -233,10 +237,20 @@ export class FaceMotion {
     return at === Infinity ? null : at;
   }
 
-  /** Starts every cue that is due. Returns the cues it started. */
-  fire(now: number): FaceCue[] {
+  /**
+   * Starts every cue that is due. Returns the cues it started. With `allowed` false (the page
+   * is at its motion budget) the due cues are skipped and rescheduled instead.
+   */
+  fire(now: number, allowed = true): FaceCue[] {
     const input = this.input;
     if (!input || !this.motion) return [];
+    if (!allowed) {
+      if (this.queuedBlink !== null && this.queuedBlink <= now) this.queuedBlink = null;
+      for (const [cue, at] of this.next) {
+        if (at <= now) this.next.set(cue, now + cueDelay(cue, input.mood, input.lod, this.rand));
+      }
+      return [];
+    }
     const started: FaceCue[] = [];
     if (this.queuedBlink !== null && this.queuedBlink <= now) {
       this.queuedBlink = null;
@@ -415,9 +429,42 @@ export class FaceMotion {
     this.queuedBlink = null;
     const input = this.input;
     if (!input) return;
-    for (const cue of faceCues(input.mood, this.motion)) {
+    for (const cue of faceCues(input.mood, input.lod, this.motion)) {
       if (cue === "blink" && input.pose.eyes !== "open" && input.pose.eyes !== "worried") continue;
       this.next.set(cue, now + cueDelay(cue, input.mood, input.lod, this.rand));
     }
+  }
+}
+
+const MOTION_CAP = 2;
+const QUIET_RATIO = 4;
+const JOIN_MS = 250;
+
+/**
+ * Page-wide motion budget for cues. At most MOTION_CAP faces tween at once, cues landing
+ * together share one burst, and after a burst the page stays still for QUIET_RATIO times as
+ * long, so cue-driven frames stay under 1 / (1 + QUIET_RATIO) of the time however many faces
+ * are on screen. Mood changes bypass it; they are rare and carry meaning.
+ */
+export class MotionBudget {
+  private burstAt: number | null = null;
+  private lastBurstMs = 0;
+  private quietAt = -Infinity;
+
+  canStart(now: number, running: number): boolean {
+    if (running >= MOTION_CAP) return false;
+    if (this.burstAt !== null) return now - this.burstAt <= JOIN_MS;
+    return now - this.quietAt >= this.lastBurstMs * QUIET_RATIO;
+  }
+
+  burstStarted(now: number) {
+    this.burstAt ??= now;
+  }
+
+  burstEnded(now: number) {
+    if (this.burstAt === null) return;
+    this.lastBurstMs = now - this.burstAt;
+    this.quietAt = now;
+    this.burstAt = null;
   }
 }

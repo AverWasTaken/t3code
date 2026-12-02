@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cueDelay, faceCues, FaceMotion, moodChangeActions, type FaceFrame } from "./faceMotion";
+import {
+  cueDelay,
+  faceCues,
+  FaceMotion,
+  moodChangeActions,
+  MotionBudget,
+  type FaceFrame,
+} from "./faceMotion";
 import {
   FACE_MOODS,
   faceGeometry,
@@ -24,7 +31,8 @@ function run(motion: FaceMotion, from: number, until: number, active: boolean) {
   const cues: Array<{ t: number; cue: string }> = [];
   let t = from;
   let running = active;
-  while (t < until) {
+  // A tween still running at `until` plays out, so every run ends at rest.
+  while (t < until || running) {
     if (running) {
       t += FRAME_MS;
       const frame = motion.frame(t);
@@ -42,8 +50,8 @@ function run(motion: FaceMotion, from: number, until: number, active: boolean) {
   return { frames, cues };
 }
 
-function startedFace(mood: FaceMood, lod: FaceLod = 2, motion = true) {
-  const face = new FaceMotion(7);
+function startedFace(mood: FaceMood, lod: FaceLod = 2, motion = true, seed = 7) {
+  const face = new FaceMotion(seed);
   face.setPose(input(mood, lod), 0, motion);
   return face;
 }
@@ -72,21 +80,33 @@ describe("face cues", () => {
     }
   });
 
-  it("reads half as often at sidebar size", () => {
+  it("reads every 4-6 s when big and every 6-8 s at sidebar size", () => {
     const r = rng(3);
-    const big = cueDelay("scan", "working", 2, r);
-    const small = cueDelay("scan", "working", 1, r);
-    expect(big).toBeGreaterThanOrEqual(2300);
-    expect(big).toBeLessThanOrEqual(2700);
-    expect(small).toBeGreaterThanOrEqual(4600);
-    expect(small).toBeLessThanOrEqual(5400);
+    for (let i = 0; i < 200; i++) {
+      const big = cueDelay("scan", "working", 2, r);
+      expect(big).toBeGreaterThanOrEqual(4000);
+      expect(big).toBeLessThanOrEqual(6000);
+      const small = cueDelay("scan", "working", 1, r);
+      expect(small).toBeGreaterThanOrEqual(6000);
+      expect(small).toBeLessThanOrEqual(8000);
+      const glance = cueDelay("glance", "idle", 2, r);
+      expect(glance).toBeGreaterThanOrEqual(4000);
+      expect(glance).toBeLessThanOrEqual(8000);
+    }
   });
 
   it("plans nothing for reduced motion, offline or done", () => {
-    for (const mood of FACE_MOODS) expect(faceCues(mood, false)).toEqual([]);
-    expect(faceCues("offline", true)).toEqual([]);
-    expect(faceCues("done", true)).toEqual([]);
-    expect(faceCues("idle", true)).toEqual(["blink", "glance"]);
+    for (const mood of FACE_MOODS) expect(faceCues(mood, 2, false)).toEqual([]);
+    expect(faceCues("offline", 2, true)).toEqual([]);
+    expect(faceCues("done", 2, true)).toEqual([]);
+    expect(faceCues("idle", 2, true)).toEqual(["blink", "glance"]);
+  });
+
+  it("never glances at 44 px and under", () => {
+    expect(faceCues("idle", 1, true)).toEqual(["blink"]);
+    expect(faceCues("idle", 0, true)).toEqual(["blink"]);
+    const { cues } = run(startedFace("idle", 1), 0, 60_000, false);
+    expect(cues.some((c) => c.cue === "glance")).toBe(false);
   });
 
   it("morphs on a mood change and hops or shakes only into done and stuck", () => {
@@ -180,5 +200,65 @@ describe("FaceMotion", () => {
     face.setMotion(false, 216);
     expect(face.frame(232)).toMatchObject({ active: false, body: { ty: 0 }, gaze: [0, -0.2] });
     expect(face.nextAt()).toBeNull();
+  });
+});
+
+describe("MotionBudget", () => {
+  it("lets at most two faces tween at once", () => {
+    const budget = new MotionBudget();
+    expect(budget.canStart(0, 0)).toBe(true);
+    budget.burstStarted(0);
+    expect(budget.canStart(0, 1)).toBe(true);
+    expect(budget.canStart(0, 2)).toBe(false);
+  });
+
+  it("lets cues join a burst only as it starts", () => {
+    const budget = new MotionBudget();
+    budget.burstStarted(1000);
+    expect(budget.canStart(1200, 1)).toBe(true);
+    expect(budget.canStart(1400, 1)).toBe(false);
+  });
+
+  it("keeps the page still four times as long as the last burst", () => {
+    const budget = new MotionBudget();
+    budget.burstStarted(0);
+    budget.burstEnded(1000);
+    expect(budget.canStart(4900, 0)).toBe(false);
+    expect(budget.canStart(5000, 0)).toBe(true);
+  });
+
+  it("skips and reschedules a cue the budget refuses", () => {
+    const face = startedFace("idle");
+    const due = face.nextAt() ?? 0;
+    expect(face.fire(due, false)).toEqual([]);
+    expect(face.frame(due + 16).active).toBe(false);
+    expect(face.nextAt()).toBeGreaterThan(due);
+  });
+
+  it("holds a page of faces under a fifth of frames", () => {
+    const budget = new MotionBudget();
+    const faces = [
+      ...Array.from({ length: 3 }, (_, i) => startedFace("working", 2, true, i + 1)),
+      ...Array.from({ length: 3 }, (_, i) => startedFace("working", 1, true, i + 11)),
+      ...Array.from({ length: 8 }, (_, i) => startedFace("idle", 1, true, i + 21)),
+    ];
+    const running = new Set<FaceMotion>();
+    let frames = 0;
+    for (let t = 0; t < 60_000; t += FRAME_MS) {
+      for (const face of faces) {
+        const at = face.nextAt();
+        if (at === null || at > t) continue;
+        const allowed = budget.canStart(t, running.size) || running.has(face);
+        if (face.fire(t, allowed).length > 0) {
+          if (running.size === 0) budget.burstStarted(t);
+          running.add(face);
+        }
+      }
+      if (running.size === 0) continue;
+      frames++;
+      for (const face of running) if (!face.frame(t + FRAME_MS).active) running.delete(face);
+      if (running.size === 0) budget.burstEnded(t + FRAME_MS);
+    }
+    expect(frames / (60_000 / FRAME_MS)).toBeLessThan(0.2);
   });
 });

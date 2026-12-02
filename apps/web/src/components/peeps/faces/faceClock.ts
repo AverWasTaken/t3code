@@ -8,7 +8,7 @@ import {
   type FaceGeometry,
   type FaceMood,
 } from "./faceSpec";
-import { FaceMotion, type FaceFrame } from "./faceMotion";
+import { FaceMotion, MotionBudget, type FaceFrame } from "./faceMotion";
 
 export interface FaceMotionInput {
   geometry: FaceGeometry;
@@ -48,6 +48,7 @@ let timerId: ReturnType<typeof setTimeout> | undefined;
 let timerAt = Infinity;
 let frameCount = 0;
 let instances = 0;
+let budget = new MotionBudget();
 
 const now = () => performance.now();
 const pageVisible = () => document.visibilityState !== "hidden";
@@ -99,17 +100,27 @@ function tick() {
   for (const face of faces) {
     if (!face.running) continue;
     const frame = face.motion.frame(t);
-    // Faces at 24 px and under paint every other frame; the last frame always lands.
-    if (!frame.active || face.geometry?.lod !== 0 || frameCount % 2 === 0) draw(face, frame);
+    // Faces at 44 px and under paint every other frame; the last frame always lands.
+    if (!frame.active || face.geometry?.lod === 2 || frameCount % 2 === 0) draw(face, frame);
     face.running = frame.active;
     more ||= frame.active;
   }
   if (more) frameId = requestAnimationFrame(tick);
+  else budget.burstEnded(t);
 }
 
-function wake(face: Face) {
+function wake(face: Face, t: number) {
   face.running = true;
-  if (frameId === 0 && pageVisible()) frameId = requestAnimationFrame(tick);
+  if (frameId === 0 && pageVisible()) {
+    budget.burstStarted(t);
+    frameId = requestAnimationFrame(tick);
+  }
+}
+
+function runningCount() {
+  let count = 0;
+  for (const face of faces) if (face.running) count++;
+  return count;
 }
 
 function onTimer() {
@@ -118,7 +129,9 @@ function onTimer() {
   const t = now();
   for (const face of faces) {
     const at = face.motion.nextAt();
-    if (at !== null && at <= t && face.motion.fire(t).length > 0) wake(face);
+    if (at === null || at > t) continue;
+    const allowed = budget.canStart(t, runningCount()) || face.running;
+    if (face.motion.fire(t, allowed).length > 0) wake(face, t);
   }
   plan();
 }
@@ -150,6 +163,7 @@ function refreshAll() {
   if (!pageVisible() && frameId !== 0) {
     cancelAnimationFrame(frameId);
     frameId = 0;
+    budget.burstEnded(t);
   }
   plan();
 }
@@ -181,6 +195,7 @@ function stop() {
   if (timerId !== undefined) clearTimeout(timerId);
   timerId = undefined;
   timerAt = Infinity;
+  budget = new MotionBudget();
 }
 
 export interface FaceMotionHandle {
@@ -217,11 +232,14 @@ export function attachFaceMotion(svg: SVGSVGElement): FaceMotionHandle {
         t,
         motionAllowed(face),
       );
-      // Drawn before paint: the starting blend of a tween, or the snapped pose after a reset,
-      // over whatever React just wrote.
-      if (actions.length > 0 || changed) draw(face, face.motion.frame(t));
-      if (actions.length > 0) wake(face);
-      else if (changed) face.running = false;
+      // Drawn before paint: the starting blend of a tween, or the current pose after a reset or
+      // a spec change, over whatever React just wrote. A blink in progress keeps going.
+      if (actions.length > 0 || changed) {
+        const frame = face.motion.frame(t);
+        draw(face, frame);
+        if (frame.active) wake(face, t);
+        else face.running = false;
+      }
       plan();
     },
     detach() {

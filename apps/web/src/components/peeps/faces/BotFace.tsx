@@ -76,7 +76,7 @@ export function BotFace({
   const dot = showStatusDot ? g.pose.dot : null;
   const dotSize = Math.min(28, Math.max(9, Math.round(size * 0.26)));
   const ring = Math.max(1.5, dotSize * 0.18);
-  const dots = g.thinkDots && size > 48;
+  const dots = g.thinkDots;
   const svgRef = useRef<SVGSVGElement>(null);
   const motionRef = useRef<FaceMotionHandle | null>(null);
 
