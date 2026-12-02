@@ -2,7 +2,7 @@
 // paints only while a tween or a gaze spring is still moving (AGENTS.md: no continuous repaint).
 import { rng, type FaceLod, type FaceMood, type FacePose } from "./faceSpec";
 
-export const MORPH_MS = 420;
+const MORPH_MS = 420;
 const BLINK_MS = 300;
 const DOUBLE_BLINK_GAP_MS = 380;
 const DOUBLE_BLINK_CHANCE = 0.15;

@@ -24,7 +24,7 @@ export interface BotTemplate {
   readonly schedulePrompt: string | null;
 }
 
-export const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
+const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
   id: "daily-summary",
   title: msg("Daily summary", { $context: "ready-made bot" }),
   blurb: msg("Looks over your threads and tells you what happened and what still needs you."),
@@ -53,13 +53,13 @@ export const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
   schedulePrompt: "Write today's summary of my threads. Use your daily-summary skill.",
 };
 
-export const CODE_REVIEWER_TEMPLATE: BotTemplate = {
+const CODE_REVIEWER_TEMPLATE: BotTemplate = {
   id: "code-reviewer",
   title: msg("Code reviewer", { $context: "ready-made bot" }),
-  blurb: msg("Reads your changes and pull requests and points out bugs before they ship."),
+  blurb: msg("Reads your pull requests and changes to catch bugs before they ship."),
   suggestedName: "Rex",
   purpose:
-    "I review code changes in your projects: open pull requests and uncommitted work. I look for real bugs first, then for anything that will be hard to change later, and I keep style nits to a minimum.",
+    "I review open pull requests and uncommitted work in your projects. I look for real bugs first, then things that will be hard to change later, and keep style comments brief.",
   howIWork: [
     "I read the actual diff and the code around it before I say anything.",
     "I sort findings by how much they matter: bugs, then risks, then small things.",
@@ -83,17 +83,17 @@ export const CODE_REVIEWER_TEMPLATE: BotTemplate = {
     "Review the pull requests that changed since your last review. Use your review-changes skill.",
 };
 
-export const PROJECT_HELPER_TEMPLATE: BotTemplate = {
+const PROJECT_HELPER_TEMPLATE: BotTemplate = {
   id: "project-helper",
   title: msg("Project helper", { $context: "ready-made bot" }),
   blurb: msg("Remembers how your projects work and starts threads in them for you."),
   suggestedName: "Pip",
   purpose:
-    "I help you get things done across your projects. Tell me what you want, and I start or message a thread in the right project, keep track of it, and remember how each project works.",
+    "I help you get things done across your projects. Tell me what you need, and I'll start or continue a thread in the right project, keep track of it, and remember how each project works.",
   howIWork: [
     "I find the right project first and work there, not in my own folder.",
     "I check on the threads I start and tell you when one needs you.",
-    "I keep a short note per project in memory/<project>.md: how to build it, test it, and what to avoid.",
+    "I keep a short note per project in memory/<project>.md: how to build and test it, and what to avoid.",
   ],
   skills: [
     {
