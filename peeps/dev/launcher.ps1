@@ -138,6 +138,7 @@ $lastUsed = [DateTime]::UtcNow
 $lastReport = [DateTime]::MinValue
 $wasUsing = $false
 $reopenMinimized = $false
+$openFrom = [DateTime]::MinValue
 $wantsVersions = $false
 $minimizedOnce = $false
 $closing = $false
@@ -298,6 +299,13 @@ function Show-VersionDialog($versions) {
   if ($answer -eq 'OK' -and $chosen -and $chosen -ne $status.branch) { Send-Command @{ cmd = 'switch'; branch = $chosen } }
 }
 
+# it may sit minimized, and "the app is gone" must not be a secret. but it never takes the keyboard:
+# whoever is typing would press "Open again" without knowing
+function Show-Problem {
+  [void][PeepsDev.Native]::ShowWindow($form.Handle, 4)
+  $script:openFrom = [DateTime]::UtcNow.AddSeconds(2)
+}
+
 function Show-Balloon([string]$text, [bool]$problem) {
   $kind = if ($problem) { 'Warning' } else { 'Info' }
   $tray.ShowBalloonTip(6000, 'Peeps Dev', $text, $kind)
@@ -363,7 +371,7 @@ function Update-Window {
   if ($bar.Visible -ne $busy) { $bar.Visible = $busy }
   $running = -not $closing -and $status -and $status.phase -eq 'running' -and -not $stuck
   $down = -not $closing -and ($stuck -or ($status -and $status.phase -eq 'failed'))
-  $openButton.Enabled = [bool]($running -or $down)
+  $openButton.Enabled = [bool](($running -or $down) -and [DateTime]::UtcNow -gt $openFrom)
   $openText = if ($down) { 'Open again' } else { 'Open' }
   if ($openButton.Text -ne $openText) { $openButton.Text = $openText }
   $tryButton.Enabled = [bool]($running -and -not $wantsVersions)
@@ -399,9 +407,7 @@ $timer.Add_Tick({
         if ($status.phase -ne $seenPhase) {
           $script:seenPhase = $status.phase
           if ($status.phase -eq 'failed') {
-            # it may sit minimized, and "the app is gone" must not be a secret
-            $form.WindowState = 'Normal'
-            $form.Activate()
+            Show-Problem
           }
           if ($status.phase -eq 'running' -and -not $minimizedOnce) {
             $script:minimizedOnce = $true
@@ -451,8 +457,7 @@ $timer.Add_Tick({
         $script:wantsVersions = $false
         $tryButton.Text = 'Try a fix...'
         $script:stuck = "A part of Peeps Dev stopped unexpectedly. Press `"Open again`" to start it."
-        $form.WindowState = 'Normal'
-        $form.Activate()
+        Show-Problem
       }
       if ($closing -and ((-not $engine -and -not $getTools) -or [DateTime]::Now -gt $closeBy)) {
         if ($engine) { & { $ErrorActionPreference = 'SilentlyContinue'; $engine.Kill() } }
