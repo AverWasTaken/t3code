@@ -266,6 +266,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { PeepsBotsSection, usePeepsVisibleThreadShells } from "./peeps/PeepsBotsSection";
+import { startWithoutProject } from "./peeps/startWithoutProject";
 import { usePeepsBotFolders } from "./peeps/usePeepsBotFolders";
 import { isPeepsBotProject } from "./peeps/bots/botProjectCheck";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -3138,7 +3139,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         defaultProjectRef: newThreadContext.defaultProjectRef,
         handleNewThread,
       }).then((started) => {
-        if (!started) openCommandPalette({ open: "new-thread-in" });
+        if (!started && !startWithoutProject(router)) openCommandPalette({ open: "new-thread-in" });
       });
       return;
     }
@@ -3403,7 +3404,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Combobox>
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projectGroups.length === 0}
+              newThreadDisabled={false}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={

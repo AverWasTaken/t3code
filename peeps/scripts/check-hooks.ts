@@ -61,8 +61,8 @@ export const HOOKS: readonly Hook[] = [
   },
   {
     file: "apps/web/src/components/Sidebar.tsx",
-    line: "newThreadDisabled={projectGroups.length === 0}",
-    why: "bots only counts as no projects (0 days)",
+    line: "newThreadDisabled={false}",
+    why: "the New thread button always does something (0 days)",
   },
   {
     file: "apps/web/src/components/Sidebar.tsx",
@@ -133,6 +133,16 @@ export const HOOKS: readonly Hook[] = [
     file: "apps/web/src/hooks/useThreadActions.ts",
     line: "isPeepsBotProject(thread)",
     why: "archiving the last thread of a bot folder goes to the start page",
+  },
+  {
+    file: "apps/web/src/components/Sidebar.tsx",
+    line: "if (!started && !startWithoutProject(router))",
+    why: "New thread with no project goes to the start page",
+  },
+  {
+    file: "apps/web/src/shortcuts/chatRouteCommands.ts",
+    line: "if (!started && !startWithoutProject(router))",
+    why: "same for the shortcut",
   },
 ];
 
