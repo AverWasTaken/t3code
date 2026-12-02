@@ -830,7 +830,7 @@ async function windowClosed(code: number | null) {
   showLastTime();
   phase("failed", "Peeps Dev closed by itself");
   notice(
-    `The app closed unexpectedly (${exitCodeText(code)}). Press "Open again" to start it. Nothing starts it again by itself.`,
+    `The app closed unexpectedly (${exitCodeText(code)}). Press "Open again" to start it.`,
     "problem",
     true,
   );

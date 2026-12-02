@@ -125,6 +125,12 @@ export function withoutContent(text: string): string {
   for (const raw of text.split(/\r?\n/)) {
     // oxlint-disable-next-line no-control-regex -- colours
     const line = raw.replace(/\u001b\[[0-9;]*m/g, "");
+    // inside a payload only which error it was. its message may quote anything
+    const inner = /^\s+(?:\[cause\]: )?(\w*Error)\b.*?(\bE[A-Z]{3,}\b)?$/.exec(line);
+    if (inner) {
+      kept.push(`    ${inner[1]}${inner[2] ? ` ${inner[2]}` : ""}`);
+      continue;
+    }
     const wanted =
       /^\[\d\d:\d\d:\d\d[.\d]*\] [A-Z]+ /.test(line) ||
       /^\s+at \S/.test(line) ||

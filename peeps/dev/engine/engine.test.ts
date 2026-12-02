@@ -312,6 +312,10 @@ describe("history", () => {
       withoutContent("hello\n{ text: 'hi' }\nTypeError: no `x` here"),
       "TypeError: no … here",
     );
+    NodeAssert.equal(
+      withoutContent("    Error: spawn pwsh.exe ENOENT\n  ParseError: hello there"),
+      "    Error ENOENT\n    ParseError",
+    );
   });
 });
 

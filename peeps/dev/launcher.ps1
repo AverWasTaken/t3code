@@ -339,8 +339,11 @@ function Update-Window {
     $nowButton.Enabled = $update -ne 'restarting'
     $laterButton.Enabled = $update -in 'ready', 'countdown'
   }
-  if ($updateText.Visible -ne [bool]$update) { $updateText.Visible = $nowButton.Visible = $laterButton.Visible = [bool]$update }
-  $lastLine = if ($status -and $status.lastTime -and -not $update) { $status.lastTime } else { '' }
+  if ($updateText.Visible -ne [bool]$update) {
+    $updateText.Visible = $nowButton.Visible = $laterButton.Visible = [bool]$update
+    $lastText.Visible = -not $update
+  }
+  $lastLine = if ($status -and $status.lastTime) { $status.lastTime } else { '' }
   if ($lastText.Text -ne $lastLine) { $lastText.Text = $lastLine }
   if ($closing) { $head = 'Closing'; $busy = $true; $step = '' }
   if ($stuck) {
@@ -436,7 +439,7 @@ $timer.Add_Tick({
         [IO.File]::AppendAllText((Join-Path $LogFolder 'engine.log'), "$($engineErrors.Result)`r`nthe engine stopped, exit code $code`r`n")
         $script:wantsVersions = $false
         $tryButton.Text = 'Try a fix...'
-        $script:stuck = "Peeps Dev's helper program stopped unexpectedly (exit code $code), so the app was closed. Press `"Open again`" to start it."
+        $script:stuck = "Peeps Dev's helper program stopped unexpectedly (exit code $code). Press `"Open again`" to start Peeps Dev."
         $form.WindowState = 'Normal'
         $form.Activate()
       }
