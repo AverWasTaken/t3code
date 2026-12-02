@@ -25,6 +25,7 @@ off after 60 days without activity).
 2. `git merge --no-ff`. `peeps/scripts/merge-upstream.sh`:
    - conflicts only in `pnpm-lock.yaml` and/or `*/routeTree.gen.ts`: take upstream's file, then regenerate it
      (`vp install --no-frozen-lockfile`, `vp run --filter @t3tools/web build`) and continue;
+   - workflow files `peeps` doesn't have are left out, see [Where the push key is](#where-the-push-key-is);
    - any other conflict: abort, `peeps` untouched. There is no `rerere`: a cached resolution could come from any job
      that ran upstream code, and the push check would refuse it.
 3. Gate: `node peeps/brand/brand.ts --check`, `node peeps/scripts/check-hooks.ts`, `peeps/scripts/check-gitlinks.sh`, `vp run typecheck`, typecheck again with the brand applied, unit tests
@@ -35,7 +36,7 @@ off after 60 days without activity).
    Never forced. If `peeps` moved during the run, `peeps-push-retry.yml` merges the new tip into the tested result, runs
    the brand check, hooks check, both typechecks and the Peeps web tests again, and pushes; at most twice. A conflict or
    a failed check stops and is reported like any other. See [Where the push key is](#where-the-push-key-is).
-5. Switch off any workflow upstream just added.
+5. Switch off any workflow that is not a Peeps one and still active (a backstop, none should be).
 6. Call `peeps-release.yml` with `channel: nightly`.
 
 ## Where the push key is
@@ -50,9 +51,12 @@ step it checks that:
 - the bundle has the digest and holds the commit the merge job named (every test shard checked out that same commit);
 - the commit is upstream `main` merged into `peeps`, plus at most two newer `peeps` tips merged in, and nothing else;
 - git gives the same tree when it redoes each of those merges here. Only `pnpm-lock.yaml` and `routeTree.gen.ts` may
-  differ, and only when they conflicted;
+  differ, and only when they conflicted. Their content is not checked then: code that runs in the merge job could write what
+  it likes into those two, so look at them when a run says it regenerated them;
+- it adds no workflow file. New ones from upstream are left out of the merge, because anything live on `peeps` could ask for
+  the key or a write token, also on triggers `[skip ci]` doesn't cover. The ones already there are disabled;
 - it is a fast-forward of `peeps` and leaves `peeps/`, `.github/workflows/peeps-*` and `.gitmodules` alone;
-- its message has `[skip ci]`, so a push-triggered workflow that upstream just added doesn't start before it is disabled.
+- its message has `[skip ci]`, so the push starts no workflow.
 
 `peeps/scripts/push-merge.test.sh` runs those steps against tampered merges.
 
@@ -64,14 +68,17 @@ Other rules for the `peeps-*` workflows:
 - every checkout has `persist-credentials: false`. That needs `.gitmodules`: upstream vendors two submodule entries without
   one, and checkout fails on them. `check-gitlinks.sh` stops a merge that brings in another;
 - `contents: read` unless a job says otherwise: `publish` (`contents: write`, tag and release), `report` (`contents: write` for
-  the dispatch, `issues: write`), `workflows` (`actions: write`, no checkout). None of them runs upstream code, and the scripts
-  they run come from the commit the run started on;
+  the dispatch, `issues: write`), `workflows` (`actions: write`, no checkout). None of them runs upstream code, and their
+  scripts come from the commit the run started on;
 - no secrets outside `peeps-push.yml`. Pull requests, from forks too, get none and only read;
-- values reach shell scripts through `env:`, never by `${{ }}` inside `run:`.
+- values reach shell scripts through `env:`, not by `${{ }}` inside `run:` (constants like the shard number aside).
 
-The push job uses the environment `peeps-push`, which only lets runs from `peeps` in. As long as `PEEPS_PUSH_KEY` is a repository secret,
-any workflow file on any branch of this repository can still ask for it; kept as a secret of that environment instead, only a
-run from `peeps` can.
+Builds share the Actions cache with the jobs that run upstream code. They run the same code themselves and have no secret.
+
+The push job uses the environment `peeps-push`, which only lets runs on `peeps` in. `PEEPS_PUSH_KEY` is a repository secret for
+now: any workflow file pushed to any branch of this repository can ask for it (forks can't). As a secret of that environment
+only a workflow that is on `peeps` can, and new ones don't get there without a pull request. The environment's secret wins
+over a repository one of the same name, so it can be added first and the repository one deleted after.
 
 ## When it is blocked
 
@@ -123,7 +130,8 @@ The fixer is not part of this repo yet. Two ways to serve it:
 - **A GitHub job**: a workflow with `on: repository_dispatch: types: [peeps-upstream-conflict]` reads
   `github.event.client_payload` (needs an API key for the agent, as a repository secret).
 
-What the fixer should do: branch `fix_branch` from `peeps.sha`, `git merge upstream.sha`, resolve, run the same gate
+What the fixer should do: branch `fix_branch` from `peeps.sha`, `git merge --no-commit upstream.sha`, resolve, `git rm -f` the
+workflow files upstream adds (the PR check refuses them, and pushing the branch would start them), commit, run the same gate
 (`vp run typecheck`, unit tests, `node peeps/brand/brand.ts --check`), push the branch and open a PR into `peeps`.
 `peeps-pr-check.yml` runs on that PR. A PR opened with `GITHUB_TOKEN` needs a person to approve its checks. Once it is
 merged, the next daily run finds `peeps` up to date (or merges the rest) and closes the issue. If the fix is a
