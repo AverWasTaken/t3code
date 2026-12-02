@@ -53,9 +53,9 @@ const start = () => {
   process.once("exit", started.removeTray);
 };
 
-// Tests load this file without Electron, where the import has no `app`.
+// Upstream's tests load this file outside Electron, some with a mock that has no `app`.
 if (
-  (Electron as Partial<typeof Electron>).app !== undefined &&
+  process.versions.electron !== undefined &&
   backgroundWanted({
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Runs at import, before any Effect runtime.
     platform: process.platform,
