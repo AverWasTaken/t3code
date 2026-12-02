@@ -1,7 +1,8 @@
 name: Peeps PR check
 
 # Checks pull requests into peeps (for example a merge-conflict fix): Peeps brand still
-# applies, typecheck, and the package unit tests. Upstream's own CI is disabled in this fork.
+# applies, the Peeps hooks in upstream files are in place, typecheck, the package unit tests,
+# and the Peeps web tests. Upstream's own CI is disabled in this fork.
 
 on:
   pull_request:
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
   check:
-    name: Brand, typecheck, unit tests
+    name: Brand, hooks, typecheck, unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -31,6 +32,9 @@ jobs:
 
       - name: Check Peeps brand still applies
         run: node peeps/brand/brand.ts --check
+
+      - name: Check Peeps hooks in upstream files are still there
+        run: node peeps/scripts/check-hooks.ts
 
       - name: Install browser secret helper build libraries
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
@@ -52,3 +56,19 @@ jobs:
 
       - name: Unit tests (packages, desktop)
         run: vp run --parallel --concurrency-limit 2 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' test
+
+      - name: Install Chromium for web browser tests
+        run: |
+          set -euo pipefail
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
+
+      # The full web suite runs in the daily merge; a PR runs the Peeps bots tests and the
+      # React Compiler coverage check, which every web file must pass.
+      - name: Web tests (Peeps bots)
+        working-directory: apps/web
+        run: vp test run --project unit --project browser src/components/peeps/ src/reactCompilerCoverage.test.ts

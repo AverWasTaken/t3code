@@ -1,17 +1,18 @@
 # Daily upstream merge and the fixer hook
 
 `peeps` is upstream `pingdotgg/t3code` `main` plus fork-only files (`peeps/`, `.github/workflows/peeps-*.yml`,
-`.github/README.md`). Upstream source files are not edited on the branch: the Peeps identity is applied at build time
-by `peeps/brand/brand.ts`.
+`.github/README.md`, `apps/web/src/components/peeps/`, two `apps/web/src/routes/_chat.bots.*` routes). The Peeps
+identity is applied at build time by `peeps/brand/brand.ts`. Bots need six one-line hooks inside three upstream web
+files, listed with their merge risk in [bots.md](bots.md) and checked by `peeps/scripts/check-hooks.ts`.
 
 ## Workflows
 
-| file | when | what |
-|---|---|---|
-| `peeps-upstream-merge.yml` | daily 06:15 UTC, manual | merge upstream `main` into `peeps`, check, push, call the nightly build |
-| `peeps-release.yml` | called, manual | build Windows x64 installer + Linux x64 server, publish a release |
-| `peeps-stable.yml` | Mondays 09:00 UTC, manual | rebuild the newest nightly's source as the weekly stable |
-| `peeps-pr-check.yml` | PRs into `peeps`, manual | brand check, typecheck, package unit tests |
+| file                       | when                      | what                                                                                                                                                                   |
+| -------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `peeps-upstream-merge.yml` | daily 06:15 UTC, manual   | merge upstream `main` into `peeps`, check, push, call the nightly build                                                                                                |
+| `peeps-release.yml`        | called, manual            | build Windows x64 installer + Linux x64 server, publish a release (manual runs can set `publish: false` to keep the files as run artifacts only, for testing a branch) |
+| `peeps-stable.yml`         | Mondays 09:00 UTC, manual | rebuild the newest nightly's source as the weekly stable                                                                                                               |
+| `peeps-pr-check.yml`       | PRs into `peeps`, manual  | brand check, hooks check, typecheck, package unit tests, Peeps web tests                                                                                               |
 
 Every other workflow in the repo comes from upstream and is disabled in the fork (`gh workflow disable`). The daily
 run disables any new upstream workflow it finds and re-enables its own scheduled workflows (GitHub turns schedules
@@ -24,7 +25,7 @@ off after 60 days without activity).
    - conflicts only in `pnpm-lock.yaml` and/or `*/routeTree.gen.ts`: take upstream's file, then regenerate it
      (`vp install --no-frozen-lockfile`, `vp run --filter @t3tools/web build`) and continue;
    - any other conflict: abort, `peeps` untouched.
-3. Gate: `node peeps/brand/brand.ts --check`, `vp run typecheck`, typecheck again with the brand applied, unit tests
+3. Gate: `node peeps/brand/brand.ts --check`, `node peeps/scripts/check-hooks.ts`, `vp run typecheck`, typecheck again with the brand applied, unit tests
    (packages + desktop in the merge job; server in 4 and web in 2 parallel shards, which get the merge commit as a git
    bundle artifact).
 4. Push `peeps` with the deploy key (secret `PEEPS_PUSH_KEY`; a token in `PEEPS_PUSH_TOKEN` with contents + workflows

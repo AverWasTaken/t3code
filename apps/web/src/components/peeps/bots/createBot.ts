@@ -1,0 +1,193 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  executeAtomQuery,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  DEFAULT_RUNTIME_MODE,
+  ProjectId,
+  ThreadId,
+  type EnvironmentId,
+  type ModelSelection,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
+
+import { m } from "../../../i18n/messages";
+import { newProjectId, newThreadId, randomUUID } from "../../../lib/utils";
+import { resolveProjectDefaultProviderModelSelection } from "../../../providerInstances";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+import { filesystemEnvironment } from "../../../state/filesystem";
+import { projectEnvironment } from "../../../state/projects";
+import { serverEnvironment } from "../../../state/server";
+import { threadEnvironment } from "../../../state/threads";
+import type { FaceSpec } from "../faces/faceSpec";
+import { BOT_FILE_NAME, serializeBotFile, type BotFile } from "./botFile";
+import { folderNameOf } from "./botFolder";
+import { botProjectsAtom, refreshBotFile } from "./botState";
+import type { BotTemplate } from "./botTemplates";
+import { BotCreationError, runBotCreation } from "./createBotFlow";
+
+const isBotCreationError = Schema.is(BotCreationError);
+
+export interface CreateBotInput {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly purpose: string;
+  readonly face: FaceSpec;
+  /** Null picks the machine's default model. */
+  readonly model: ModelSelection | null;
+  readonly template: BotTemplate | null;
+}
+
+export interface CreatedBot {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly threadId: ThreadId;
+  readonly workspaceRoot: string;
+}
+
+function failureMessage(result: Parameters<typeof squashAtomCommandFailure>[0]): string {
+  return thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred."));
+}
+
+/** The model a new bot uses when the owner leaves it on the default. */
+export function defaultBotModel(environmentId: EnvironmentId): ModelSelection | null {
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+  if (config === null) return null;
+  return (
+    config.settings.defaultModelSelection ??
+    resolveProjectDefaultProviderModelSelection(config.providers, config.settings, null)
+  );
+}
+
+async function folderExists(environmentId: EnvironmentId, path: string): Promise<boolean> {
+  const result = await executeAtomQuery(
+    appAtomRegistry,
+    filesystemEnvironment.getMetadata({ environmentId, input: { paths: [path] } }),
+    { label: "Check bot folder", reportFailure: false, refresh: true },
+  );
+  // Unknown counts as taken.
+  return result._tag === "Failure" || result.value.entries[0] !== null;
+}
+
+/** Creates a bot on one machine through T3's own project, file and thread RPCs. */
+export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
+  const { environmentId } = input;
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+  if (config === null) {
+    throw new Error(m(msg("This machine isn't connected, or Peeps on it needs an update.")));
+  }
+  const effectiveModel = input.model ?? defaultBotModel(environmentId);
+  if (effectiveModel === null) {
+    throw new Error(m(msg("Set up a provider on this machine before creating a bot.")));
+  }
+  try {
+    const created = await runBotCreation(
+      {
+        name: input.name,
+        purpose: input.purpose,
+        face: input.face,
+        model: input.model,
+        effectiveModel,
+        template: input.template,
+      },
+      {
+        newProjectsRoot: config.newProjectsRoot ?? null,
+        runtimeMode: config.settings.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
+        takenFolderNames: appAtomRegistry
+          .get(botProjectsAtom)
+          .filter((project) => project.environmentId === environmentId)
+          .map((project) => folderNameOf(project.workspaceRoot)),
+        folderExists: (path) => folderExists(environmentId, path),
+        createProject: async ({ title, workspaceRoot, model }) => {
+          const result = await runAtomCommand(
+            appAtomRegistry,
+            projectEnvironment.create,
+            {
+              environmentId,
+              input: {
+                projectId: newProjectId(),
+                title,
+                workspaceRoot,
+                createWorkspaceRootIfMissing: true,
+                defaultModelSelection: model,
+              },
+            },
+            { label: "Create bot folder", reportFailure: false },
+          );
+          if (result._tag === "Failure") throw new Error(failureMessage(result));
+          return { projectId: result.value.id, workspaceRoot: result.value.workspaceRoot };
+        },
+        writeFile: (cwd, relativePath, contents) =>
+          writeBotFile(environmentId, cwd, relativePath, contents),
+        createThread: async ({ threadId, projectId, title, model, runtimeMode }) => {
+          const result = await runAtomCommand(
+            appAtomRegistry,
+            threadEnvironment.create,
+            {
+              environmentId,
+              input: {
+                threadId: ThreadId.make(threadId),
+                projectId: ProjectId.make(projectId),
+                title,
+                modelSelection: model,
+                runtimeMode,
+                interactionMode: "default",
+                branch: null,
+                worktreePath: null,
+              },
+            },
+            { label: "Create bot chat", reportFailure: false },
+          );
+          if (result._tag === "Failure") throw new Error(failureMessage(result));
+        },
+        newThreadId: () => newThreadId(),
+        newBotId: () => randomUUID(),
+        now: () => new Date(),
+      },
+    );
+    refreshBotFile({ environmentId, workspaceRoot: created.workspaceRoot });
+    return {
+      environmentId,
+      projectId: ProjectId.make(created.projectId),
+      threadId: ThreadId.make(created.threadId),
+      workspaceRoot: created.workspaceRoot,
+    };
+  } catch (cause) {
+    if (isBotCreationError(cause)) {
+      throw new Error(
+        cause.reason === "no-bots-folder"
+          ? m(msg("This machine isn't connected, or Peeps on it needs an update."))
+          : m(msg("Could not find an available folder for this bot.")),
+        { cause },
+      );
+    }
+    throw cause;
+  }
+}
+
+export async function writeBotFile(
+  environmentId: EnvironmentId,
+  cwd: string,
+  relativePath: string,
+  contents: string,
+): Promise<void> {
+  const written = await runAtomCommand(
+    appAtomRegistry,
+    projectEnvironment.writeFile,
+    { environmentId, input: { cwd, relativePath, contents } },
+    { label: "Write bot file", reportFailure: false },
+  );
+  if (written._tag === "Failure") throw new Error(failureMessage(written));
+}
+
+/** Saves a changed `bot.json` and re-reads it so every view shows the file's new contents. */
+export async function saveBotFile(
+  bot: { readonly environmentId: EnvironmentId; readonly workspaceRoot: string },
+  file: BotFile,
+): Promise<void> {
+  await writeBotFile(bot.environmentId, bot.workspaceRoot, BOT_FILE_NAME, serializeBotFile(file));
+  refreshBotFile(bot);
+}

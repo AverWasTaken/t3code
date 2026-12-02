@@ -41,9 +41,13 @@ on:
         description: "Build even if this commit already has a release on this channel"
         type: boolean
         default: false
+      publish:
+        description: "Publish the release (off = build and keep the files as run artifacts only, for testing a branch)"
+        type: boolean
+        default: true
 
 concurrency:
-  group: peeps-release-${{ inputs.channel }}
+  group: peeps-release-${{ inputs.channel }}-${{ inputs.publish == false && 'test' || 'publish' }}
   cancel-in-progress: false
 
 permissions:
@@ -533,6 +537,8 @@ jobs:
   publish:
     name: Publish release
     needs: [prepare, server_linux, desktop_win, desktop_win_verify]
+    # Callers (the daily merge, the weekly stable) never pass `publish`, so they always publish.
+    if: inputs.publish != false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
