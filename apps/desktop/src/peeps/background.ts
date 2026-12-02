@@ -1,9 +1,10 @@
-// @effect-diagnostics globalDate:off globalTimers:off -- The tray runs beside the Effect runtime.
+// @effect-diagnostics globalDate:off globalTimers:off globalFetch:off -- The tray runs beside the Effect runtime.
 // The one line upstream's window lifecycle calls (apps/desktop/src/app/DesktopLifecycle.ts). Loading
 // this module also starts the tray, so no second line is needed. Windows only: everywhere else
 // nothing here runs and `keepRunning` is false.
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -13,9 +14,12 @@ import { autoUpdater } from "electron-updater";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
+import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { startBackground } from "./backgroundApp.ts";
 import { readServerPid } from "./serverPid.ts";
+import type { ServerRequest } from "./trayBots.ts";
 
 /**
  * Peeps Dev runs unpackaged: closing its window must still exit, so its launcher can update it and
@@ -76,6 +80,25 @@ if (
   void Electron.app.whenReady().then(start);
 }
 
+/** Only to the server this app started, with the sign-in its window uses. */
+const serverRequest =
+  (connect: () => Promise<{ readonly base: URL; readonly token: string } | null>): ServerRequest =>
+  async (method, path) => {
+    const server = await connect();
+    if (server === null) return null;
+    const response = await fetch(new URL(path, server.base), {
+      method,
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        authorization: `Bearer ${server.token}`,
+        ...(method === "POST" ? { "content-type": "application/json" } : {}),
+      },
+      ...(method === "POST" ? { body: "{}" } : {}),
+    });
+    return response.ok ? await response.json() : null;
+  };
+
 /** True when Peeps stays on in the tray after its last window closed. */
 export const keepRunningWith = Effect.fn("peeps.background.keepRunning")(function* (
   current: Pick<ReturnType<typeof startBackground>, "hide"> | null,
@@ -87,10 +110,23 @@ export const keepRunningWith = Effect.fn("peeps.background.keepRunning")(functio
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const startup = yield* SubscriptionRef.get(state.primaryBackendStartup);
+  // In the app's own runtime these are there; upstream's lifecycle does not ask for them.
+  const auth = yield* Effect.serviceOption(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth);
+  const pool = yield* Effect.serviceOption(DesktopBackendPool.DesktopBackendPool);
+  const server =
+    Option.isNone(auth) || Option.isNone(pool)
+      ? null
+      : Effect.gen(function* () {
+          const primary = yield* pool.value.primary;
+          const config = yield* primary.currentConfig;
+          if (Option.isNone(config)) return null;
+          return { base: config.value.httpBaseUrl, token: yield* auth.value.getBearerToken };
+        }).pipe(Effect.timeout("10 seconds"));
   return current.hide({
     stateDir: environment.stateDir,
     serverFailing: startup._tag === "Failing",
     openMain: () => runPromise(desktopWindow.revealOrCreateMain),
+    request: server === null ? null : serverRequest(() => runPromise(server)),
   });
 });
 

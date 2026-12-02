@@ -247,8 +247,15 @@ function setUp(
       return window;
     },
     item: (label: string) => tray.menu.find((entry: any) => entry.label === label),
-    hide: (request: { serverFailing?: boolean; openMain?: () => Promise<unknown> } = {}) =>
+    hide: (
+      request: {
+        serverFailing?: boolean;
+        openMain?: () => Promise<unknown>;
+        request?: (method: "GET" | "POST", path: string) => Promise<unknown>;
+      } = {},
+    ) =>
       background.hide({
+        request: request.request ?? null,
         stateDir: "state",
         serverFailing: request.serverFailing ?? false,
         openMain: request.openMain ?? (async () => undefined),
@@ -259,6 +266,74 @@ function setUp(
 const settle = async () => {
   for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
 };
+
+describe("pausing all bots", () => {
+  const bot = (paused: unknown) => ({ projectId: "p", paused });
+  const server = (bots: unknown[]) => {
+    const state = { bots, answers: [] as string[], fails: false };
+    return {
+      state,
+      request: async (method: string, path: string) => {
+        state.answers.push(`${method} ${path}`);
+        if (state.fails) throw new Error("gone");
+        if (method === "GET") return { peeps: 1, state: "ready", bots: state.bots };
+        const all = path.endsWith("pause-all") && !path.endsWith("resume-all");
+        state.bots = state.bots.map(() => bot(all ? { reason: "all" } : null));
+        return { peeps: 1, state: "ready", result: "ok" };
+      },
+    };
+  };
+  const PAUSE = "Pause all bots on this PC";
+  const RESUME = "Resume all bots on this PC";
+
+  it("is offered once Peeps was hidden, and asks the server itself", async () => {
+    const t = setUp({ saved: { close: "keep" } });
+    const { state, request } = server([bot(null), bot({ reason: "limit" })]);
+    expect(t.item(PAUSE)).toBeUndefined();
+    t.hide({ request });
+    await settle();
+    t.item(PAUSE).click();
+    await settle();
+    await settle();
+    expect(state.answers).toContain("POST /api/peeps/pause-all");
+    expect(t.item(PAUSE)).toBeUndefined();
+    t.item(RESUME).click();
+    await settle();
+    await settle();
+    expect(state.answers).toContain("POST /api/peeps/resume-all");
+    expect(t.item(PAUSE)).toBeDefined();
+  });
+
+  it("is not there without bots, on an older server, or without a server", async () => {
+    for (const request of [
+      server([]).request,
+      // Paused by hand or by a limit: not what this switch is about.
+      server([bot({ reason: "limit" })]).request,
+      async () => "<!doctype html>",
+      async () => ({ bots: [bot(null)] }),
+      async () => Promise.reject(new Error("down")),
+      undefined,
+    ]) {
+      const t = setUp({ saved: { close: "keep" } });
+      t.hide(request === undefined ? {} : { request: request as never });
+      await settle();
+      expect(t.item(PAUSE)).toBeUndefined();
+      expect(t.item(RESUME)).toBeUndefined();
+    }
+  });
+
+  it("says when it did not work", async () => {
+    const t = setUp({ saved: { close: "keep" } });
+    const { state, request } = server([bot(null)]);
+    t.hide({ request });
+    await settle();
+    state.fails = true;
+    t.item(PAUSE).click();
+    await settle();
+    await settle();
+    expect(JSON.stringify(t.tray.balloons)).toContain("didn't work");
+  });
+});
 
 describe("the question in the page", () => {
   const asked = (input: Parameters<typeof setUp>[0] = {}) => {
