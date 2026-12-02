@@ -43,7 +43,7 @@ const BOT_PAGE_COPY = {
   panel: msg("Schedule, runs, and settings"),
   tabs: {
     schedule: msg("Schedule"),
-    runs: msg("Runs", { $context: "tab: the bot's past threads" }),
+    runs: msg({ context: "tab: the bot's past threads" })`Runs`,
     settings: msg("Settings"),
   },
   noChat: msg("This bot has no chat yet."),
@@ -52,7 +52,7 @@ const BOT_PAGE_COPY = {
   backToChat: msg("Back to chat"),
   openFull: msg("Open full thread"),
   noRuns: msg("No runs yet. Scheduled runs and threads this bot starts will appear here."),
-  mainChat: msg("Main chat", { $context: "the bot's own chat thread" }),
+  mainChat: msg({ context: "the bot's own chat thread" })`Main chat`,
 } as const;
 
 type Tab = keyof typeof BOT_PAGE_COPY.tabs;

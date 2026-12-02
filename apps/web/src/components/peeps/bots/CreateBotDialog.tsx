@@ -44,9 +44,9 @@ import { createBot, defaultBotModel } from "./createBot";
 const CREATE_BOT_COPY = {
   title: msg("New bot"),
   steps: [
-    msg("Face", { $context: "create-bot step: pick the bot's face" }),
-    msg("Name", { $context: "create-bot step: name the bot" }),
-    msg("Job", { $context: "create-bot step: say what the bot is for" }),
+    msg({ context: "create-bot step: pick the bot's face" })`Face`,
+    msg({ context: "create-bot step: name the bot" })`Name`,
+    msg({ context: "create-bot step: say what the bot is for" })`Job`,
   ],
   faceHint: msg("Keep this face, pick another, or shuffle for new ones."),
   nameLabel: msg("What should we call it?"),
@@ -57,7 +57,7 @@ const CREATE_BOT_COPY = {
   ),
   purposeHint: msg("One or two sentences. The bot reads this every time it starts work."),
   templatesLabel: msg("Or start from a ready-made bot"),
-  advanced: msg("Advanced", { $context: "section with machine and model settings" }),
+  advanced: msg({ context: "section with machine and model settings" })`Advanced`,
   machineLabel: msg("Runs on"),
   modelLabel: msg("Model"),
   back: msg("Back"),
@@ -202,7 +202,7 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
                   maxLength={80}
                   autoFocus
                   placeholder={
-                    template?.suggestedName ?? gt("Sunny", { $context: "example bot name" })
+                    template?.suggestedName ?? gt({ context: "example bot name" })`Sunny`
                   }
                   onChange={(event) => setName(event.target.value)}
                   onKeyDown={(event) => {
