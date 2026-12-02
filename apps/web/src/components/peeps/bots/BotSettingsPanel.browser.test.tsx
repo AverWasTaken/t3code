@@ -8,6 +8,7 @@ import type { PeepsBot } from "./botState";
 
 const saved = vi.hoisted(() => [] as unknown[]);
 
+vi.mock("../permissions/BotPermissions", () => ({ BotPermissions: () => null }));
 vi.mock("~/state/server", () => ({
   serverEnvironment: { scheduledTasksLive: () => "tasks", deleteScheduledTask: {} },
 }));
