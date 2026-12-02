@@ -308,17 +308,17 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Agents choose titles, so a bot's name is only given for a chat in a bot's own project. */
+  /** Agents choose titles, so a bot's name is only given for a chat that is that bot's. */
   const sender = Effect.fn("Peeps.sender")(function* (from: Foreign["from"]) {
     const nobody = { bot: null, name: null };
     switch (from.kind) {
       case "chat": {
         const thread = yield* upstream.thread(from.threadId);
         if (thread === null || thread.deletedAt !== null) return nobody;
-        const project = yield* upstream.project(thread.projectId);
-        const isBot = project !== null && (yield* identity.standing(project)) === "ok";
+        // Agents start chats in a bot's project too, with any title.
+        const verdict = yield* identity.threadVerdict(thread.id, { subagent: false });
         return {
-          bot: isBot ? oneLine(project.title, 60) : null,
+          bot: verdict.ok ? oneLine(verdict.project.title, 60) : null,
           name: oneLine(thread.title, 120),
         };
       }

@@ -14,3 +14,10 @@ it("writes out selectors and fillers, but for the one an emoji needs", () => {
     "[U+034F][U+3164][U+FFA0][U+17B4][U+180B][U+2800][U+E0100]",
   );
 });
+
+it("leaves emoji whole", () => {
+  for (const text of ["👨‍👩‍👧", "❤️‍🔥", "👍🏽", "🏳️‍🌈", "1️⃣", "🇩🇪"]) expect(plainText(text)).toBe(text);
+  expect(plainText("a\u200Db")).toBe("a[U+200D]b");
+  expect(plainText("👨\u200Dx")).toBe("👨[U+200D]x");
+  expect(plainText("👨\uFE0F\uFE0F")).toBe("👨\uFE0F[U+FE0F]");
+});

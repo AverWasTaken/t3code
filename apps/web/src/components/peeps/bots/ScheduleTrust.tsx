@@ -53,6 +53,7 @@ const COPY = {
   mainChat: msg("In the bot's main chat"),
   otherChat: msg("In one of its other chats"),
   inChatMode: msg("With that chat's permissions and model"),
+  forgets: msg("Without remembering what was said there before"),
   mode: msg("Permissions"),
   model: msg("Model"),
   interaction: msg({ context: "a schedule's way of working, such as plan" })`Way of working`,
@@ -109,7 +110,11 @@ export function ScheduleTrust({
     answer?.state === "ready"
       ? answer.schedules.find((candidate) => candidate.taskId === task.id)
       : undefined;
-  if (entry === undefined || entry.state === "confirmed") return null;
+  if (entry === undefined || entry.state === "confirmed") {
+    // Not again by itself when the schedule is another one by then.
+    if (open) setOpen(false);
+    return null;
+  }
   return (
     <div className="space-y-1 text-xs">
       <div className="flex items-center justify-between gap-2">
@@ -226,6 +231,9 @@ function Terms({
                   : COPY.otherChat,
             )}
             {inChat ? <span className="block">{m(COPY.inChatMode)}</span> : null}
+            {terms.threadMode === "fresh_session" ? (
+              <span className="block">{m(COPY.forgets)}</span>
+            ) : null}
           </Row>
           {inChat ? null : (
             <>

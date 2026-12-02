@@ -102,7 +102,7 @@ export const layerTest = Layer.mergeAll(
 const Json = Schema.fromJsonString(Schema.Unknown);
 const decodeJson = Schema.decodeSync(Json);
 const parseJson = (text: string) => decodeJson(text) as Record<string, unknown>;
-const toJson = Schema.encodeSync(Json);
+export const toJson = Schema.encodeSync(Json);
 
 let counter = 0;
 export const next = (prefix: string) => `${prefix}:${(counter += 1)}`;

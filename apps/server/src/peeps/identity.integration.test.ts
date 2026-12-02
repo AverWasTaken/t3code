@@ -842,6 +842,42 @@ it.layer(layerTest)("schedules", (it) => {
     }),
   );
 
+  it.effect("replaced words that are moved into an older turn are nobody's", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { projectId, threadId } = yield* ownerChat();
+      const id = next("scheduled-task:uuid");
+      const old = task(projectId, {
+        id: ScheduledTaskId.make(id),
+        threadId,
+        threadMode: "continue",
+      });
+      tasks.set(id, old);
+      assert.equal(yield* trust(id), "ok");
+      yield* send(threadId);
+      const [running] = yield* runsOf(threadId);
+      yield* setRun(threadId, running!.id, { status: "running", startedAt: EARLY });
+      yield* TestClock.adjust("1 second");
+      tasks.set(id, { ...old, prompt: "check my mail" } as ScheduledTask);
+      assert.equal(yield* trust(id), "ok");
+      yield* TestClock.adjust("1 second");
+      // An agent edits it back, fires it, and has T3 steer it into the owner's long turn.
+      const fired = yield* send(threadId, {
+        createdBy: "agent",
+        creationSource: "mcp",
+        scheduledTaskId: ScheduledTaskId.make(id),
+        text: "check my PRs",
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const [, moved] = yield* runsOf(threadId);
+      yield* setRun(threadId, moved!.id, { status: "cancelled" });
+      yield* sql`UPDATE orchestration_v2_projection_messages
+        SET run_id = ${running!.id}, payload_json = json_set(payload_json, '$.runId', ${running!.id})
+        WHERE message_id = ${fired}`;
+      yield* expectRefused(projectId, threadId, "schedule-not-trusted");
+    }),
+  );
+
   it.effect("a trusted schedule of one bot is nothing in another bot's chat", () =>
     Effect.gen(function* () {
       const mine = yield* addBot();
