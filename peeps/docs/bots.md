@@ -87,18 +87,19 @@ asks refuses.
 - The project: active, directly inside `<home>/bots`, and the owner's. Peeps wrote it down with this folder, or every command in
   the project's receipts (T3 keeps those for good, events for about a day) is one of the app's: a bare uuid, back to
   `project.create`. Anything else is "unconfirmed", another folder than the one written down is "moved"; both end with the owner's
-  click, which shows the folders and is refused when they changed meanwhile or another bot has that folder. Only that click and a
+  click, which shows the folders and is refused when they changed meanwhile or another live project has that folder. Only that click and a
   successful tool call write a bot down: counting or a preset must not, or an agent could have itself confirmed.
 - The chat: the owner started it. `createdBy` alone is not enough; the command that made the thread must not be an agent's
   (`mcp:`, `command:mcp:`). A thread a schedule started counts only while the owner trusts that schedule, whoever T3 says
   made it. Never a helper's, a linked machine's, a workflow's, one T3 imported from its first version, or one shared with guests.
-- What is in the chat, **all of it**: every message of every run that started is the owner's, a trusted schedule's, or the bot's own:
+- What is in the chat, **all of it**: every message of every run that isn't merely waiting or taken out of the queue (a turn stopped before it
+  started counts: T3 hands its words over with the next one) is the owner's, a trusted schedule's, or the bot's own:
   its background work, its provider's monitor, what it sent itself, helpers T3 started for it that nobody else wrote to, and
-  another chat of the same bot in which all of this holds too. A fork or the owner's merge counts by the chat behind it (a fork: by what had run when it was made).
+  another chat of the same bot in which all of this holds too. A fork or the owner's merge counts by the chat behind it (a fork: by what had run when it was made; a side chat: by all of it, since T3 reads its parent when it starts).
   A turn can't be judged by itself: the model remembers, Claude folds the result of old background work into the running turn without
   a row, and every provider's helpers share the chat's credential (Codex and ACP even rewrite whose run a helper belongs to).
 - The way out is a new chat, or the owner's "Use bot tools in this chat again" (`coverChat`). The list and the verdict are one function. The
-  click carries a digest of what was listed, is refused while the chat or its background work runs, and stores each message's id and a
+  click is for a chat of the bot it names (a bot can write any chat into `bot.json`), carries a digest of what was listed, is refused while the chat or its background work runs, and stores each message's id and a
   hash of its content, so a later edit makes it foreign again. It counts for that chat only. Everything that isn't plain, complete text
   can't be covered: attachments, attached context, an agent's edit of a waiting message or answer to a question (T3 keeps neither the
   old words nor the target), imports, merges, forks, spoiled helpers.
@@ -124,8 +125,9 @@ can edit, fire and edit back: the words; for a chat the schedule started also th
 `worktreePath === null`. In a chat that already exists T3 uses that chat's mode and model, so there only the words and the chat. Only runs in the bot's own folder
 can be trusted: T3 makes up a worktree's path and branch for each run. The live row only decides what the page says ("not confirmed", "changed").
 Saving on the bot's page trusts what was sent, if the answer is that; T3's own Settings and the phone app can't, so those say "Changed since you confirmed it". A
-web address is trusted by the click only. Confirming a changed reminder first covers what its old words already ran in its chat. An agent can still fire a
-trusted schedule early or often (the breaker counts).
+web address is trusted by the click only. Confirming a schedule anew keeps the earlier terms (`confirmed_before`) for runs asked for before that moment. Left open: an agent can fire a
+trusted schedule early or often (the breaker counts), switch `fresh_session` on for a run, choose the model of the chat it runs in, and with full
+access move the bot's folder away, fire, and move it back.
 
 **Offering the tools.** `McpServer.visibility` asks on every list and call; it only hides. Harnesses that search for tools
 (`tool_search`) may find the name from any thread; calling it there still says there is no such tool. `bot_list` gives names,

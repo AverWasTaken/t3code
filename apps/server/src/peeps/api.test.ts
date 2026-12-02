@@ -47,6 +47,7 @@ const layerRuntime = Layer.mock(PeepsRuntime)({
       counts: true,
       why: null,
       folder: "pip",
+      path: "/home/a/.peeps/bots/pip",
       knownFolder: "pip",
       chats: [{ threadId: ThreadId.make("thread:1"), counts: true, why: null, canAsk: false }],
     }),
@@ -60,7 +61,7 @@ const layerClicks = Layer.mock(PeepsRuntime)({
       clicks.push(`confirm ${JSON.stringify(seen)}`);
       return "ok" as const;
     }),
-  coverChat: (threadId, digest) =>
+  coverChat: (_, threadId, digest) =>
     Effect.sync(() => {
       clicks.push(`cover ${threadId} ${digest}`);
       return "ok" as const;
@@ -240,6 +241,7 @@ it.live("answers for bots only, never cached, and says nothing about the machine
         counts: true,
         why: null,
         folder: "pip",
+        path: "/home/a/.peeps/bots/pip",
         knownFolder: "pip",
         chats: [{ threadId: "thread:1", counts: true, why: null, canAsk: false }],
       });
@@ -274,7 +276,7 @@ const SEEN = {
 };
 const CLICKS = [
   [`${PATH}/confirm`, { folder: "pip", known: null }],
-  ["/api/peeps/chats/thread%3A1/cover", { digest: "abc" }],
+  [`${PATH}/chats/thread%3A1/cover`, { digest: "abc" }],
   ["/api/peeps/schedules/scheduled-task%3A1/trust", { seen: SEEN }],
 ] as const;
 

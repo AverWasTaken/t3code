@@ -41,6 +41,14 @@ export const MIGRATIONS: readonly string[] = [
     confirmed_at TEXT NOT NULL
   ) STRICT;
   CREATE INDEX confirmed_schedule_project ON confirmed_schedule (project_id);
+  CREATE TABLE confirmed_before (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    terms TEXT NOT NULL,
+    until INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX confirmed_before_task ON confirmed_before (task_id);
   CREATE TABLE covered (
     thread_id TEXT NOT NULL,
     item TEXT NOT NULL,

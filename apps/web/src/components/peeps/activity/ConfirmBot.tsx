@@ -37,7 +37,8 @@ const COPY = {
   saving: msg("Saving…"),
   notNow: msg("Not now"),
   changed: msg("It changed while this was open. Look again."),
-  taken: msg("Another of your bots already has this folder."),
+  showNew: msg("Show what it is now"),
+  taken: msg("Another project already has this folder. Remove one of the two first."),
   denied: msg("Your sign-in on this machine can't change this."),
   failed: msg("That didn't work. Try again."),
 } as const;
@@ -71,7 +72,16 @@ export function ConfirmBotDialog({
   );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Msg | string | null>(null);
-  const ready = answer?.state === "ready" ? answer : null;
+  const fresh = answer?.state === "ready" && answer.path !== undefined ? answer : null;
+  // What the owner looks at is what is sent, whatever the next answer says.
+  const [seen, setSeen] = useState<typeof fresh>(null);
+  if (open && seen === null && fresh !== null) setSeen(fresh);
+  if (!open && seen !== null) setSeen(null);
+  const ready = seen ?? fresh;
+  const isNew =
+    seen !== null &&
+    fresh !== null &&
+    (seen.path !== fresh.path || seen.knownFolder !== fresh.knownFolder);
   const folder = ready?.folder;
   const known = ready?.knownFolder ?? null;
   const moved = known !== null;
@@ -109,9 +119,17 @@ export function ConfirmBotDialog({
             ) : null}
             <div>
               <dt className="text-xs text-muted-foreground">{m(moved ? COPY.now : COPY.folder)}</dt>
-              <dd className="break-all font-mono">{plainText(bot.workspaceRoot)}</dd>
+              <dd className="break-all font-mono">{plainText(ready?.path ?? "")}</dd>
             </div>
           </dl>
+          {isNew ? (
+            <div role="alert" className="flex items-center justify-between gap-2 pt-2">
+              <p className="text-xs text-warning-foreground">{m(COPY.changed)}</p>
+              <Button size="xs" variant="outline" onClick={() => setSeen(fresh)}>
+                {m(COPY.showNew)}
+              </Button>
+            </div>
+          ) : null}
           {problem === null ? null : (
             <p role="alert" className="pt-2 text-xs text-destructive-foreground">
               {m(problem)}
@@ -121,7 +139,7 @@ export function ConfirmBotDialog({
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />}>{m(COPY.notNow)}</DialogClose>
           <Button
-            disabled={busy || !canOperate || folder === undefined}
+            disabled={busy || !canOperate || folder === undefined || isNew}
             onClick={() => void save()}
           >
             {m(busy ? COPY.saving : COPY.yes)}

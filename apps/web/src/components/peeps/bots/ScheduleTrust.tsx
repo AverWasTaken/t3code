@@ -34,7 +34,7 @@ import { momentText } from "../when/whenText";
 import { viewerTimeZone } from "../when/zoneTime";
 import { useBotModeLabel } from "./BotModeSelect";
 import type { PeepsBot } from "./botState";
-import { savedAsSent, termsOfTask } from "./scheduleTerms";
+import { savedAsSent, stable, termsOfTask } from "./scheduleTerms";
 
 const COPY = {
   notConfirmed: msg("Not confirmed yet"),
@@ -55,6 +55,7 @@ const COPY = {
   inChatMode: msg("With that chat's permissions and model"),
   mode: msg("Permissions"),
   model: msg("Model"),
+  interaction: msg({ context: "a schedule's way of working, such as plan" })`Way of working`,
   web: msg("Whenever its web address is called, by anyone who has the address"),
   cannot: msg(
     "This one can't be trusted, because it runs outside the bot's own folder. Its runs can't use bot tools.",
@@ -63,6 +64,7 @@ const COPY = {
   trusting: msg("Saving…"),
   cancel: msg("Not now"),
   changedNow: msg("It changed while this was open. Look at it again."),
+  showNew: msg("Show what it is now"),
   gone: msg("It isn't there any more."),
   denied: msg("Your sign-in on this machine can't change this."),
   failed: msg("That didn't work. Try again."),
@@ -132,11 +134,9 @@ export function ScheduleTrust({
           </DialogHeader>
           {open ? (
             <Terms
-              // Starts over when the schedule becomes another one, so the click is for what is shown.
-              key={JSON.stringify(entry.terms)}
               bot={bot}
               task={task}
-              terms={entry.terms}
+              fresh={entry.terms}
               canBeTrusted={entry.canBeTrusted}
               onDone={() => setOpen(false)}
             />
@@ -150,13 +150,13 @@ export function ScheduleTrust({
 function Terms({
   bot,
   task,
-  terms,
+  fresh,
   canBeTrusted,
   onDone,
 }: {
   readonly bot: PeepsBot;
   readonly task: ScheduledTask;
-  readonly terms: ScheduleTerms;
+  readonly fresh: ScheduleTerms;
   readonly canBeTrusted: boolean;
   readonly onDone: () => void;
 }) {
@@ -176,6 +176,9 @@ function Terms({
   const modeLabel = useBotModeLabel();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Msg | string | null>(null);
+  // What the owner looks at is what is sent. An agent may change the schedule meanwhile.
+  const [terms, setTerms] = useState(fresh);
+  const isNew = stable(terms) !== stable(fresh);
   const schedule = terms.schedule as ScheduledTask["schedule"];
   const model = terms.modelSelection as ScheduledTask["modelSelection"];
   const inChat = terms.threadMode !== "new_thread";
@@ -227,10 +230,26 @@ function Terms({
           {inChat ? null : (
             <>
               <Row label={m(COPY.mode)}>{modeLabel(terms.runtimeMode as RuntimeMode)}</Row>
-              <Row label={m(COPY.model)}>{plainText(`${model.instanceId} · ${model.model}`)}</Row>
+              {terms.interactionMode === "default" ? null : (
+                <Row label={m(COPY.interaction)}>{plainText(terms.interactionMode)}</Row>
+              )}
+              <Row label={m(COPY.model)}>
+                {plainText(`${model.instanceId} · ${model.model}`)}
+                {model.options === undefined ? null : (
+                  <span className="block break-all">{plainText(stable(model.options))}</span>
+                )}
+              </Row>
             </>
           )}
         </dl>
+        {isNew ? (
+          <div role="alert" className="flex items-center justify-between gap-2 pt-3">
+            <p className="text-xs text-warning-foreground">{m(COPY.changedNow)}</p>
+            <Button size="xs" variant="outline" onClick={() => setTerms(fresh)}>
+              {m(COPY.showNew)}
+            </Button>
+          </div>
+        ) : null}
         {canBeTrusted ? null : (
           <p className="pt-3 text-xs text-warning-foreground">{m(COPY.cannot)}</p>
         )}
@@ -242,7 +261,10 @@ function Terms({
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" />}>{m(COPY.cancel)}</DialogClose>
-        <Button disabled={busy || !canOperate || !canBeTrusted} onClick={() => void save()}>
+        <Button
+          disabled={busy || !canOperate || !canBeTrusted || isNew}
+          onClick={() => void save()}
+        >
           {m(busy ? COPY.trusting : COPY.trust)}
         </Button>
       </DialogFooter>

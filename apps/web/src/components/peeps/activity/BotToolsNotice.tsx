@@ -27,20 +27,35 @@ const COPY = {
 export function BotToolsNotice({
   bot,
   threadId,
+  onNewChat,
 }: {
   readonly bot: PeepsBot;
   readonly threadId: ThreadId | null;
+  readonly onNewChat: () => void;
 }) {
   const connected = useConnectedEnvironmentIds().includes(bot.environmentId);
   if (!connected || threadId === null) return null;
-  return <Notice key={threadId} bot={bot} threadId={threadId} />;
+  return <Notice key={threadId} bot={bot} threadId={threadId} onNewChat={onNewChat} />;
 }
 
-function Notice({ bot, threadId }: { readonly bot: PeepsBot; readonly threadId: ThreadId }) {
+function Notice({
+  bot,
+  threadId,
+  onNewChat,
+}: {
+  readonly bot: PeepsBot;
+  readonly threadId: ThreadId;
+  readonly onNewChat: () => void;
+}) {
   const m = useMessages();
   const [open, setOpen] = useState(false);
   const answer = AsyncResult.getOrElse(
-    useAtomValue(chatForeignQuery({ environmentId: bot.environmentId, input: { threadId } })),
+    useAtomValue(
+      chatForeignQuery({
+        environmentId: bot.environmentId,
+        input: { projectId: bot.projectId, threadId },
+      }),
+    ),
     () => null,
   );
   if (answer?.state !== "ready") return null;
@@ -60,7 +75,13 @@ function Notice({ bot, threadId }: { readonly bot: PeepsBot; readonly threadId: 
         </AlertAction>
       </Alert>
       {unsure === null ? (
-        <ChatToolsDialog bot={bot} threadId={threadId} open={open} onOpenChange={setOpen} />
+        <ChatToolsDialog
+          bot={bot}
+          threadId={threadId}
+          open={open}
+          onOpenChange={setOpen}
+          onNewChat={onNewChat}
+        />
       ) : (
         <ConfirmBotDialog bot={bot} open={open} onOpenChange={setOpen} />
       )}

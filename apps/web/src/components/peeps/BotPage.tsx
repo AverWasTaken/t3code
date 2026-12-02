@@ -153,7 +153,7 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
-      <BotToolsNotice bot={bot} threadId={shownThreadId} />
+      <BotToolsNotice bot={bot} threadId={shownThreadId} onNewChat={() => setOpenThreadId(null)} />
       <BotWaitingNotice
         bot={bot}
         // On a narrow screen the panel covers the chat, so its question is not on screen either.
@@ -211,7 +211,11 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
                   onOpen={openThread}
                 />
               ) : tab === "activity" ? (
-                <BotActivityPanel bot={bot} onOpenThread={openThread} />
+                <BotActivityPanel
+                  bot={bot}
+                  onOpenThread={openThread}
+                  onNewChat={() => setOpenThreadId(null)}
+                />
               ) : (
                 // Starts over once the file is read, so a remembered one is never saved over it.
                 <BotSettingsPanel key={`${bot.file.id}:${bot.loaded}`} bot={bot} />

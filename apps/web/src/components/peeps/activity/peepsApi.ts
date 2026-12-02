@@ -49,6 +49,7 @@ const IdentityAnswer = Schema.Union([
     why: Schema.optional(Schema.NullOr(Schema.String)),
     // Not from a server before bots were confirmed.
     folder: Schema.optional(Schema.String),
+    path: Schema.optional(Schema.String),
     knownFolder: Schema.optional(Schema.NullOr(Schema.String)),
     chats: Schema.Array(
       Schema.Struct({
@@ -72,6 +73,7 @@ const ChatAnswer = Schema.Union([
         why: Schema.String,
         at: Schema.NullOr(Schema.String),
         from: Schema.String,
+        bot: Schema.NullOr(Schema.String),
         name: Schema.NullOr(Schema.String),
         text: Schema.NullOr(Schema.String),
       }),
@@ -190,8 +192,8 @@ const ask = <A>(
 const botPath = (projectId: ProjectId, part: string) =>
   `/api/peeps/bots/${encodeURIComponent(projectId)}/${part}`;
 
-const chatPath = (threadId: ThreadId, part: string) =>
-  `/api/peeps/chats/${encodeURIComponent(threadId)}/${part}`;
+const chatPath = (projectId: ProjectId, threadId: ThreadId, part: string) =>
+  botPath(projectId, `chats/${encodeURIComponent(threadId)}/${part}`);
 
 const PAGE = 100;
 
@@ -220,8 +222,11 @@ export const chatForeignQuery = createEnvironmentQueryAtomFamily(connectionAtomR
   staleTimeMs: 5_000,
   // Only while the chat or its question is on screen.
   refreshIntervalMs: 60_000,
-  execute: (input: { readonly threadId: ThreadId }) =>
-    ask(chatPath(input.threadId, "foreign"), Schema.decodeUnknownEffect(ChatAnswer)),
+  execute: (input: { readonly projectId: ProjectId; readonly threadId: ThreadId }) =>
+    ask(
+      chatPath(input.projectId, input.threadId, "foreign"),
+      Schema.decodeUnknownEffect(ChatAnswer),
+    ),
 });
 
 export const botSchedulesQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
@@ -249,8 +254,12 @@ export const confirmBotCommand = createEnvironmentCommand(connectionAtomRuntime,
 
 export const coverChatCommand = createEnvironmentCommand(connectionAtomRuntime, {
   label: "peeps:cover-chat",
-  execute: (input: { readonly threadId: ThreadId; readonly digest: string }) =>
-    ask(chatPath(input.threadId, "cover"), decodeDone, { digest: input.digest }),
+  execute: (input: {
+    readonly projectId: ProjectId;
+    readonly threadId: ThreadId;
+    readonly digest: string;
+  }) =>
+    ask(chatPath(input.projectId, input.threadId, "cover"), decodeDone, { digest: input.digest }),
 });
 
 export const trustScheduleCommand = createEnvironmentCommand(connectionAtomRuntime, {

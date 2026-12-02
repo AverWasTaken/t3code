@@ -133,6 +133,26 @@ const make = Effect.gen(function* () {
         ),
         wrap("a thread's messages"),
       ),
+    /** Those of the runs whose words T3 showed as sent, such as a steer that fell back to the queue. */
+    sentRuns: (threadId: ThreadId, runIds: readonly RunId[]) =>
+      runIds.length === 0
+        ? Effect.succeed<ReadonlySet<RunId>>(new Set())
+        : projections
+            .getThreadRecords(threadId, ["turnItems"], {
+              turnItemTypes: ["user_message"],
+              turnItemRunIds: runIds,
+            })
+            .pipe(
+              Effect.map(
+                ({ turnItems }): ReadonlySet<RunId> =>
+                  new Set(
+                    turnItems.flatMap((item) =>
+                      item.type === "user_message" && item.runId !== null ? [item.runId] : [],
+                    ),
+                  ),
+              ),
+              wrap("what was sent"),
+            ),
     /** The modes the run's first turn had, undefined when T3 did not write them down. */
     startedModes: (threadId: ThreadId, runId: RunId) =>
       projections.getThreadRecords(threadId, ["attempts"], { runIds: [runId] }).pipe(

@@ -9,6 +9,7 @@ import {
   ranAsTrusted,
   runsInChat,
   sha,
+  termsAt,
   type TrustedSchedule,
 } from "./trustedSchedule.ts";
 import type { Message, PeepsUpstream, Run, Thread, UpstreamReadError } from "./upstream.ts";
@@ -139,10 +140,13 @@ const SILENT_WRITES = {
   "runtime-request.respond": "answered-by-agent",
 } as const satisfies Record<string, Refusal>;
 
-const WORKING: ReadonlySet<string> = new Set(["preparing", "starting", "running", "waiting"]);
-
-/** Did any of its work reach the provider? A queued or cancelled run did not. */
-const hasRun = (run: Run) => run.startedAt !== null || WORKING.has(run.status);
+/**
+ * Words the model has or may get. A turn that was stopped or failed before it started counts: T3 hands
+ * what it missed to the next one. Only what waits, or was taken out of the queue, was never sent.
+ */
+const mayReachModel = (run: Run, sent: ReadonlySet<RunId>) =>
+  run.status !== "queued" &&
+  !(run.status === "cancelled" && run.startedAt === null && !sent.has(run.id));
 
 /** The words and what came with them, so that a later change shows. Not the run: T3 may move it. */
 const messageSha = (message: Message) =>
@@ -261,13 +265,13 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
         case "schedule": {
           const schedule = yield* trustedSchedule(kind.taskId);
           if (schedule === undefined) return "schedule-not-trusted";
-          const inChat = runsInChat(schedule.terms);
+          const ownChats = termsAt(schedule, run).some((terms) => !runsInChat(terms));
           const ran = ranAsTrusted(schedule, {
             thread,
             message,
             run,
-            modes: inChat ? undefined : yield* upstream.startedModes(thread.id, run.id),
-            startedThread: !inChat && (yield* rules.startedBySchedule(thread.id)),
+            modes: ownChats ? yield* upstream.startedModes(thread.id, run.id) : undefined,
+            startedThread: ownChats && (yield* rules.startedBySchedule(thread.id)),
           });
           return ran ? null : "schedule-not-trusted";
         }
@@ -289,14 +293,25 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
       const children = new Set(helpers.map((helper) => helper.childThreadId));
       const family = new Set<ThreadId | null>([parent, ...children]);
       const runIds = new Set(runs.map((run) => run.id));
+      const dropped = runs.filter((run) => run.status === "cancelled" && run.startedAt === null);
+      const sent = yield* upstream.sentRuns(
+        thread.id,
+        dropped.map((run) => run.id),
+      );
       const byRun = Map.groupBy(
         yield* upstream.userMessages(thread.id),
         (message) => message.runId,
       );
-      // Words without a run were there before T3: an import.
-      if (byRun.has(null)) issues.push(hidden("imported", "not-started-by-you"));
+      for (const [runId, messages] of byRun) {
+        if (runId !== null && runIds.has(runId)) continue;
+        // Words without a run were there before T3: an import. But for the owner's note on an approval.
+        if (runId === null && messages.every((message) => message.id.startsWith(FEEDBACK)))
+          continue;
+        issues.push(hidden(`no-run:${runId}`, "not-started-by-you"));
+      }
       for (const run of runs) {
-        if (!hasRun(run) || (run.startedAt !== null && millis(run.startedAt) > until)) continue;
+        if (!mayReachModel(run, sent)) continue;
+        if (run.startedAt !== null && millis(run.startedAt) > until) continue;
         const messages = byRun.get(run.id) ?? [];
         if (messages.length === 0) {
           issues.push(hidden(`run:${run.id}`, "unreadable", millis(run.requestedAt), run.id));
@@ -364,8 +379,9 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
         if (source === null || source === thread.id) issues.push(issue);
         // T3 says the same of a helper's chat and its parent.
         else if (source !== parent) {
-          const made = millis(thread.createdAt);
-          links.push({ threadId: source, parent: null, until: made, issue });
+          // A side chat reads its parent when its first message starts, not when it is made.
+          const until = thread.lineage.sideChat === true ? Infinity : millis(thread.createdAt);
+          links.push({ threadId: source, parent: null, until, issue });
         }
       }
       return { issues, links } satisfies Found;
@@ -384,59 +400,53 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
       return found;
     });
 
+    const judged = new Map<string, boolean>();
+
     /** Nothing foreign in the chat behind a link, nor in any chat behind that one. */
     const isClean = Effect.fn("Peeps.isClean")(function* (
       root: Thread,
       link: Link,
-      rootIssues: readonly Foreign[],
+      rootIsClean: boolean,
     ) {
+      const answer = `${link.threadId}|${link.parent}|${link.until}|${rootIsClean}`;
+      const before = judged.get(answer);
+      if (before !== undefined) return before;
       const walked = new Set<string>();
       const open: Link[] = [link];
-      for (let next = open.pop(); next !== undefined; next = open.pop()) {
-        const key = `${next.threadId}|${next.parent}|${next.until}`;
-        if (walked.has(key)) continue;
-        if (walked.size >= MAX_CHATS) return false;
-        walked.add(key);
-        // It came round to the chat that is judged: its own foreign messages are listed there.
-        if (next.threadId === root.id) {
-          if (rootIssues.length > 0) return false;
-          continue;
+      const judge = Effect.gen(function* () {
+        for (let next = open.pop(); next !== undefined; next = open.pop()) {
+          const key = `${next.threadId}|${next.parent}|${next.until}`;
+          if (walked.has(key)) continue;
+          if (walked.size >= MAX_CHATS) return false;
+          walked.add(key);
+          // It came round to the chat that is judged: its own foreign messages are listed there.
+          if (next.threadId === root.id) {
+            if (!rootIsClean) return false;
+            continue;
+          }
+          const thread = yield* upstream.thread(next.threadId);
+          if (thread === null || thread.deletedAt !== null) return false;
+          if (
+            next.parent === null &&
+            (thread.projectId !== root.projectId || !(yield* rules.isBotsChat(thread)))
+          ) {
+            return false;
+          }
+          const found = yield* readOnce(thread, next.parent, next.until);
+          if (found.issues.length > 0) return false;
+          open.push(...found.links);
         }
-        const thread = yield* upstream.thread(next.threadId);
-        if (thread === null || thread.deletedAt !== null) return false;
-        if (
-          next.parent === null &&
-          (thread.projectId !== root.projectId || !(yield* rules.isBotsChat(thread)))
-        ) {
-          return false;
-        }
-        const found = yield* readOnce(thread, next.parent, next.until);
-        if (found.issues.length > 0) return false;
-        open.push(...found.links);
-      }
-      return true;
+        return true;
+      });
+      const clean = yield* judge;
+      judged.set(answer, clean);
+      return clean;
     });
 
     return { readOnce, isClean };
   };
 
   return {
-    /** What a schedule ran in a chat as it was trusted. */
-    ranAs: Effect.fn("Peeps.ranAs")(function* (thread: Thread, trusted: TrustedSchedule) {
-      const runs = new Map((yield* upstream.allRuns(thread.id)).map((run) => [run.id, run]));
-      return (yield* upstream.userMessages(thread.id)).flatMap((message) => {
-        const run = message.runId === null ? undefined : runs.get(message.runId);
-        if (run === undefined || message.scheduledTaskId !== trusted.taskId) return [];
-        const same = ranAsTrusted(trusted, {
-          thread,
-          message,
-          run,
-          modes: undefined,
-          startedThread: false,
-        });
-        return same ? [foreignMessage(message, "schedule-not-trusted")] : [];
-      });
-    }),
     /**
      * Everything in a chat that is not the owner's, trusted or the bot's own, oldest first, without
      * what `covered` says the owner already agreed to. The whole chat and not the running turn: the
@@ -450,11 +460,17 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
       const { readOnce, isClean } = start();
       const { issues, links } = yield* readOnce(root, null, Infinity);
       const own = issues.filter((issue) => !covered(issue));
-      const behind: Foreign[] = [];
-      for (const link of links) {
-        if (covered(link.issue)) continue;
-        if (!(yield* isClean(root, link, own))) behind.push(link.issue);
-      }
+      const open = links.filter((link) => !covered(link.issue));
+      const judgeAll = Effect.fn("Peeps.judgeAll")(function* (rootIsClean: boolean) {
+        const behind: Foreign[] = [];
+        for (const link of open) {
+          if (!(yield* isClean(root, link, rootIsClean))) behind.push(link.issue);
+        }
+        return behind;
+      });
+      const first = yield* judgeAll(own.length === 0);
+      // One chat behind it is spoiled, so this one is, and so is every chat it wrote to and heard from.
+      const behind = own.length === 0 && first.length > 0 ? yield* judgeAll(false) : first;
       return [...own, ...behind].toSorted((a, b) => a.at - b.at);
     }),
   };
