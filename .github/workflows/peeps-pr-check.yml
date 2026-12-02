@@ -39,8 +39,8 @@ jobs:
       - name: Push and re-merge scripts
         run: bash peeps/scripts/push-merge.test.sh
 
-      - name: Test the Peeps Dev launcher
-        run: node --test peeps/dev/engine/engine.test.ts
+      - name: Test the Peeps brand and the Peeps Dev launcher
+        run: node --test peeps/brand/brand.test.ts peeps/dev/engine/engine.test.ts
 
       - name: Install browser secret helper build libraries
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
@@ -54,6 +54,7 @@ jobs:
       - name: Typecheck with the Peeps brand applied
         run: |
           node peeps/brand/brand.ts
+          node peeps/scripts/check-no-telemetry.ts
           vp run typecheck
           git checkout -- .
 

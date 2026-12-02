@@ -48,7 +48,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
 }));
 
 const { readPeepsVisibleProjects, usePeepsVisibleProjects } = await import("./botProjects");
-const { isPeepsBotProject } = await import("./botProjectCheck");
+const { isPeepsBotProject, peepsProjectTitle } = await import("./botProjectCheck");
 const { usePeepsVisibleThreadShells } = await import("./botState");
 const { resolveThreadActionProjectRef } = await import("../../../lib/chatThreadActions");
 
@@ -146,4 +146,7 @@ it("never sends a new thread to a bot's folder", () => {
   expect(start(CODE)).toEqual({ environmentId, projectId: CODE });
   // Nothing but bots: no project at all, so the app offers to add one.
   expect(start(null)).toBeNull();
+  // The palette names the project a new thread would go to, so a bot has no name there.
+  expect(peepsProjectTitle({ environmentId, id: BOT, title: "Testbot" })).toBeNull();
+  expect(peepsProjectTitle({ environmentId, id: CODE, title: "Code" })).toBe("Code");
 });

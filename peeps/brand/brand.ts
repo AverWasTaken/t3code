@@ -42,10 +42,43 @@ type Edit = {
   readonly replace: string;
   /** How often `find` must appear (all are replaced). Default 1; "all" = at least once. */
   readonly count?: number | "all";
+  /** Wording only: if upstream drops or rewords it, that is fine and not worth stopping a merge. */
+  readonly soft?: true;
   readonly why: string;
 };
 
 type Copy = { readonly from: string; readonly to: string; readonly why: string };
+
+// First-run and settings screens where "T3 Code" is this app's name in a sentence. Left alone: text
+// about things that really are T3's (its phone app, its theme, its GNOME extension, its reports).
+// A changed sentence has no translation, so other languages show it in English.
+const WORDING_FILES: readonly string[] = [
+  "onboarding/FirstRunGate.tsx",
+  ...[
+    "BrowserImportWizard.tsx",
+    "CaptureShortcutConfig.tsx",
+    "ChatGptWelcomeCoordinator.tsx",
+    "CliCommandSettingsRow.tsx",
+    "CodexSetupSection.tsx",
+    "ConnectionsSettings.tsx",
+    "DatabaseStorageNotice.tsx",
+    "IntegrationsSettings.tsx",
+    "KeybindingsSettings.tsx",
+    "LocalEnvironmentSetting.tsx",
+    "MultipleAccountsNote.tsx",
+    "NotificationSettings.tsx",
+    "ProviderSettingsForm.tsx",
+    "SavedEnvironmentRows.tsx",
+    "ScheduledTasksSettings.tsx",
+    "SecretsSettings.tsx",
+    "SettingsPanels.logic.ts",
+    "SnapShotSettings.tsx",
+    "UpdateTrackSwitchDialog.tsx",
+    "providerStatus.ts",
+    "scopedSettings.ts",
+    "settingsSearch.ts",
+  ].map((file) => `settings/${file}`),
+].map((file) => `apps/web/src/components/${file}`);
 
 export const EDITS: readonly Edit[] = [
   // Desktop packaging (electron-builder config built by this script).
@@ -317,6 +350,57 @@ export const EDITS: readonly Edit[] = [
     why: "installed web app name",
   },
   {
+    file: "apps/web/src/components/onboarding/WelcomePage.tsx",
+    find: '          T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the{" "}\n          <a\n            className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"\n            href={PRIVACY_POLICY_URL}\n            target="_blank"\n            rel="noreferrer noopener"\n          >\n            privacy policy\n          </a>\n          .\n',
+    replace: `          ${PEEPS.name} does not collect usage data.\n`,
+    why: "first-run footer: T3's usage data notice is false here, analytics are off",
+  },
+  {
+    file: "apps/web/src/components/settings/SettingsPanels.tsx",
+    find: "gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`",
+    replace: `gt\`How T3 Code handles your data. ${PEEPS.name} does not collect usage data.\``,
+    why: "settings: same false notice; the link goes to T3's policy",
+  },
+  {
+    file: "apps/web/src/components/onboarding/WelcomePage.tsx",
+    find: "<T>Welcome to T3 Code</T>",
+    replace: `<T>Welcome to ${PEEPS.name}</T>`,
+    soft: true,
+    why: "first-run title",
+  },
+  {
+    file: "apps/web/src/components/onboarding/WelcomePage.tsx",
+    find: "T3 Code can read your <Var>{importSourcesLabel}</Var>",
+    replace: `${PEEPS.name} can read your <Var>{importSourcesLabel}</Var>`,
+    soft: true,
+    why: "first-run project import",
+  },
+  {
+    file: "apps/web/src/components/settings/SettingsPanels.tsx",
+    find: "optional tools used by T3 Code.",
+    replace: `optional tools used by ${PEEPS.name}.`,
+    soft: true,
+    why: "settings wording",
+  },
+  {
+    // the form above looks its translation up by this exact text, so the two change together
+    file: "packages/provider-opencode/src/settings.ts",
+    find: "Leave blank to let T3 Code spawn the server when needed.",
+    replace: `Leave blank to let ${PEEPS.name} spawn the server when needed.`,
+    soft: true,
+    why: "settings wording",
+  },
+  ...WORDING_FILES.map(
+    (file): Edit => ({
+      file,
+      find: "T3 Code",
+      replace: PEEPS.name,
+      count: "all",
+      soft: true,
+      why: "first-run and settings wording",
+    }),
+  ),
+  {
     file: "apps/web/src/components/GitHubStarPrompt.tsx",
     find: 'const REPOSITORY = "pingdotgg/t3code";',
     replace: `const REPOSITORY = "${PEEPS.repository}";`,
@@ -411,6 +495,10 @@ export function brand(root: string, write: boolean): Result {
     const text = read(edit.file);
     const expected = edit.count ?? 1;
     if (text === undefined) {
+      if (edit.soft) {
+        lines.push(`skip  ${edit.file}: file is gone (${edit.why})`);
+        continue;
+      }
       ok = false;
       lines.push(`DRIFT ${edit.file}: file is gone (${edit.why})`);
       continue;
@@ -421,6 +509,8 @@ export function brand(root: string, write: boolean): Result {
       lines.push(`edit  ${edit.file}: ${edit.why}`);
     } else if (found === 0 && countOf(text, edit.replace) >= (expected === "all" ? 1 : expected)) {
       lines.push(`done  ${edit.file}: ${edit.why}`);
+    } else if (edit.soft) {
+      lines.push(`skip  ${edit.file}: wording changed upstream (${edit.why})`);
     } else {
       ok = false;
       lines.push(
