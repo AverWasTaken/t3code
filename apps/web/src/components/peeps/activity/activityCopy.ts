@@ -58,6 +58,7 @@ export const ACTIVITY_COPY = {
   offline: msg("This machine is offline, so activity can't be shown."),
   offlineEmpty: msg("This machine is offline. Nothing was listed when it was last seen."),
   again: msg("Works again after your next message."),
+  freshChat: msg("A new chat starts clean."),
   times: (count: number) => msg`${{ count }} times`,
   offlineOld: msg("This machine is offline. This is the last known activity."),
   older: msg(

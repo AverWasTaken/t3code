@@ -108,27 +108,33 @@ const make = Effect.gen(function* () {
       ),
     /**
      * A built-in helper that an earlier turn may have started still works. T3 stamps the run a helper
-     * was first seen in, so one that another helper started counts as earlier. T3's own delegated
-     * children have a credential of their own. The shell hides all of them while a turn runs.
+     * was first seen in, so only one that hangs directly off this run is surely this run's; a helper's
+     * helper, or one that was reopened, hangs off something older. T3's own delegated children have a
+     * credential of their own. The shell hides all of them while a turn runs.
      */
-    hasEarlierHelpers: (id: ThreadId, runId: RunId) =>
+    hasEarlierHelpers: (id: ThreadId, run: Run) =>
       projections
-        .getThreadRecords(id, ["turnItems", "providerThreads"], { turnItemTypes: ["subagent"] })
+        .getThreadRecords(id, ["turnItems", "subagents", "providerThreads"], {
+          turnItemTypes: ["subagent"],
+        })
         .pipe(
           Effect.map(
-            ({ turnItems, providerThreads }) =>
-              turnItems.some(
-                (item) =>
-                  item.type === "subagent" &&
-                  item.origin === "provider_native" &&
-                  isOrchestrationV2WorkActive(item.status) &&
-                  item.runId !== runId,
-              ) ||
+            ({ turnItems, subagents, providerThreads }) =>
+              turnItems.some((item) => {
+                if (item.type !== "subagent" || item.origin !== "provider_native") return false;
+                if (!isOrchestrationV2WorkActive(item.status)) return false;
+                const helper = subagents.find((row) => row.id === item.subagentId);
+                return (
+                  item.runId !== run.id ||
+                  run.rootNodeId === null ||
+                  helper?.parentNodeId !== run.rootNodeId
+                );
+              }) ||
               providerThreads.some((provider) =>
                 (provider.pendingBackgroundTasks ?? []).some(
                   (task) =>
                     task.kind === "subagent" &&
-                    (task.runId !== runId || task.parentTaskId !== undefined),
+                    (task.runId !== run.id || task.parentTaskId !== undefined),
                 ),
               ),
           ),

@@ -103,7 +103,6 @@ export function messageKind(message: Message, run: Run): MessageKind {
     // The owner's Resume: T3 writes its own notice into the owner's empty message.
     if (
       run.manualContinuationOfRunId !== undefined &&
-      run.userMessageId === message.id &&
       message.notification?.source.kind === "system" &&
       (message.creationSource === "web" || message.creationSource === "mobile")
     ) {
@@ -323,16 +322,25 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
     return true;
   });
 
+  type Judged = Map<RunId, Refusal | null>;
   const runIsClean: (
     thread: Thread,
     run: Run,
     depth: number,
+    judged: Judged,
   ) => Effect.Effect<Refusal | null, PeepsDatabaseError | UpstreamReadError> = Effect.fn(
     "Peeps.runIsClean",
-  )(function* (thread: Thread, run: Run, depth: number) {
+  )(function* (thread: Thread, run: Run, depth: number, judged: Judged) {
+    const before = judged.get(run.id);
+    if (before !== undefined) return before;
+    // Until it is known, a run that leads back to itself is not clean.
+    judged.set(run.id, "continues-other-work");
     const messages = yield* upstream.userMessages(thread.id, [run.id]);
     const { why, continues } = yield* judgeMessages(thread, run, messages);
-    if (why !== null) return why;
+    if (why !== null) {
+      judged.set(run.id, why);
+      return why;
+    }
     for (const parentId of continues) {
       if (parentId === null) {
         if (!(yield* historyIsClean(thread, run))) return "continues-other-work";
@@ -341,8 +349,11 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
       if (parentId === run.id) continue;
       const parent = depth >= MAX_LINKS ? undefined : yield* upstream.run(thread.id, parentId);
       if (parent === undefined) return "continues-other-work";
-      if ((yield* runIsClean(thread, parent, depth + 1)) !== null) return "continues-other-work";
+      if ((yield* runIsClean(thread, parent, depth + 1, judged)) !== null) {
+        return "continues-other-work";
+      }
     }
+    judged.set(run.id, null);
     return null;
   });
 
@@ -355,12 +366,12 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
     // Claude's own helpers call with the chat's credential. One that an earlier, spoiled turn left
     // working would otherwise act in the owner's next turn.
     if (
-      (yield* upstream.hasEarlierHelpers(thread.id, runId)) &&
+      (yield* upstream.hasEarlierHelpers(thread.id, run)) &&
       !(yield* historyIsClean(thread, run))
     ) {
       return { runId, why: "continues-other-work" as Refusal };
     }
-    return { runId, why: yield* runIsClean(thread, run, 0) };
+    return { runId, why: yield* runIsClean(thread, run, 0, new Map()) };
   });
 
   return {

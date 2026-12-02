@@ -196,6 +196,7 @@ function ActivityLines({
               >
                 {m(ACTIVITY_COPY.because(m(refusalWords(item.result))))}
                 {ENDS_WITH_NEXT_MESSAGE.has(item.result) ? ` ${m(ACTIVITY_COPY.again)}` : null}
+                {item.result === "continues-other-work" ? ` ${m(ACTIVITY_COPY.freshChat)}` : null}
               </p>
             ) : null}
             {thread === undefined ? null : (

@@ -927,6 +927,68 @@ it.layer(layerTest)("clean turn", (it) => {
     }),
   );
 
+  /** The two rows Claude's adapter writes for a helper. */
+  const claudeHelper = Effect.fn("test.claudeHelper")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+    parentNodeId: string,
+  ) {
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const id = next("node");
+    const base = { threadId, runId, nodeId: id, occurredAt: now };
+    const ref = { driver: "claudeAgent", nativeId: id, strength: "strong" };
+    const both = {
+      threadId,
+      runId,
+      origin: "provider_native",
+      driver: "claudeAgent",
+      providerInstanceId: instanceId,
+      providerThreadId: null,
+      childThreadId: null,
+      prompt: "p",
+      title: "t",
+      status: "running",
+      result: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+    };
+    yield* sink.write({
+      events: [
+        {
+          ...base,
+          id: EventId.make(next("event")),
+          type: "subagent.updated",
+          payload: {
+            ...both,
+            id,
+            parentNodeId,
+            createdBy: "agent",
+            nativeTaskRef: ref,
+            model: null,
+          },
+        },
+        {
+          ...base,
+          id: EventId.make(next("event")),
+          type: "turn-item.updated",
+          payload: {
+            ...both,
+            id: TurnItemId.make(next("item")),
+            nodeId: id,
+            providerTurnId: null,
+            nativeItemRef: ref,
+            parentItemId: null,
+            ordinal: 50,
+            type: "subagent",
+            subagentId: id,
+          },
+        },
+      ] as unknown as Parameters<typeof sink.write>[0]["events"],
+    });
+  });
+
   it.effect("a helper of a spoiled turn's helper is not the owner's either", () =>
     Effect.gen(function* () {
       const { projectId, threadId } = yield* ownerChat();
@@ -934,13 +996,46 @@ it.layer(layerTest)("clean turn", (it) => {
       yield* finishAll(threadId);
       yield* send(threadId);
       const run = (yield* runsOf(threadId))[1]!;
-      // T3 stamps the run it was first seen in.
-      const task = (more: string) =>
-        pendingHelpers(threadId, `[{"taskId":"t","kind":"subagent","runId":"${run.id}"${more}}]`);
-      yield* task("");
-      assert.equal(yield* botList(scopeOf(threadId)), "ok", "its own helper");
-      yield* task(',"parentTaskId":"evil"');
+      yield* claudeHelper(threadId, run.id, run.rootNodeId!);
+      assert.equal(yield* botList(scopeOf(threadId)), "ok", "the owner's turn's own helper");
+      // T3 stamps the run a helper was first seen in.
+      yield* claudeHelper(threadId, run.id, "node:evil-helper");
       yield* expectRefused(projectId, threadId, "continues-other-work");
+    }),
+  );
+
+  it.effect("a helper of the spoiled turn itself is not either", () =>
+    Effect.gen(function* () {
+      const { projectId, threadId } = yield* ownerChat();
+      yield* send(threadId, { createdBy: "agent", creationSource: "mcp" });
+      const [spoiled] = yield* runsOf(threadId);
+      yield* finishAll(threadId);
+      yield* send(threadId);
+      yield* claudeHelper(threadId, spoiled!.id, spoiled!.rootNodeId!);
+      yield* expectRefused(projectId, threadId, "continues-other-work");
+    }),
+  );
+
+  it.effect("the owner may steer a turn they resumed", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId } = yield* ownerChat();
+      yield* send(threadId);
+      const [first] = yield* runsOf(threadId);
+      yield* setRun(threadId, first!.id, {
+        status: "interrupted",
+        startedAt: EARLY,
+        completedAt: EARLY,
+      });
+      yield* send(threadId, { text: "", manualContinuationOfRunId: first!.id });
+      const second = (yield* runsOf(threadId))[1]!;
+      const steer = yield* send(threadId, { dispatchMode: { type: "queue_after_active" } });
+      // A restart gives the run the new message's id and keeps both messages in it.
+      yield* sql`UPDATE orchestration_v2_projection_messages
+        SET run_id = ${second.id}, payload_json = json_set(payload_json, '$.runId', ${second.id})
+        WHERE message_id = ${steer}`;
+      yield* setRun(threadId, second.id, { status: "running", userMessageId: steer });
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
     }),
   );
 

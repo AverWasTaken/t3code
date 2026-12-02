@@ -92,10 +92,12 @@ asks refuses.
 - The turn: every message in the running turn is the owner's, a trusted schedule's, or the chat's own background work, and
   that work must come from a clean turn too. Where T3 stores no link to the turn that started it, every other turn of the
   chat that ever started has to be clean, and no more than 1000 of them. So one spoiled turn (today also any reminder) ends
-  this for the chat for good; the owner's own messages always work, and a fresh chat starts clean. Decide before waits
+  this for the chat for good; the owner's own messages still work (unless a helper
+  of a spoiled turn is at it), and a fresh chat starts clean. Decide before waits
   and mail lean on it.
 
-Traps in T3's data (attacks in `identity.integration.test.ts`):
+Traps in T3's data (attacks in `identity.integration.test.ts`, which also pins the fields and commands they hang on; the pins
+go by name, and T3's internal commands are not exported, so a merge that adds a way to write into a thread needs a look):
 
 - `createdBy: "user"` is also on scheduled runs of owner-made tasks (which any agent may edit), on guest text, on imports
   and on answers to questions.
@@ -108,7 +110,8 @@ Traps in T3's data (attacks in `identity.integration.test.ts`):
 - A schedule can be edited, fired and edited back, so the words of the message are compared too, not only the task.
 
 What it can't see: Claude's own helper agents and shells inside a chat use that chat's credential (a helper left over from a
-spoiled turn is caught, the rest counts as the bot); text from an earlier spoiled turn stays in the model's memory; a
+spoiled turn is caught, the rest counts as the bot; Codex keeps the rows of a helper's helper in the helper's thread, where
+nobody looks: settle before mail); text from an earlier spoiled turn stays in the model's memory; a
 delegated child that another agent wrote to answers as the child; a full-access agent can change the bot's title, MCP
 servers, model and `/goal` between turns, fire a trusted schedule early, and point a project at `bots/x` before bot x was
 first seen; and a shell can do anything (PLAN 3.10).
@@ -123,7 +126,7 @@ the first paragraph of each `SOUL.md` as that bot's own words (no links followed
 **The database** is `<state>/peeps/peeps.sqlite`, its own file and connection (`SqlClient` always means upstream's). Migrations
 only add, in one transaction. A file from a newer build, or one that is not ours, is opened read-only, left as it is and
 reported; T3 starts as usual. What Peeps knows about a bot
-goes after T3 marked its project deleted (at the next start or within a day), not when it is archived; activity lines stay 90 days.
+goes after T3 marked its project deleted (at the next start, or with the next use after a day), not when it is archived; activity lines stay 90 days.
 
 **Web calls.** `GET /api/peeps/*`, each with T3's own sign-in and `orchestration:read`. The app sends them with upstream's
 `executeConnectedEnvironmentHttpRequest`, which handles the cookie, a paired machine's token and relay sign-in; the group is
