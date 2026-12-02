@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 
+import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
@@ -53,6 +54,13 @@ export function useBotSender(
   };
 }
 
+/**
+ * T3 names the sender in the folded message and in a heading for screen readers. Where this line
+ * shows, it is both, so the two beside it are hidden. Only a message right after this line matches.
+ */
+const HIDES_OTHER_SENDER =
+  "[&+[data-user-message-bubble]>h3]:hidden [&+[data-user-message-bubble]>button>span:first-of-type]:hidden";
+
 /** "Fix login sent a message", above the message another thread sent to a bot. */
 export function BotSenderLine({ from }: { readonly from: BotSender | null }) {
   const gt = useGT();
@@ -60,7 +68,12 @@ export function BotSenderLine({ from }: { readonly from: BotSender | null }) {
   const name = from.title ?? gt({ context: "unknown sender of a message" })`Another thread`;
   const { bot } = from;
   return (
-    <p className="me-1 flex min-w-0 max-w-[calc(80%-0.25rem)] items-center gap-1.5 text-xs text-muted-foreground">
+    <h3
+      className={cn(
+        "me-1 flex min-w-0 max-w-[calc(80%-0.25rem)] items-center gap-1.5 text-xs font-normal text-muted-foreground",
+        HIDES_OTHER_SENDER,
+      )}
+    >
       {bot === null ? null : (
         <BotFace spec={bot.file.face} size={20} showStatusDot={false} still className="shrink-0" />
       )}
@@ -90,6 +103,6 @@ export function BotSenderLine({ from }: { readonly from: BotSender | null }) {
           <span className="shrink-0">sent a message</span>
         </T>
       </span>
-    </p>
+    </h3>
   );
 }

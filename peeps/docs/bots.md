@@ -128,8 +128,9 @@ merge gate and the PR check if one is missing. They do five things:
 
 Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.
-The ten lines for messages in the two chat files came later and are not in that replay (the files changed on 12 and
-14 days in November).
+Replayed again with the message, tray and settings lines (40 hooks): 2 of 30 days, 11 and 13 Nov, both `Sidebar.tsx`. The
+tray and settings lines add none. `TimelineWorkEntryRow.tsx` is not really measured: T3's code its lines sit in is from
+about 29 Nov, so measure it again on 2027-01-02.
 
 `apps/web/src/routeTree.gen.ts` also changes (two new routes). It is generated; the daily merge regenerates it on a
 conflict.

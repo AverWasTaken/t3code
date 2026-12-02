@@ -214,16 +214,6 @@ export const HOOKS: readonly Hook[] = [
     line: "<BotSenderLine from={from} />",
     why: '"<thread> sent a message" above the message',
   },
-  {
-    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
-    line: 'label={from ? "" : senderLabel}',
-    why: "the folded message does not repeat the sender",
-  },
-  {
-    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
-    line: '"shrink-0 text-muted-foreground empty:hidden",',
-    why: "an empty label takes no room in the folded message",
-  },
 ];
 
 export function missingHooks(root: string): Hook[] {
