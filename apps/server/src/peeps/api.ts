@@ -145,7 +145,7 @@ const PolicyBody = Schema.Struct({
   text: Schema.String.check(Schema.isMaxLength(4_000)),
   seen: Seen,
 });
-const LeaveOffBody = Schema.Struct({ taskId: ShortText });
+const LeaveOffBody = Schema.Struct({ taskId: ShortText, off: Schema.Boolean });
 
 const done = (result: string) => json({ state: "ready", result });
 
@@ -242,8 +242,8 @@ const routes = (runtime: Runtime) => {
     botClick("/api/peeps/bots/:projectId/resume", Nothing, (project) =>
       runtime.limits.resume(project.id).pipe(Effect.as(done("ok"))),
     ),
-    botClick("/api/peeps/bots/:projectId/leave-off", LeaveOffBody, (project, { taskId }) =>
-      runtime.limits.leaveOff(project.id, taskId).pipe(Effect.as(done("ok"))),
+    botClick("/api/peeps/bots/:projectId/leave-off", LeaveOffBody, (project, { taskId, off }) =>
+      runtime.limits.leaveOff(project.id, taskId, off).pipe(Effect.as(done("ok"))),
     ),
     clickRoute("/api/peeps/pause-all", Nothing, () =>
       runtime.limits.pauseAll.pipe(

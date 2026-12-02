@@ -126,6 +126,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
         </div>
         <p className="text-xs text-muted-foreground">{m(BOT_SETTINGS_COPY.modelHint)}</p>
       </div>
+      <BotPermissions bot={bot} />
       <div className="space-y-1.5">
         <Label htmlFor={`${ids}-soul`}>{m(BOT_SETTINGS_COPY.soul)}</Label>
         <Textarea
@@ -136,7 +137,6 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
         />
         <p className="text-xs text-muted-foreground">{m(BOT_SETTINGS_COPY.soulHint)}</p>
       </div>
-      <BotPermissions bot={bot} />
       <BotInstructionsUpdate bot={bot} />
       <div className="space-y-1.5">
         <Label>{m(BOT_SETTINGS_COPY.folder)}</Label>

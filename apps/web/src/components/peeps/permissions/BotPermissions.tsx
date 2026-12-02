@@ -11,6 +11,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
@@ -108,6 +109,7 @@ function Permissions({
   );
   const click = useAtomCommand(botClickCommand, { reportFailure: false });
   const refreshSummary = useAtomRefresh(summaryOf(bot.environmentId));
+  const [picked, setPicked] = useState<PresetId | null>(null);
   const [asked, setAsked] = useState<PresetId | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Msg | string | null>(null);
@@ -134,11 +136,10 @@ function Permissions({
       <p className="text-xs text-muted-foreground">{m(COPY.intro)}</p>
       <RadioGroup
         aria-label={m(COPY.heading)}
-        value={preset ?? ""}
+        value={picked ?? preset ?? ""}
         disabled={!canOperate}
-        onValueChange={(value) => {
-          if (value !== preset) setAsked(value as PresetId);
-        }}
+        // Only picked: arrow keys pass over the choice between two others.
+        onValueChange={(value) => setPicked(value === preset ? null : (value as PresetId))}
       >
         {PRESET_IDS.map((id) => (
           <label key={id} className="flex cursor-pointer items-start gap-2.5">
@@ -155,14 +156,25 @@ function Permissions({
       </RadioGroup>
       {preset === null ? <Note>{m(COPY.notSet)}</Note> : null}
       {preset === "custom" ? <Note>{m(COPY.custom)}</Note> : null}
+      {picked === null ? null : (
+        <div className="flex items-center gap-2">
+          <Button size="sm" disabled={!canOperate} onClick={() => setAsked(picked)}>
+            {m(COPY.choose(m(PRESET_COPY[picked].name)))}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>
+            {m(COPY.cancel)}
+          </Button>
+        </div>
+      )}
       {asked === null ? null : (
         <AskPreset
           key={asked}
           bot={bot}
           preset={asked}
           seen={standing.policyAt}
-          onDone={() => {
+          onDone={(set) => {
             setAsked(null);
+            if (set) setPicked(null);
             onChanged();
             refreshSummary();
           }}
@@ -188,14 +200,7 @@ function Permissions({
       )}
       <BotAdvanced label={m(COPY.advanced)}>
         <Turns standing={standing} />
-        <AsText
-          // Somebody else's save starts the text over.
-          key={standing.policyAt ?? "none"}
-          bot={bot}
-          standing={standing}
-          canOperate={canOperate}
-          onChanged={onChanged}
-        />
+        <AsText bot={bot} standing={standing} canOperate={canOperate} onChanged={onChanged} />
         <p className="text-xs text-muted-foreground">{m(COPY.helpers)}</p>
       </BotAdvanced>
     </>
@@ -261,6 +266,7 @@ function AsText({
   const id = useId();
   const click = useAtomCommand(botClickCommand, { reportFailure: false });
   const [text, setText] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Msg | string | null>(null);
   const save = async () => {
@@ -277,6 +283,7 @@ function AsText({
     setBusy(false);
     const found = result._tag === "Failure" ? COPY.failed : textProblem(result.value);
     setProblem(found);
+    setSaved(found === null);
     if (found === null) setText(null);
     onChanged();
   };
@@ -289,7 +296,10 @@ function AsText({
         spellCheck={false}
         value={text ?? standing.text}
         disabled={!canOperate}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          setSaved(false);
+        }}
       />
       <p className="text-xs text-muted-foreground">{m(COPY.textHint)}</p>
       {problem === null ? null : (
@@ -297,14 +307,21 @@ function AsText({
           {m(problem)}
         </p>
       )}
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={busy || !canOperate || text === null}
-        onClick={() => void save()}
-      >
-        {m(busy ? COPY.saving : COPY.save)}
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !canOperate || text === null}
+          onClick={() => void save()}
+        >
+          {m(busy ? COPY.saving : COPY.save)}
+        </Button>
+        {saved ? (
+          <span role="status" className="text-xs text-muted-foreground">
+            {m(COPY.saved)}
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -319,7 +336,7 @@ function AskPreset({
   readonly bot: PeepsBot;
   readonly preset: PresetId;
   readonly seen: string | null;
-  readonly onDone: () => void;
+  readonly onDone: (set: boolean) => void;
 }) {
   const m = useMessages();
   const modeLabel = useBotModeLabel();
@@ -354,6 +371,8 @@ function AskPreset({
   const [lowerSchedules, setLowerSchedules] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Msg | string | null>(null);
+  // Set, even if the chat or a schedule could not be changed.
+  const [saved, setSaved] = useState(false);
   const blocked = chatAbove && lowerChat && chatBusy;
 
   const lower = async (task: ScheduledTask) => {
@@ -381,6 +400,7 @@ function AskPreset({
       setProblem(PROBLEMS[result] ?? COPY.failed);
       return;
     }
+    setSaved(true);
     let all = true;
     if (chatAbove && lowerChat && chat !== null) {
       const lowered = await setRuntimeMode({
@@ -391,12 +411,12 @@ function AskPreset({
     }
     if (lowerSchedules) for (const task of above) all = (await lower(task)) && all;
     setBusy(false);
-    if (all) onDone();
+    if (all) onDone(true);
     else setProblem(COPY.partly);
   };
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onDone())}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : onDone(saved))}>
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{m(COPY.askTitle(m(PRESET_COPY[preset].name)))}</DialogTitle>
@@ -406,6 +426,16 @@ function AskPreset({
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-3 text-sm">
+            {preset === "trusted" ? (
+              <Alert variant="warning" size="compact">
+                <AlertDescription>{m(COPY.trustedWarning)}</AlertDescription>
+              </Alert>
+            ) : null}
+            {chat !== null && !chatAbove && chat.runtimeMode !== mode ? (
+              <p className="text-xs text-muted-foreground">
+                {m(COPY.chatStays(modeLabel(chat.runtimeMode)))}
+              </p>
+            ) : null}
             {chatAbove ? (
               <div className="space-y-1">
                 <label className="flex items-start gap-2">

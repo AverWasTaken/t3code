@@ -16,7 +16,7 @@ import { chatForeignQuery } from "./peepsApi";
 
 const COPY = {
   chat: msg(
-    "Bot tools are off in this chat, because something you didn't write came in. Chatting works as always.",
+    "Bot tools (like looking up your other bots) are off in this chat, because something you didn't write came in. Chatting still works.",
   ),
   unconfirmed: msg("Peeps isn't sure this is your bot, so it can't use bot tools yet."),
   moved: msg("This bot's folder changed, so it can't use bot tools until you check it."),
@@ -69,11 +69,13 @@ function Notice({
     return null;
   }
   return (
-    <div className="shrink-0 border-b p-2">
-      <Alert role="status" variant="warning" size="compact">
+    <>
+      <Alert role="group" variant="warning" size="compact">
         <MessageCircleWarningIcon />
         <AlertDescription>
-          <span className="break-words">{m(unsure === null ? COPY.chat : COPY[unsure])}</span>
+          <span role="status" className="break-words">
+            {m(unsure === null ? COPY.chat : COPY[unsure])}
+          </span>
         </AlertDescription>
         <AlertAction>
           <Button
@@ -97,6 +99,6 @@ function Notice({
         open={open === "bot"}
         onOpenChange={(next) => setOpen(next ? "bot" : null)}
       />
-    </div>
+    </>
   );
 }

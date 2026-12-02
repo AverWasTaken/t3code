@@ -663,17 +663,24 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
       }),
     ),
 
-    /** The owner keeps a schedule off, whatever Resume does with the others. */
-    leaveOff: (projectId: ProjectId, taskId: string) =>
+    /** The owner keeps a schedule off, whatever Resume does with the others, or takes that back. */
+    leaveOff: (projectId: ProjectId, taskId: string, off: boolean) =>
       turn.withPermits(1)(
         query((db) =>
-          db.run(
-            pauseOf(db, projectId) === null
-              ? "DELETE FROM paused_schedule WHERE project_id = ? AND task_id = ?"
-              : "UPDATE paused_schedule SET was = 'left' WHERE project_id = ? AND task_id = ?",
-            projectId,
-            taskId,
-          ),
+          pauseOf(db, projectId) === null
+            ? off &&
+              db.run(
+                "DELETE FROM paused_schedule WHERE project_id = ? AND task_id = ?",
+                projectId,
+                taskId,
+              )
+            : db.run(
+                "UPDATE paused_schedule SET was = ? WHERE project_id = ? AND task_id = ? AND was = ?",
+                off ? "left" : "on",
+                projectId,
+                taskId,
+                off ? "on" : "left",
+              ),
         ),
       ),
 
@@ -701,7 +708,7 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
             pause: pauseOf(db, project.id),
             schedules: pausedSchedules(db, project.id).flatMap((entry) => {
               const task = tasks.get(entry.taskId);
-              if (task === undefined || task.enabled || entry.was === "left") return [];
+              if (task === undefined || task.enabled) return [];
               const missed =
                 task.schedule.type === "once" &&
                 Date.parse(task.schedule.runAt) <= DateTime.toEpochMillis(now);

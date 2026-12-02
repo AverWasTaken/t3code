@@ -43,7 +43,7 @@ export function BotWaitingNotice({
   );
   if (!connected || waiting.length === 0) return null;
   return (
-    <div className="max-h-40 shrink-0 space-y-2 overflow-y-auto border-b p-2">
+    <>
       {waiting.map((thread) => (
         <Alert key={thread.id} role="status" variant="warning" size="compact">
           <HandIcon />
@@ -61,6 +61,6 @@ export function BotWaitingNotice({
           </AlertAction>
         </Alert>
       ))}
-    </div>
+    </>
   );
 }

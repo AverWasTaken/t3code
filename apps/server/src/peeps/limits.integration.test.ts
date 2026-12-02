@@ -321,7 +321,12 @@ it.layer(layerTest)("pause and resume", (it) => {
       assert.equal(yield* runtime.trustSchedule(own, termsOf(tasks.get(own)!)), "ok");
       yield* tick;
       assert.deepEqual([daily, offBefore, fresh, own].map(isOn), [false, false, false, false]);
-      yield* one.leaveOff(projectId, reminder);
+      yield* one.leaveOff(projectId, reminder, true);
+      yield* one.leaveOff(projectId, reminder, false);
+      yield* one.leaveOff(projectId, reminder, true);
+      // One that is not the pause's can't be put on its list this way.
+      yield* one.leaveOff(projectId, fresh, true);
+      yield* one.leaveOff(projectId, fresh, false);
 
       yield* one.resume(projectId);
       assert.isNull(yield* paused(projectId));

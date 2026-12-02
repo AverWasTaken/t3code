@@ -371,7 +371,7 @@ type BotClick =
   | { readonly click: "pause" | "resume" }
   | { readonly click: "preset"; readonly preset: string; readonly seen: string | null }
   | { readonly click: "policy"; readonly text: string; readonly seen: string | null }
-  | { readonly click: "leave-off"; readonly taskId: string };
+  | { readonly click: "leave-off"; readonly taskId: string; readonly off: boolean };
 
 /** One of the owner's clicks on a bot's permissions or pause. */
 export const botClickCommand = createEnvironmentCommand(connectionAtomRuntime, {

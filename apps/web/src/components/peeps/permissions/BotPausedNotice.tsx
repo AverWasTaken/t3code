@@ -17,6 +17,7 @@ import {
   type BotStanding,
 } from "../activity/peepsApi";
 import { plainText } from "../activity/plainText";
+import { BotAdvanced } from "../bots/BotPanelSection";
 import type { PeepsBot } from "../bots/botState";
 import { summaryOf } from "./botPause";
 import { PERMISSION_COPY as COPY } from "./permissionCopy";
@@ -70,52 +71,62 @@ function Notice({ bot }: { readonly bot: PeepsBot }) {
   const most = turns.from.find((entry) => entry.name !== null);
 
   return (
-    <div className="max-h-60 shrink-0 space-y-2 overflow-y-auto border-b p-2">
-      <Alert role="status" variant="warning" size="compact">
-        <PauseIcon />
-        <AlertDescription>
-          <div className="space-y-1 break-words">
+    <Alert role="group" variant="warning" size="compact" controlAlignment="first-line">
+      <PauseIcon />
+      <AlertDescription>
+        <div className="min-w-0 break-words">
+          <p role="status">
             {pause === null ? (
-              <p>{m(COPY.stillOff)}</p>
+              m(COPY.stillOff)
             ) : (
-              <p>
+              <>
                 {m(pause.state === "resuming" ? COPY.resuming : pausedWords(pause))}{" "}
                 {m(COPY.stillAnswers)}
                 {pause.reason === "limit" && most?.name ? (
                   <> {m(COPY.most(plainText(most.name), most.count))}</>
                 ) : null}
-              </p>
+              </>
             )}
-            {schedules.length === 0 ? null : (
+          </p>
+          {schedules.length === 0 ? null : pause === null ? (
+            <ScheduleList
+              bot={bot}
+              paused={false}
+              schedules={schedules}
+              canOperate={canOperate}
+              onChanged={refresh}
+            />
+          ) : (
+            <BotAdvanced label={m(COPY.off(schedules.length))}>
               <ScheduleList
                 bot={bot}
-                paused={pause !== null}
+                paused
                 schedules={schedules}
                 canOperate={canOperate}
                 onChanged={refresh}
               />
-            )}
-            {problem === null ? null : (
-              <p role="alert" className="text-destructive-foreground">
-                {m(problem)}
-              </p>
-            )}
-          </div>
-        </AlertDescription>
-        {pause === null ? null : (
-          <AlertAction>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={busy || !canOperate}
-              onClick={() => void resume()}
-            >
-              {m(busy ? COPY.resuming : COPY.resume)}
-            </Button>
-          </AlertAction>
-        )}
-      </Alert>
-    </div>
+            </BotAdvanced>
+          )}
+          {problem === null ? null : (
+            <p role="alert" className="text-destructive-foreground">
+              {m(problem)}
+            </p>
+          )}
+        </div>
+      </AlertDescription>
+      {pause === null ? null : (
+        <AlertAction>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy || !canOperate}
+            onClick={() => void resume()}
+          >
+            {m(busy ? COPY.resuming : COPY.resume)}
+          </Button>
+        </AlertAction>
+      )}
+    </Alert>
   );
 }
 
@@ -145,60 +156,74 @@ function ScheduleList({
     setBusy(false);
     onChanged();
   };
-  const leave = (taskId: string) =>
+  const keepOff = (taskId: string, off: boolean) =>
     click({
       environmentId: bot.environmentId,
-      input: { projectId: bot.projectId, click: "leave-off", taskId },
+      input: { projectId: bot.projectId, click: "leave-off", taskId, off },
     });
   return (
-    <>
-      {paused ? <p>{m(COPY.off(schedules.length))}</p> : null}
-      <ul className="space-y-1">
-        {schedules.map((entry) => (
+    <ul className="max-h-48 space-y-1 overflow-y-auto">
+      {schedules.map((entry) => {
+        const title = plainText(entry.title);
+        return (
           <li key={entry.taskId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="min-w-0 flex-1 truncate">
-              {plainText(entry.title)}
-              {entry.missed ? ` · ${m(COPY.missed)}` : null}
-              {entry.was === "new" ? (
-                <span className="block whitespace-normal">{m(COPY.newOne)}</span>
-              ) : null}
+            <span className="min-w-0 flex-1 basis-40 break-words">
+              {title}
+              {entry.missed ? <span className="block">{m(COPY.missed)}</span> : null}
+              {entry.was === "new" ? <span className="block">{m(COPY.newOne)}</span> : null}
+              {entry.was === "left" ? <span className="block">{m(COPY.staysOff)}</span> : null}
             </span>
-            {paused ? null : (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={busy || !canOperate}
-                onClick={() =>
-                  void act(() =>
-                    entry.missed
-                      ? runNow({
-                          environmentId: bot.environmentId,
-                          input: { id: entry.taskId as never },
-                        })
-                      : setEnabled({
-                          environmentId: bot.environmentId,
-                          input: { id: entry.taskId as never, enabled: true },
-                        }),
-                  )
-                }
-              >
-                {m(entry.missed ? COPY.runNow : COPY.switchOn)}
-              </Button>
-            )}
-            {paused && entry.was === "new" ? null : (
-              <Button
-                size="xs"
-                variant="ghost"
-                aria-label={m(COPY.leaveOffNamed(entry.title))}
-                disabled={busy || !canOperate}
-                onClick={() => void act(() => leave(entry.taskId))}
-              >
-                {m(COPY.leaveOff)}
-              </Button>
+            {paused ? (
+              entry.was === "new" ? null : (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  aria-label={m(
+                    entry.was === "left" ? COPY.undoNamed(title) : COPY.keepOffNamed(title),
+                  )}
+                  disabled={busy || !canOperate}
+                  onClick={() => void act(() => keepOff(entry.taskId, entry.was !== "left"))}
+                >
+                  {m(entry.was === "left" ? COPY.undo : COPY.keepOff)}
+                </Button>
+              )
+            ) : (
+              <>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  aria-label={m(entry.missed ? COPY.runNowNamed(title) : COPY.switchOnNamed(title))}
+                  disabled={busy || !canOperate}
+                  onClick={() =>
+                    void act(() =>
+                      entry.missed
+                        ? runNow({
+                            environmentId: bot.environmentId,
+                            input: { id: entry.taskId as never },
+                          })
+                        : setEnabled({
+                            environmentId: bot.environmentId,
+                            input: { id: entry.taskId as never, enabled: true },
+                          }),
+                    )
+                  }
+                >
+                  {m(entry.missed ? COPY.runNow : COPY.switchOn)}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  aria-label={m(COPY.leaveOffNamed(title))}
+                  disabled={busy || !canOperate}
+                  onClick={() => void act(() => keepOff(entry.taskId, true))}
+                >
+                  {m(COPY.leaveOff)}
+                </Button>
+              </>
             )}
           </li>
-        ))}
-      </ul>
-    </>
+        );
+      })}
+    </ul>
   );
 }

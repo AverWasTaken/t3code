@@ -28,7 +28,7 @@ const command = (name: string) => ({
 });
 
 vi.mock("~/state/environments", () => ({
-  useConnectedEnvironmentIds: () => ["local", "one", "two", "three", "four"],
+  useConnectedEnvironmentIds: () => ["local", "one", "two", "three", "four", "five"],
   useEnvironmentIdentities: () => [{ environmentId: "local", label: "hp" }],
 }));
 vi.mock("~/state/entities", () => ({ useQuietThreadShell: () => stub.chat }));
@@ -149,10 +149,11 @@ it("asks what to do with the chat and the schedules, and does both", async () =>
   ];
   await using _screen = await render(<BotPermissions bot={bot} />);
   await userEvent.click(radio(/Careful/));
+  await userEvent.click(page.getByRole("button", { name: "Set to Careful…" }));
   expect(stub.sent).toEqual([]);
   await expect.element(page.getByText(/Change its main chat too/)).toBeVisible();
   await expect.element(page.getByText(/Change its schedules too \(1\)/)).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Set to Careful" }));
+  await userEvent.click(page.getByRole("button", { name: "Set to Careful", exact: true }));
   await vi.waitFor(() =>
     expect(stub.sent.map((sent) => sent.command)).toEqual(["click", "mode", "upsert"]),
   );
@@ -171,11 +172,12 @@ it("leaves the chat alone when the owner says so, and never cuts a running turn"
   stub.chat = { id: "main", runtimeMode: "full-access", latestRun: { status: "running" } };
   await using _screen = await render(<BotPermissions bot={bot} />);
   await userEvent.click(radio(/Normal/));
-  const confirm = page.getByRole("button", { name: "Set to Normal" });
+  await userEvent.click(page.getByRole("button", { name: "Set to Normal…" }));
+  const confirm = page.getByRole("button", { name: "Set to Normal", exact: true });
   await expect.element(page.getByText(/Wait until it is done/)).toBeVisible();
   await expect.element(confirm).toBeDisabled();
   await userEvent.click(page.getByRole("checkbox", { name: /Change its main chat/ }));
-  await expect.element(page.getByText(/reminders that come into it are stopped/)).toBeVisible();
+  await expect.element(page.getByText(/schedules that run in it are stopped/)).toBeVisible();
   await userEvent.click(confirm);
   await vi.waitFor(() => expect(stub.sent.map((sent) => sent.command)).toEqual(["click"]));
 });
@@ -185,7 +187,8 @@ it("keeps nothing it was refused", async () => {
   stub.result = { state: "ready", result: "changed" };
   await using _screen = await render(<BotPermissions bot={bot} />);
   await userEvent.click(radio(/Trusted/));
-  await userEvent.click(page.getByRole("button", { name: "Set to Trusted" }));
+  await userEvent.click(page.getByRole("button", { name: "Set to Trusted…" }));
+  await userEvent.click(page.getByRole("button", { name: "Set to Trusted", exact: true }));
   await expect.element(page.getByText(/changed somewhere else/)).toBeVisible();
 });
 
@@ -193,11 +196,11 @@ it("edits as text under Advanced, and names the wrong line", async () => {
   setup(standing({ policy: { preset: "custom" }, policyAt: "2026-12-02" }));
   await using _screen = await render(<BotPermissions bot={bot} />);
   await userEvent.click(page.getByRole("button", { name: "Advanced" }));
-  await expect.element(page.getByText(/12 of 150 turns/)).toBeVisible();
+  await expect.element(page.getByText(/12 of 150 runs/)).toBeVisible();
   await expect.element(page.getByText("Schedules: Daily")).toBeVisible();
   await userEvent.fill(page.getByLabelText("Edit as text"), "admin: yes");
   stub.result = { state: "ready", result: "bad", line: 1, problem: "unknown", name: "admin" };
-  await userEvent.click(page.getByRole("button", { name: "Save" }));
+  await userEvent.click(page.getByRole("button", { name: "Save these rules" }));
   await expect.element(page.getByText(/Line 1: “admin”/)).toBeVisible();
   expect(stub.sent[0]!.input).toMatchObject({ text: "admin: yes", seen: "2026-12-02" });
 });
@@ -217,7 +220,7 @@ const pause = (reason: string) => ({ state: "active", reason, count: 151, at: "2
 it("says why it is paused and what most came from, and resumes", async () => {
   setup(standing({ pause: pause("limit") }));
   await using _screen = await render(<BotPausedNotice bot={bot} />);
-  await expect.element(page.getByText(/151 turns in 24 hours/)).toBeVisible();
+  await expect.element(page.getByText(/151 runs in 24 hours/)).toBeVisible();
   await expect.element(page.getByText(/It still answers you/)).toBeVisible();
   await expect.element(page.getByText(/Most came from “Daily” \(12\)/)).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Resume" }));
@@ -232,13 +235,34 @@ it("lists what is off, and what is still off after Resume", async () => {
   setup(standing({ schedules }));
   await using _screen = await render(<BotPausedNotice bot={bot} />);
   await expect.element(page.getByText("Still off after Resume")).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Run it now" }));
-  await userEvent.click(page.getByRole("button", { name: "Switch on" }));
+  await userEvent.click(page.getByRole("button", { name: "Run “Call mom” now" }));
+  await userEvent.click(page.getByRole("button", { name: "Switch “Daily” on" }));
   await userEvent.click(page.getByRole("button", { name: "Leave “Daily” off" }));
   expect(stub.sent).toEqual([
     { command: "run", input: { id: "b" } },
     { command: "enable", input: { id: "a", enabled: true } },
-    { command: "click", input: { projectId: "p", click: "leave-off", taskId: "a" } },
+    { command: "click", input: { projectId: "p", click: "leave-off", taskId: "a", off: true } },
+  ]);
+});
+
+it("keeps one off after Resume, and takes that back", async () => {
+  const schedules = [
+    { taskId: "a", title: "Daily", was: "on", missed: false },
+    { taskId: "b", title: "Weekly", was: "left", missed: false },
+    { taskId: "c", title: "Made meanwhile", was: "new", missed: false },
+  ];
+  setup(standing({ pause: pause("owner"), schedules }));
+  await using _screen = await render(<BotPausedNotice bot={bot} />);
+  await userEvent.click(
+    page.getByRole("button", { name: "3 schedules are off while it is paused" }),
+  );
+  await expect.element(page.getByText("Stays off after Resume.")).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Keep “Daily” off after Resume" }));
+  await userEvent.click(page.getByRole("button", { name: /Undo: “Weekly”/ }));
+  expect(page.getByRole("button", { name: /Made meanwhile/ }).elements()).toHaveLength(0);
+  expect(stub.sent.map((sent) => sent.input)).toEqual([
+    { projectId: "p", click: "leave-off", taskId: "a", off: true },
+    { projectId: "p", click: "leave-off", taskId: "b", off: false },
   ]);
 });
 
@@ -251,6 +275,7 @@ it("shows nothing for a bot that is not paused", async () => {
 const summary = (bots: unknown[]) => ({ peeps: 1, state: "ready", bots });
 it.each([
   ["one", [{ paused: null }, { paused: pause("limit") }], "Pause all bots"],
+  ["five", [{ paused: null }, { paused: pause("all") }], "Resume all bots"],
   ["two", [{ paused: pause("all") }, { paused: pause("owner") }], "Resume all bots"],
   ["three", [{ paused: pause("owner") }], null],
   ["four", [], null],

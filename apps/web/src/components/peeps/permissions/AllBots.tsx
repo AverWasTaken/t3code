@@ -49,22 +49,24 @@ export function AllBots({ bots }: { readonly bots: readonly PeepsBot[] }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Msg | string | null>(null);
   if (able.length === 0) return null;
-  const resumes = running === 0 && pausedWithAll > 0;
   if (running === 0 && pausedWithAll === 0) return null;
 
-  const click = async () => {
+  const click = async (all: "pause-all" | "resume-all") => {
     setBusy(true);
     setProblem(null);
+    const missed: string[] = [];
+    let denied = false;
     for (const environmentId of able) {
-      const result = clickResult(
-        await command({ environmentId, input: resumes ? "resume-all" : "pause-all" }),
-      );
+      const result = clickResult(await command({ environmentId, input: all }));
       appAtomRegistry.refresh(summaryOf(environmentId));
-      if (result === "ok") continue;
-      const label = identities.find((entry) => entry.environmentId === environmentId)?.label ?? "";
-      setProblem(result === "denied" ? COPY.denied : COPY.allFailed(label));
+      if (result === "denied") denied = true;
+      else if (result !== "ok") {
+        missed.push(identities.find((entry) => entry.environmentId === environmentId)?.label ?? "");
+      }
     }
     setBusy(false);
+    if (missed.length > 0) setProblem(COPY.allFailed(missed.join(", ")));
+    else if (denied) setProblem(COPY.denied);
   };
   return (
     <>
@@ -73,10 +75,23 @@ export function AllBots({ bots }: { readonly bots: readonly PeepsBot[] }) {
           {m(problem)}
         </span>
       )}
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void click()}>
-        {resumes ? <PlayIcon /> : <PauseIcon />}
-        {m(resumes ? COPY.resumeAll : COPY.pauseAll)}
-      </Button>
+      {pausedWithAll === 0 ? null : (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void click("resume-all")}
+        >
+          <PlayIcon />
+          {m(COPY.resumeAll)}
+        </Button>
+      )}
+      {running === 0 ? null : (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void click("pause-all")}>
+          <PauseIcon />
+          {m(COPY.pauseAll)}
+        </Button>
+      )}
     </>
   );
 }

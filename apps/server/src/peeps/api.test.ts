@@ -300,7 +300,7 @@ const CLICKS = [
   [`${PATH}/policy`, { text: "x", seen: null }],
   [`${PATH}/pause`, {}],
   [`${PATH}/resume`, {}],
-  [`${PATH}/leave-off`, { taskId: "scheduled-task:1" }],
+  [`${PATH}/leave-off`, { taskId: "scheduled-task:1", off: true }],
   ["/api/peeps/pause-all", {}],
   ["/api/peeps/resume-all", {}],
   [`${PATH}/chats/thread%3A1/cover`, { digest: "abc" }],
