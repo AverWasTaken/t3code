@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ModelSelection } from "@t3tools/contracts";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
 import { FolderOpenIcon } from "lucide-react";
@@ -176,19 +177,30 @@ function RemoveBotSection({ bot }: { readonly bot: PeepsBot }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const fail = (cause: unknown) => {
+    setError(
+      cause instanceof Error ? cause.message : typeof cause === "string" ? cause : String(cause),
+    );
+    setBusy(false);
+  };
+
   const remove = async () => {
     setBusy(true);
     setError(null);
-    try {
-      for (const task of (tasks ?? []).filter((entry) => entry.projectId === bot.projectId)) {
-        await deleteTask({ environmentId: bot.environmentId, input: { id: task.id } });
-      }
-      await removeBotProject(bot.environmentId, bot.projectId);
-      void navigate({ to: "/bots" });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-      setBusy(false);
+    for (const task of (tasks ?? []).filter((entry) => entry.projectId === bot.projectId)) {
+      const deleted = await deleteTask({
+        environmentId: bot.environmentId,
+        input: { id: task.id },
+      });
+      // A schedule left behind would keep firing at a project that no longer exists.
+      if (deleted._tag === "Failure") return fail(squashAtomCommandFailure(deleted));
     }
+    const removed = await removeBotProject(bot.environmentId, bot.projectId).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    if (removed !== null) return fail(removed);
+    void navigate({ to: "/bots" });
   };
 
   return (
@@ -208,7 +220,12 @@ function RemoveBotSection({ bot }: { readonly bot: PeepsBot }) {
           </Button>
         </div>
       ) : (
-        <Button size="sm" variant="destructive-outline" onClick={() => setConfirming(true)}>
+        <Button
+          size="sm"
+          variant="destructive-outline"
+          disabled={tasks === undefined}
+          onClick={() => setConfirming(true)}
+        >
           {m(BOT_SETTINGS_COPY.remove)}
         </Button>
       )}
