@@ -4,7 +4,7 @@ import { EnvironmentAuthInvalidError, type ProjectId } from "@t3tools/contracts"
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 
@@ -78,6 +78,7 @@ export const readAnswer = Effect.fn("peeps.readAnswer")(function* <A>(
     if (Option.isSome(refused)) return yield* refused.value;
     return { state: "denied" } as const satisfies NoAnswer;
   }
+  if (response.status >= 500) yield* HttpClientResponse.filterStatusOk(response);
   if (!isOurs(body)) return { state: "older" } as const satisfies NoAnswer;
   if (response.status === 404) return { state: "not-a-bot" } as const satisfies NoAnswer;
   return yield* decode(body);

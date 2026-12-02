@@ -214,6 +214,31 @@ export const HOOKS: readonly Hook[] = [
     line: "<BotSenderLine from={from} />",
     why: '"<thread> sent a message" above the message',
   },
+  {
+    file: "apps/server/src/server.ts",
+    line: 'import * as Peeps from "./peeps/Peeps.ts";',
+    why: "imports the Peeps server part (import lines 0 days in Nov)",
+  },
+  {
+    file: "apps/server/src/server.ts",
+    line: "    Peeps.layer,",
+    why: "adds /api/peeps to the routes (0 days)",
+  },
+  {
+    file: "apps/server/src/server.ts",
+    line: "    Layer.provide(Peeps.runtime),",
+    why: "gives the bot tools their runtime; without it there are none, and nothing says so",
+  },
+  {
+    file: "apps/server/src/mcp/McpHttpServer.ts",
+    line: 'import * as Peeps from "../peeps/Peeps.ts";',
+    why: "imports the bot tools",
+  },
+  {
+    file: "apps/server/src/mcp/McpHttpServer.ts",
+    line: "  Peeps.mcpTools(toolkitRegistration),",
+    why: "adds the bot tools to layerTools",
+  },
 ];
 
 export function missingHooks(root: string): Hook[] {

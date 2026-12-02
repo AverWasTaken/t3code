@@ -40,7 +40,6 @@ describe("what a machine answers", () => {
     ["nothing there, as development answers", 404, "Not Found", "text/plain"],
     ["someone else's JSON", 200, { ok: true }, "application/json"],
     ["someone else's 404", 404, { error: "nope" }, "application/json"],
-    ["a broken server", 500, "boom", "application/json"],
   ] as const)("is an older server for %s", ([, status, body, type]) =>
     Effect.gen(function* () {
       assert.deepEqual(yield* answerTo(status, body, type), { state: "older" });
@@ -69,6 +68,7 @@ describe("what a machine answers", () => {
       );
       assert.equal(refused._tag, "EnvironmentAuthInvalidError");
       yield* Effect.flip(answerTo(200, { peeps: 1, state: "new-state" }));
+      yield* Effect.flip(answerTo(500, { error: "boom" }));
     }),
   );
 });
