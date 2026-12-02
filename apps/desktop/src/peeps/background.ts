@@ -45,7 +45,10 @@ const start = () => {
     offerSignIn: Electron.app.isPackaged,
     readServerPid,
     now: () => Date.now(),
-    isReturnLink: (value) => providerAuthReturnUrl(value)?.startsWith(`${appOrigin}/`) === true,
+    returnLink: (value) => {
+      const link = providerAuthReturnUrl(value);
+      return link?.startsWith(`${appOrigin}/`) ? link : undefined;
+    },
     after: (ms, run) => {
       const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);

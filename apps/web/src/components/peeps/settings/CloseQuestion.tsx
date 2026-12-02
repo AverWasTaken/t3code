@@ -43,13 +43,17 @@ function CloseQuestionDialog({ bridge }: { readonly bridge: PeepsDesktopBridge }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the desktop app asks when the window is closed
   useEffect(
     () =>
-      bridge.onCloseQuestion(({ startAtSignIn }) =>
-        setQuestion((before) => ({
-          open: true,
-          offered: startAtSignIn !== null,
-          // Asked again while it is open, the owner's tick stays.
-          signIn: before.open ? before.signIn : startAtSignIn === true,
-        })),
+      bridge.onCloseQuestion((asked) =>
+        setQuestion((before) =>
+          asked === null
+            ? { ...before, open: false }
+            : {
+                open: true,
+                offered: asked.startAtSignIn !== null,
+                // Asked again while it is open, the owner's tick stays.
+                signIn: before.open ? before.signIn : asked.startAtSignIn === true,
+              },
+        ),
       ),
     [bridge],
   );
@@ -69,11 +73,13 @@ function CloseQuestionDialog({ bridge }: { readonly bridge: PeepsDesktopBridge }
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{m(COPY.title)}</DialogTitle>
-          <DialogDescription>{m(COPY.keeps)}</DialogDescription>
+          <DialogDescription className="space-y-3" render={<div />}>
+            <p>{m(COPY.keeps)}</p>
+            <p>{m(COPY.needs)}</p>
+          </DialogDescription>
         </DialogHeader>
-        <DialogPanel>
-          <p className="text-sm text-muted-foreground">{m(COPY.needs)}</p>
-          {offered ? (
+        {offered ? (
+          <DialogPanel>
             <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
               <Checkbox
                 checked={signIn}
@@ -83,8 +89,8 @@ function CloseQuestionDialog({ bridge }: { readonly bridge: PeepsDesktopBridge }
               />
               {m(COPY.signIn)}
             </label>
-          ) : null}
-        </DialogPanel>
+          </DialogPanel>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => answer("close")}>
             {m(COPY.close)}

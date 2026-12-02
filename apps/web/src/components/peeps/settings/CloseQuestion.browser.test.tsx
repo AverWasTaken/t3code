@@ -28,6 +28,7 @@ function desktop() {
     answers,
     listening: () => ask !== null,
     ask: (startAtSignIn: boolean | null) => act(() => ask?.({ startAtSignIn })),
+    takeBack: () => act(() => ask?.(null)),
     [Symbol.dispose]: () => {
       Reflect.deleteProperty(window, "peepsDesktop");
     },
@@ -90,6 +91,25 @@ it("keeps the tick when asked again while open, and starts over afterwards", asy
   await userEvent.keyboard("{Escape}");
   await app.ask(false);
   await expect.element(tick()).not.toBeChecked();
+});
+
+it("goes away without an answer when the app asks in its own box", async () => {
+  using app = desktop();
+  await using _screen = await render(<CloseQuestion />);
+  await app.ask(false);
+  await expect.element(keep()).toBeVisible();
+  await app.takeBack();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(app.answers).toEqual([]);
+});
+
+it("reads both facts out with the question", async () => {
+  using app = desktop();
+  await using _screen = await render(<CloseQuestion />);
+  await app.ask(false);
+  await expect
+    .element(page.getByRole("dialog"))
+    .toHaveAccessibleDescription(expect.stringMatching(/next to the clock.*you signed in/s));
 });
 
 it("has no tick where Peeps does not start at sign-in, and stops listening when it goes", async () => {

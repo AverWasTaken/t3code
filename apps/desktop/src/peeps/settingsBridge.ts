@@ -37,7 +37,7 @@ if (window.top === window && window.location.protocol + "//" + window.location.h
   ipcRenderer.on(${JSON.stringify(ASK_CHANNEL)}, async (_event, startAtSignIn) => {
     const listener = question;
     const show = await ipcRenderer.invoke(${JSON.stringify(SHOW_CHANNEL)}, listener !== null);
-    if (show === true && listener !== null) listener({ startAtSignIn });
+    if (listener !== null) listener(show === true ? { startAtSignIn } : null);
   });
   contextBridge.exposeInMainWorld("peepsDesktop", {
     onCloseQuestion: (listener) => {

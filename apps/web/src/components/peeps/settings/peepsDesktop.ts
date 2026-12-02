@@ -9,9 +9,12 @@ export interface PeepsBackgroundState {
 }
 
 export interface PeepsDesktopBridge {
-  /** Called when the owner closes the window for the first time. One listener; returns a way out. */
+  /**
+   * Called when the owner closes the window for the first time, and with null when the app asked in
+   * its own box instead, so nothing may stay open here. One listener; returns a way out.
+   */
   readonly onCloseQuestion: (
-    listener: (asked: { readonly startAtSignIn: boolean | null }) => void,
+    listener: (asked: { readonly startAtSignIn: boolean | null } | null) => void,
   ) => () => void;
   readonly answerCloseQuestion: (
     answer: "keep" | "close" | "cancel",

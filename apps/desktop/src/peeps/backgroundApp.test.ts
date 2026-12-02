@@ -192,7 +192,7 @@ function setUp(
     offerSignIn: input.offerSignIn ?? true,
     readServerPid: () => server.pid,
     now: () => clock,
-    isReturnLink: (value) => value.startsWith(`${ORIGIN}/settings/`),
+    returnLink: (value) => (value.startsWith(`${ORIGIN}/settings/`) ? value : undefined),
     after: (ms, run) => {
       const waiting = { at: clock + ms, run };
       waits.add(waiting);
@@ -328,6 +328,43 @@ describe("the question in the page", () => {
     expect(window.sent).toHaveLength(2);
     t.advance(PAGE_ANSWER_MS);
     expect(t.dialogs).toHaveLength(1);
+  });
+
+  it("comes in time however often X is pressed", () => {
+    const { t, window } = asked();
+    t.advance(PAGE_ANSWER_MS - 100);
+    window.close();
+    t.advance(100);
+    expect(t.dialogs).toHaveLength(1);
+  });
+
+  it.each(["reload", "crash"])("takes no answer after a %s of the page that showed it", (what) => {
+    const { t, window } = asked();
+    t.page(window, "can-show-close-question", true);
+    const sameDocument = { isMainFrame: true, isSameDocument: true };
+    window.contents.emit("did-start-navigation", sameDocument);
+    if (what === "crash") window.contents.emit("render-process-gone");
+    else window.contents.emit("did-start-navigation", { ...sameDocument, isSameDocument: false });
+    t.page(window, "answer-close-question", "close", true);
+    expect(t.app.quit).not.toHaveBeenCalled();
+    expect(t.entries).toEqual([]);
+    window.close();
+    expect(window.sent).toHaveLength(2);
+  });
+
+  it("still asks in the native box when the page reloads before it answered", () => {
+    const { t, window } = asked();
+    window.contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    t.advance(PAGE_ANSWER_MS);
+    expect(t.dialogs).toHaveLength(1);
+  });
+
+  it("asks nobody once the window is gone", () => {
+    const { t, window } = asked();
+    window.destroy();
+    window.emit("closed");
+    t.advance(PAGE_ANSWER_MS);
+    expect(t.dialogs).toEqual([]);
   });
 
   it("stays quiet when Peeps quits meanwhile", () => {
@@ -526,6 +563,13 @@ describe("the tray", () => {
     t.app.emit("second-instance", {}, ["Peeps.exe", "https://evil.example/settings/providers"]);
     t.openWindow().emit("show");
     expect(seen).toHaveLength(2);
+    // Nobody saw a page in between, so the link is not followed later.
+    t.hide();
+    t.app.emit("second-instance", {}, ["Peeps.exe", link]);
+    t.openWindow("data:text/html,splash").emit("show");
+    t.hide();
+    t.openWindow().emit("show");
+    expect(seen).toHaveLength(3);
   });
 
   it("turns keeping on and off, and off while hidden brings the window back", () => {
@@ -843,11 +887,13 @@ describe("the settings bridge", () => {
     await settle();
     expect(own.sent.map(([, can]) => can)).toEqual([false, true, false]);
     expect(heard).toEqual([{ startAtSignIn: true }]);
+    heard.length = 0;
     const late = run({ protocol: "peeps:", host: "app" }, false, false);
     late.exposed.peepsDesktop.onCloseQuestion((asked: unknown) => heard.push(asked));
     late.asks.emit("peeps:background:ask-close", {}, true);
     await settle();
-    expect(heard).toHaveLength(1);
+    // The native box took over: a dialog that is still drawn goes away.
+    expect(heard).toEqual([null]);
     expect(run({ protocol: "peeps:", host: "app" }, true).asks.listeners.size).toBe(0);
     expect(run({ protocol: "peeps:", host: "app" }, true).exposed).toEqual({});
     expect(run({ protocol: "https:", host: "app" }, false).exposed).toEqual({});

@@ -56,8 +56,8 @@ export interface BackgroundOptions {
   readonly now: () => number;
   readonly every: (ms: number, run: () => void) => () => void;
   readonly after: (ms: number, run: () => void) => () => void;
-  /** A sign-in's link back into the app, which upstream drops while there is no window. */
-  readonly isReturnLink: (value: string) => boolean;
+  /** A sign-in's link back into the app, cleaned; upstream drops it while there is no window. */
+  readonly returnLink: (value: string) => string | undefined;
 }
 
 /** What the lifecycle hook knows when the last window has closed. */
@@ -321,6 +321,7 @@ export function startBackground(options: BackgroundOptions) {
 
   const askBeforeClosing = (window: Electron.BrowserWindow) => {
     if (question?.shown === "native") return;
+    if (question?.shown === "waiting" && question.window === window) return;
     question?.stopWaiting();
     if (window.isMinimized()) window.restore();
     window.focus();
@@ -378,6 +379,19 @@ export function startBackground(options: BackgroundOptions) {
     }
     window.webContents.on("did-create-window", (child) => openedByPage.add(child));
     window.on("close", (event) => onClose(event, window));
+    // A dialog goes with its page. While still waiting, the native box comes instead.
+    const pageGone = () => {
+      if (question?.window === window && question.shown === "page") question = null;
+    };
+    window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+      if (isMainFrame && !isSameDocument) pageGone();
+    });
+    window.webContents.on("render-process-gone", pageGone);
+    window.on("closed", () => {
+      if (question?.window !== window) return;
+      question.stopWaiting();
+      question = null;
+    });
     window.on("show", () => {
       leaveHidden();
       if (returnLink === null || !isOwnWindow(window)) return;
@@ -432,7 +446,7 @@ export function startBackground(options: BackgroundOptions) {
   });
   app.on("second-instance", (_event, argv) => {
     if (hidden === null) return;
-    returnLink = argv.find(options.isReturnLink) ?? null;
+    returnLink = argv.map(options.returnLink).find((link) => link !== undefined) ?? null;
     open();
   });
   tray.on("click", open);
@@ -489,6 +503,8 @@ export function startBackground(options: BackgroundOptions) {
     /** Called when the last window has closed: true keeps Peeps running without one. */
     hide: (request: HideRequest): boolean => {
       if (closing || tray.isDestroyed() || settings.close !== "keep") return false;
+      // A link nobody followed would otherwise open its page hours later.
+      if (hidden === null) returnLink = null;
       hidden?.stopTicking();
       // A click that came while an unasked window was being taken away still counts.
       if (hidden === null) opening = false;
