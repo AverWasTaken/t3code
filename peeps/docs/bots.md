@@ -85,8 +85,8 @@ Not a service. The app stays, hidden, with the same bundled server, so there is 
   on there for testing. It never writes a sign-in entry.
 - The question on the first close is a T3 dialog in the page (`CloseQuestion`, in the sidebar's Bots section). The main process
   asks; the preload answers at once whether the page can show it. Without one (the welcome page) or without an answer in
-  3 s (hung, not loaded) it is a native box instead, and the page can no longer show or answer it. Every press on X asks
-  again. The choice is in `%APPDATA%\peeps\peeps-background.json`. Without a choice, and without a tray icon, nothing is
+  3 s (hung, not loaded) it is a native box instead, and the page can no longer show or answer it. Once the
+  dialog shows, each press on X asks again, so a page that hangs later is noticed too. The choice is in `%APPDATA%\peeps\peeps-background.json`. Without a choice, and without a tray icon, nothing is
   ever hidden.
 - Opening: a second start or the tray emits `activate` and asks for the main window by name, because `activate` opens
   nothing while the server is down. A sign-in's link back (`peeps://app/settings/...`) that comes while hidden is handed to
