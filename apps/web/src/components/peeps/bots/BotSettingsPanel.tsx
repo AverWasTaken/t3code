@@ -19,7 +19,7 @@ import { Textarea } from "~/components/ui/textarea";
 
 import { FacePicker } from "../faces/FacePicker";
 import type { FaceSpec } from "../faces/faceSpec";
-import { BotModelPicker } from "./BotModelPicker";
+import { BotModelOptions, BotModelPicker } from "./BotModelPicker";
 import { SOUL_FILE_NAME } from "./botFiles";
 import { botFileQuery, type PeepsBot } from "./botState";
 import { defaultBotModel, removeBotProject, saveBotFile, writeBotFile } from "./createBot";
@@ -73,6 +73,13 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
     model !== bot.file.model ||
     (soul !== null && soul !== soulRead?.contents);
 
+  const modelPicker = {
+    environmentId: bot.environmentId,
+    value: model,
+    fallback: defaultBotModel(bot.environmentId),
+    onChange: setModel,
+  };
+
   const save = async () => {
     if (!dirty || name.trim().length === 0) return;
     setState("saving");
@@ -107,6 +114,14 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
         />
       </div>
       <div className="space-y-1.5">
+        <Label render={<span />}>{m(BOT_SETTINGS_COPY.model)}</Label>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <BotModelPicker {...modelPicker} />
+          <BotModelOptions {...modelPicker} />
+        </div>
+        <p className="text-xs text-muted-foreground">{m(BOT_SETTINGS_COPY.modelHint)}</p>
+      </div>
+      <div className="space-y-1.5">
         <Label htmlFor={`${ids}-soul`}>{m(BOT_SETTINGS_COPY.soul)}</Label>
         <Textarea
           id={`${ids}-soul`}
@@ -115,16 +130,6 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
           onChange={(event) => setSoul(event.target.value)}
         />
         <p className="text-xs text-muted-foreground">{m(BOT_SETTINGS_COPY.soulHint)}</p>
-      </div>
-      <div className="space-y-1.5">
-        <Label>{m(BOT_SETTINGS_COPY.model)}</Label>
-        <BotModelPicker
-          environmentId={bot.environmentId}
-          value={model}
-          fallback={defaultBotModel(bot.environmentId)}
-          onChange={setModel}
-        />
-        <p className="text-xs text-muted-foreground">{m(BOT_SETTINGS_COPY.modelHint)}</p>
       </div>
       <div className="space-y-1.5">
         <Label>{m(BOT_SETTINGS_COPY.folder)}</Label>
@@ -150,7 +155,8 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
           {error}
         </p>
       )}
-      <div className="sticky bottom-0 flex items-center gap-2 bg-background py-2">
+      {/* Reaches into the panel's padding, so nothing scrolls past below it. */}
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex items-center gap-2 border-t bg-background px-4 py-3">
         <Button size="sm" disabled={!dirty || state === "saving"} onClick={() => void save()}>
           {state === "saving" ? m(BOT_SETTINGS_COPY.saving) : m(BOT_SETTINGS_COPY.save)}
         </Button>

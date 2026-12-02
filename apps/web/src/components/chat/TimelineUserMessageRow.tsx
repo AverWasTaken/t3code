@@ -101,6 +101,7 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { BotSenderLine, useBotSender } from "../peeps/messages/BotSenderLine";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -470,7 +471,7 @@ export function FoldedMessageHeader(props: {
       <Icon className="size-4 shrink-0 stroke-2 text-muted-foreground" />
       <span
         className={cn(
-          "shrink-0 text-muted-foreground",
+          "shrink-0 text-muted-foreground empty:hidden",
           props.fitLabel !== true && "max-w-1/2 truncate",
         )}
       >
@@ -556,6 +557,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const canOpenSender =
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
+  const from = useBotSender(folded ? senderRef : null, ctx.threadRef, senderTitle, canOpenSender);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
@@ -985,6 +987,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           unread={row.projectedItem?.item.status === "pending"}
         />
       ) : null}
+      <BotSenderLine from={from} />
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
@@ -1021,7 +1024,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
-            label={senderLabel}
+            label={from ? "" : senderLabel}
             fitLabel={!senderTitle}
             summary={foldSummary}
             expanded={expanded}

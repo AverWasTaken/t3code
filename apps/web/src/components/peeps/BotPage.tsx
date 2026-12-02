@@ -57,7 +57,8 @@ const BOT_PAGE_COPY = {
 
 type Tab = keyof typeof BOT_PAGE_COPY.tabs;
 
-const NARROW_QUERY = "(max-width: 767px)";
+// Sidebar, chat, and panel need about this much to sit side by side.
+const NARROW_QUERY = "(max-width: 1023px)";
 
 export function BotPage({
   environmentId,
@@ -89,7 +90,7 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
   const identities = useEnvironmentIdentities();
   const machineLabel =
     identities.find((entry) => entry.environmentId === bot.environmentId)?.label ?? "";
-  // On a phone-width screen the panel would cover the chat, and a bot should open on its chat.
+  // Where the panel covers the chat, a bot should still open on its chat.
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia(NARROW_QUERY).matches);
   const [tab, setTab] = useState<Tab>("schedule");
   const [openThreadId, setOpenThreadId] = useState<ThreadId | null>(null);
@@ -107,12 +108,15 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <BotFace spec={bot.file.face} size={32} mood={mood} />
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-medium leading-5">{bot.file.name}</h1>
-            <p className="truncate text-xs leading-4 text-muted-foreground">
+          <BotFace spec={bot.file.face} size={28} mood={mood} className="shrink-0" />
+          {/* One line, like T3's chat header: the desktop title bar has no room for two. */}
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <h1 className="min-w-0 truncate text-sm font-medium">{bot.file.name}</h1>
+            <p className="max-w-1/2 shrink-0 truncate text-xs text-muted-foreground">
               <span className={moodTextClass(mood)}>{m(BOT_MOOD_WORD[mood])}</span>
-              {machineLabel ? ` · ${machineLabel}` : null}
+              {machineLabel ? (
+                <span className="hidden sm:inline">{` · ${machineLabel}`}</span>
+              ) : null}
             </p>
           </div>
         </div>
@@ -127,9 +131,9 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           <PanelRightIcon />
         </Button>
       </WorkspacePageHeader>
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="@container flex min-h-0 min-w-0 flex-1">
         <div
-          className={cn("min-h-0 min-w-0 flex-1 flex-col", panelOpen ? "hidden md:flex" : "flex")}
+          className={cn("min-h-0 min-w-0 flex-1 flex-col", panelOpen ? "hidden @3xl:flex" : "flex")}
         >
           {openThreadId !== null && openThreadId !== mainThreadId ? (
             <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3">
@@ -151,8 +155,8 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
           )}
         </div>
         {panelOpen ? (
-          <aside className="flex min-h-0 w-full shrink-0 flex-col border-s bg-background md:w-[24rem]">
-            <div className="shrink-0 border-b p-2">
+          <aside className="flex min-h-0 w-full shrink-0 flex-col border-s bg-background @3xl:w-[24rem]">
+            <div className="shrink-0 border-b px-4 py-3">
               <ToggleGroup
                 className="w-full *:flex-1"
                 value={[tab]}
@@ -301,10 +305,10 @@ function BotRuns({
   const nowMinute = useNowMinute();
   const nowMs = Date.parse(`${nowMinute}:00.000Z`);
   if (threads.length === 0) {
-    return <p className="px-1 text-xs text-muted-foreground">{m(BOT_PAGE_COPY.noRuns)}</p>;
+    return <p className="text-xs text-muted-foreground">{m(BOT_PAGE_COPY.noRuns)}</p>;
   }
   return (
-    <ul className="-mx-1.5 space-y-0.5">
+    <ul className="-mx-2.5 space-y-0.5">
       {threads.map((thread) => {
         const { mood } = resolveBotMood({ connected: true, threads: [thread], nowMs });
         const active = thread.id === shownThreadId;

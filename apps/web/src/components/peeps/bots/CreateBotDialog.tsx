@@ -37,7 +37,7 @@ import {
 import { BotFace } from "../faces/BotFace";
 import { FacePicker } from "../faces/FacePicker";
 import { randomFaceSpec, type FaceSpec } from "../faces/faceSpec";
-import { BotModelPicker } from "./BotModelPicker";
+import { BotModelOptions, BotModelPicker, useBotModelHasOptions } from "./BotModelPicker";
 import { BOT_TEMPLATES, type BotTemplate } from "./botTemplates";
 import { createBot, defaultBotModel } from "./createBot";
 
@@ -57,9 +57,10 @@ const CREATE_BOT_COPY = {
   ),
   purposeHint: msg("One or two sentences. The bot reads this every time it starts work."),
   templatesLabel: msg("Or start from a ready-made bot"),
-  advanced: msg({ context: "section with machine and model settings" })`Advanced`,
+  advanced: msg({ context: "section with more model settings" })`Advanced`,
   machineLabel: msg("Runs on"),
   modelLabel: msg("Model"),
+  optionsLabel: msg("Model options"),
   back: msg("Back"),
   next: msg("Next"),
   create: msg("Create bot"),
@@ -206,7 +207,11 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
                   }
                   onChange={(event) => setName(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && trimmedName.length > 0) setStep(2);
+                    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                    if (trimmedName.length === 0) return;
+                    // Otherwise the same key press types a blank line into the next step's field.
+                    event.preventDefault();
+                    setStep(2);
                   }}
                 />
                 <p className="text-xs text-muted-foreground">{m(CREATE_BOT_COPY.nameHint)}</p>
@@ -256,52 +261,17 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
                   </p>
                 )}
               </div>
-              <Collapsible>
-                <CollapsibleTrigger className="group/advanced inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-                  <ChevronDownIcon className="size-3.5 transition-transform group-data-panel-open/advanced:rotate-180" />
-                  {m(CREATE_BOT_COPY.advanced)}
-                </CollapsibleTrigger>
-                <CollapsiblePanel>
-                  <div className="grid gap-3 pt-3 sm:grid-cols-[auto_1fr] sm:items-center">
-                    <Label>{m(CREATE_BOT_COPY.machineLabel)}</Label>
-                    <Select
-                      value={machine}
-                      onValueChange={(value) => {
-                        if (value === null) return;
-                        setPickedMachine(value as EnvironmentId);
-                        setModel(null);
-                      }}
-                    >
-                      <SelectTrigger
-                        size="sm"
-                        className="w-full sm:w-64"
-                        aria-label={m(CREATE_BOT_COPY.machineLabel)}
-                      >
-                        <SelectValue>
-                          {machines.find((entry) => entry.environmentId === machine)?.label}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectPopup>
-                        {machines.map((entry) => (
-                          <SelectItem key={entry.environmentId} value={entry.environmentId}>
-                            {entry.label}
-                          </SelectItem>
-                        ))}
-                      </SelectPopup>
-                    </Select>
-                    <Label>{m(CREATE_BOT_COPY.modelLabel)}</Label>
-                    <div>
-                      <BotModelPicker
-                        key={machine}
-                        environmentId={machine}
-                        value={model}
-                        fallback={defaultBotModel(machine)}
-                        onChange={setModel}
-                      />
-                    </div>
-                  </div>
-                </CollapsiblePanel>
-              </Collapsible>
+              <BotModelFields
+                machine={machine}
+                machines={machines}
+                model={model}
+                onMachineChange={(next) => {
+                  setPickedMachine(next);
+                  // Another machine may not have that model, so it starts from its own default.
+                  setModel(null);
+                }}
+                onModelChange={setModel}
+              />
               {error === null ? null : (
                 <p role="alert" className="text-sm text-destructive-foreground">
                   {error}
@@ -335,5 +305,84 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
         </WizardFooter>
       </WizardPopup>
     </Dialog>
+  );
+}
+
+function BotModelFields({
+  machine,
+  machines,
+  model,
+  onMachineChange,
+  onModelChange,
+}: {
+  readonly machine: EnvironmentId;
+  readonly machines: readonly { readonly environmentId: EnvironmentId; readonly label: string }[];
+  readonly model: ModelSelection | null;
+  readonly onMachineChange: (machine: EnvironmentId) => void;
+  readonly onModelChange: (model: ModelSelection) => void;
+}) {
+  const m = useMessages();
+  const picker = {
+    environmentId: machine,
+    value: model,
+    fallback: defaultBotModel(machine),
+    onChange: onModelChange,
+  };
+  const hasOptions = useBotModelHasOptions(picker);
+  return (
+    <>
+      <div className="flex flex-wrap gap-x-6 gap-y-4">
+        {machines.length > 1 ? (
+          <div className="min-w-0 space-y-1.5">
+            <Label render={<span />}>{m(CREATE_BOT_COPY.machineLabel)}</Label>
+            <Select
+              value={machine}
+              onValueChange={(value) => {
+                if (value !== null) onMachineChange(value as EnvironmentId);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-56"
+                aria-label={m(CREATE_BOT_COPY.machineLabel)}
+              >
+                <SelectValue>
+                  {machines.find((entry) => entry.environmentId === machine)?.label}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {machines.map((entry) => (
+                  <SelectItem key={entry.environmentId} value={entry.environmentId}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        ) : null}
+        <div className="min-w-0 space-y-1.5">
+          <Label render={<span />}>{m(CREATE_BOT_COPY.modelLabel)}</Label>
+          <div className="flex min-w-0">
+            <BotModelPicker key={machine} {...picker} />
+          </div>
+        </div>
+      </div>
+      {hasOptions ? (
+        <Collapsible>
+          <CollapsibleTrigger className="group/advanced inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+            <ChevronDownIcon className="size-3.5 transition-transform group-data-panel-open/advanced:rotate-180" />
+            {m(CREATE_BOT_COPY.advanced)}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="space-y-1.5 pt-3">
+              <Label render={<span />}>{m(CREATE_BOT_COPY.optionsLabel)}</Label>
+              <div className="flex min-w-0">
+                <BotModelOptions key={machine} {...picker} />
+              </div>
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : null}
+    </>
   );
 }

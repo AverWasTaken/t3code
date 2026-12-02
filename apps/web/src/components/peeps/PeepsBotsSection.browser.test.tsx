@@ -3,6 +3,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
+import { SidebarProvider } from "../ui/sidebar";
 import { specFromName } from "./faces/faceSpec";
 import type { BotMoodResult } from "./bots/botMood";
 import type { PeepsBot } from "./bots/botState";
@@ -48,7 +49,11 @@ function setup(names: readonly string[]) {
 it("offers a first bot when there are none", async () => {
   setup([]);
   const { PeepsBotsSection } = await import("./PeepsBotsSection");
-  await using screen = await render(<PeepsBotsSection />);
+  await using screen = await render(
+    <SidebarProvider>
+      <PeepsBotsSection />
+    </SidebarProvider>,
+  );
   await expect.element(screen.getByRole("button", { name: "Make your first bot" })).toBeVisible();
 });
 
@@ -59,7 +64,11 @@ it("lists bots with what they are doing and folds a long list", async () => {
     thread: { title: "run pnpm test?" } as BotMoodResult["thread"],
   });
   const { PeepsBotsSection } = await import("./PeepsBotsSection");
-  await using screen = await render(<PeepsBotsSection />);
+  await using screen = await render(
+    <SidebarProvider>
+      <PeepsBotsSection />
+    </SidebarProvider>,
+  );
 
   const links = screen
     .getByRole("link")
@@ -79,4 +88,25 @@ it("lists bots with what they are doing and folds a long list", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Show all 8" }));
   await expect.element(screen.getByText("Yuzu")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Show fewer" })).toBeVisible();
+});
+
+it("does not repeat the bot's name when its own chat is what it is busy with", async () => {
+  setup(["Wren", "Momo"]);
+  state.bots = state.bots.map((bot) => ({ ...bot, file: { ...bot.file, mainThreadId: "main" } }));
+  state.moods.set("local:p0", {
+    mood: "done",
+    thread: { id: "main", title: "Wren" } as BotMoodResult["thread"],
+  });
+  state.moods.set("local:p1", {
+    mood: "working",
+    thread: { id: "run", title: "Morning summary" } as BotMoodResult["thread"],
+  });
+  const { PeepsBotsSection } = await import("./PeepsBotsSection");
+  await using screen = await render(
+    <SidebarProvider>
+      <PeepsBotsSection />
+    </SidebarProvider>,
+  );
+  await expect.element(screen.getByText("Done", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Working: Morning summary")).toBeVisible();
 });

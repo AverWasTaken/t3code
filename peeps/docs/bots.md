@@ -52,7 +52,7 @@ loops are left out for the same reason.
 ## Hooks in upstream files (merge risk)
 
 The lines are listed with their reason and November churn in `peeps/scripts/check-hooks.ts`, which fails the daily
-merge gate and the PR check if one is missing. They do two things:
+merge gate and the PR check if one is missing. They do three things:
 
 - **Section and lists.** `Sidebar.tsx` and `useSidebarProjectGroups.ts` render the Bots section, keep bot folders out of
   the project list, and keep a bot's own chat and its scheduled runs out of the thread list. Only those are hidden: the
@@ -63,6 +63,12 @@ merge gate and the PR check if one is missing. They do two things:
   project, the start page, the palette and draft pickers, the keyboard shortcuts, deep links, the handoff chooser, and
   "new thread" from inside a bot's chat all go through `bots/botProjects.ts`. With only bots, T3 shows its usual
   "no projects" path. `useProjects()` itself is not filtered, because about 60 places look a project up by id.
+- **Messages between threads.** `messages/`: a tool row that sends to a thread says "Sending a message to <name>" (sent,
+  failed, declined, stopped), with the bot's name, else the thread's title, else T3's own words when neither is known. It
+  rides on T3's lookup for "Read thread" rows, so it costs the same. Above a message another thread sent, "<thread> sent
+  a message" shows in a bot's chat, and in any chat when a bot sent it. A bot's own side threads keep their titles inside
+  that bot's chats. Left as T3 has them: the group summary ("Sent 1 message"), the queued message above the composer,
+  and the screen reader's activity announcement.
 
 Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.
