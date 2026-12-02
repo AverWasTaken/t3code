@@ -15,9 +15,10 @@ param(
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
   $files = @(
-    'launcher.ps1', 'common.ps1', 'get-tools.ps1', 'stop.ps1', 'uninstall.ps1', 'web/badge.js',
+    'launcher.ps1', 'common.ps1', 'get-tools.ps1', 'stop.ps1', 'terminals.ps1', 'uninstall.ps1', 'web/badge.js',
     'engine/engine.ts', 'engine/app.ts', 'engine/bots.ts', 'engine/classify.ts',
-    'engine/devBrand.ts', 'engine/git.ts', 'engine/run.ts', 'engine/versions.ts'
+    'engine/devBrand.ts', 'engine/git.ts', 'engine/history.ts', 'engine/restart.ts', 'engine/run.ts',
+    'engine/versions.ts'
   )
   $from = "https://raw.githubusercontent.com/AverWasTaken/t3code/$Branch/peeps"
 

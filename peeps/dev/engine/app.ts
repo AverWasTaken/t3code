@@ -9,6 +9,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { probeUrls } from "./classify.ts";
+import { exitCodeText, rotateAppLog } from "./history.ts";
 import { askToClose, canConnect, killTree, portIsFree, run, sleep, type Env } from "./run.ts";
 
 const BASE_SERVER_PORT = 14873;
@@ -30,6 +31,7 @@ export interface AppConfig {
   readonly userEnv: Env;
   readonly onExit: (code: number | null) => void;
   readonly onStep: (step: "build" | "open") => void;
+  readonly log: (text: string) => void;
 }
 
 export class App {
@@ -39,6 +41,7 @@ export class App {
   #ports: { server: number; web: number } | undefined;
   #builtCommit: string | undefined;
   #stopping = false;
+  #appLogStart = 0;
 
   constructor(config: AppConfig) {
     this.config = config;
@@ -126,7 +129,8 @@ export class App {
   }
 
   #spawn(command: string, args: string[], cwd: string, env: Env, logName: string) {
-    const log = NodeFS.openSync(NodePath.join(this.config.logDir, logName), "w");
+    // appending, so the file can be shortened while it is being written (trimLiveLogs)
+    const log = NodeFS.openSync(NodePath.join(this.config.logDir, logName), "a");
     const child = NodeChildProcess.spawn(command, args, {
       cwd: this.#path(cwd),
       env: env as NodeJS.ProcessEnv,
@@ -159,9 +163,20 @@ export class App {
       "web.log",
     );
     this.#web = web;
+    web.once("exit", (code) => {
+      if (this.#web === web) this.config.log(`the part that serves the screens exited: ${code}`);
+    });
     await this.build(commit);
     if (this.#stopping) throw new Error("stopped");
     this.config.onStep("open");
+    const appLog = NodePath.join(this.config.logDir, "app.log");
+    try {
+      rotateAppLog(this.config.logDir);
+      NodeFS.rmSync(appLog, { force: true });
+    } catch (cause) {
+      this.config.log(`app log not moved: ${String(cause)}`);
+    }
+    this.#appLogStart = NodeFS.existsSync(appLog) ? NodeFS.statSync(appLog).size : 0;
     const app = this.#spawn(
       this.electronPath(),
       [`--t3code-dev-root=${this.#path("apps/desktop")}`, "dist-electron/main.cjs"],
@@ -173,6 +188,7 @@ export class App {
     let exited: number | null | undefined;
     app.once("exit", (code) => {
       exited = code;
+      this.config.log(`the app window exited: ${exitCodeText(code)}`);
       if (this.#window !== app) return;
       this.#window = undefined;
       if (!this.#stopping && ready) this.config.onExit(code);
@@ -198,7 +214,8 @@ export class App {
 
   // the window restarts its server forever, waiting longer each time. three times is an answer
   #serverCrashes() {
-    const text = NodeFS.readFileSync(NodePath.join(this.config.logDir, "app.log"), "utf8");
+    const bytes = NodeFS.readFileSync(NodePath.join(this.config.logDir, "app.log"));
+    const text = bytes.subarray(this.#appLogStart).toString("utf8");
     return text.split("backend exited unexpectedly").length - 1;
   }
 

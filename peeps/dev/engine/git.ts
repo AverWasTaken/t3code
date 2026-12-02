@@ -99,8 +99,11 @@ export class Git {
     NodeFS.renameSync(partial, appDir);
   }
 
-  fetch() {
-    return this.run(["fetch", "-q", "--prune", "--no-tags", "origin"]);
+  fetch(timeoutMs?: number) {
+    return this.run(
+      ["fetch", "-q", "--prune", "--no-tags", "origin"],
+      timeoutMs ? { timeoutMs } : {},
+    );
   }
 
   async remoteCommit(branch: string): Promise<string | undefined> {
