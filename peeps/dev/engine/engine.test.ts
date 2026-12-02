@@ -295,9 +295,9 @@ describe("history", () => {
 
   it("cuts a kept log to size and keeps the app logs of earlier restarts", () => {
     const root = tempDir();
-    write(root, { "app.log": "    at old\n", "web.log": "x".repeat(2_000_000) });
+    write(root, { "app.log": "    at old (a.ts:1:1)\n", "web.log": "x".repeat(2_000_000) });
     rotateAppLog(root);
-    write(root, { "app.log": "    at newer\n" });
+    write(root, { "app.log": "    at newer (a.ts:1:1)\n" });
     rotateAppLog(root);
     NodeAssert.match(NodeFS.readFileSync(NodePath.join(root, "app-1.log"), "utf8"), /newer/);
     NodeAssert.match(NodeFS.readFileSync(NodePath.join(root, "app-2.log"), "utf8"), /old/);
@@ -310,12 +310,21 @@ describe("history", () => {
   it("drops everything that is not a log line", () => {
     NodeAssert.equal(
       withoutContent("hello\n{ text: 'hi' }\nTypeError: no `x` here"),
-      "TypeError: no … here",
+      "    TypeError",
     );
     NodeAssert.equal(
       withoutContent("    Error: spawn pwsh.exe ENOENT\n  ParseError: hello there"),
       "    Error ENOENT\n    ParseError",
     );
+    for (const line of [
+      '[00:56:06.000] WARN (#1): failed for "tell me my secret',
+      "[00:56:06.000] INFO (#1): don't share \"it's a secret plan\" ok",
+      "[00:56:06.000] INFO (#1): cmd { text: 'it\\'s secret stuff' }",
+      "Error: a secret plan",
+      "    at noon we talk about the secret",
+    ]) {
+      NodeAssert.doesNotMatch(withoutContent(line), /secret/, line);
+    }
   });
 });
 

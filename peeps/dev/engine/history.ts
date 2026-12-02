@@ -16,6 +16,7 @@ export type Why =
   | "update"
   | "switch"
   | "windows"
+  | "app-restart"
   | "pc-off"
   | "app-exited"
   | "engine-stopped"
@@ -48,7 +49,9 @@ export function lastTimeText(closed: Event, now = Date.now()): string {
     case "switch":
       return `Last time: restarted to switch versions (${when}).`;
     case "windows":
-      return `Last time: closed because Windows shut down or signed out (${when}).`;
+      return `Last time: Windows shut down or signed out (${when}).`;
+    case "app-restart":
+      return `Last time: restarted because a setting needed it (${when}).`;
     case "pc-off":
       return "Last time: the PC was turned off while it was open.";
     case "app-exited":
@@ -62,6 +65,12 @@ export function lastTimeText(closed: Event, now = Date.now()): string {
       return `Last time: closed normally (${when}).`;
   }
 }
+
+export const wasUnexpected = (closed: Event | undefined) =>
+  closed?.why === "app-exited" ||
+  closed?.why === "could-not-open" ||
+  closed?.why === "engine-stopped" ||
+  closed?.why === "launcher-stopped";
 
 export class History {
   readonly #file: string;
@@ -117,27 +126,28 @@ export class History {
 // ---- logs
 
 /**
- * What an app log may keep: log lines, error names and stack frames, without anything in quotes.
- * Everything else (payloads, message text) is dropped, so no chat ends up in a kept log.
+ * What an app log may keep: log lines up to the first quote or bracket, which error it was, and
+ * stack frames. Everything else (payloads, message text) is dropped, so chats stay out of it.
  */
 export function withoutContent(text: string): string {
   const kept: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
     // oxlint-disable-next-line no-control-regex -- colours
     const line = raw.replace(/\u001b\[[0-9;]*m/g, "");
-    // inside a payload only which error it was. its message may quote anything
-    const inner = /^\s+(?:\[cause\]: )?(\w*Error)\b.*?(\bE[A-Z]{3,}\b)?$/.exec(line);
-    if (inner) {
-      kept.push(`    ${inner[1]}${inner[2] ? ` ${inner[2]}` : ""}`);
+    // an error's message may quote anything, its name and system code do not
+    const error = /^\s*(?:\[cause\]: )?(?:Uncaught )?(\w*Error)\b.*?(\bE[A-Z]{3,}\b)?$/.exec(line);
+    if (error) {
+      kept.push(`    ${error[1]}${error[2] ? ` ${error[2]}` : ""}`);
       continue;
     }
-    const wanted =
-      /^\[\d\d:\d\d:\d\d[.\d]*\] [A-Z]+ /.test(line) ||
-      /^\s+at \S/.test(line) ||
-      /^(\w*Error|FATAL|Uncaught)\b/.test(line) ||
-      /backend exited unexpectedly/.test(line);
-    if (!wanted || /Sent HTTP response/.test(line)) continue;
-    kept.push(line.replace(/(["'`]).*?\1/g, "…").slice(0, 240));
+    const frame = /^\s+at (?:[^"'`]{1,120} \()?\S+:\d+:\d+\)?/.exec(line);
+    if (frame) {
+      kept.push(frame[0].slice(0, 240));
+      continue;
+    }
+    if (!/^\[\d\d:\d\d:\d\d[.\d]*\] [A-Z]+ /.test(line) || line.includes("Sent HTTP response"))
+      continue;
+    kept.push(line.replace(/["'`{“‘].*$/, "…").slice(0, 160));
   }
   return kept.join("\n");
 }

@@ -45,7 +45,8 @@ update that needs a restart is held: the app stays on its version, and the bar i
   leaving it counts as use). No report means in use.
 - the app's database (`userdata/statev2.sqlite`, read only) has no unfinished run and no background task. A database that
   cannot be read means busy.
-- `terminals.ps1` finds no shell inside the app with a program running in it.
+- `terminals.ps1` finds no shell inside the app with a program running in it. A command that runs inside PowerShell itself
+  (a copy, a script loop) is not seen. WSL and Git Bash may always count as busy.
 - no restart for that version has failed before.
 
 The bar asks the engine over HTTP on 127.0.0.1, with a random key from `version.json`. Switching versions by hand still
@@ -53,8 +54,9 @@ restarts right away. If the app closes by itself nothing opens it again until so
 
 ## Logs
 
-`logs/` holds the run that is open, `logs/older/<when>/` the nine before it, at most 512 KB per file. App logs are kept
-without payloads, quoted text and HTTP lines, so no chat ends up in them; the raw `app.log` goes at the next start.
+`logs/` holds the run that is open, `logs/older/<when>/` the nine before it, at most 512 KB per file. Kept app logs
+hold only log lines up to the first quote or bracket, error names and stack frames, to keep chats out; the raw `app.log`
+goes at the next start.
 `state/history.json` lists the last opens and closes with their reason and exit code. A run that never said how it closed
 counts as stopped unexpectedly. The `pwsh.exe` ENOENT warnings in `app.log` are harmless: upstream tries PowerShell 7
 first and then uses Windows PowerShell.
@@ -75,6 +77,8 @@ No upstream file is edited. If one of these moves, Peeps Dev needs a change; the
   `t3#build` builds the whole web client for production on every start (42 s on the test PC, against 10 s).
 - The run statuses in `orchestration_v2_projection_runs` and `pendingBackgroundTasks` in
   `orchestration_v2_projection_provider_threads`. If they move, Peeps Dev stops restarting by itself and only shows the bar.
+- The dev app exits with code 75 when a setting needs a restart (`DesktopLifecycle.ts`). The engine opens it again, once a
+  minute at most.
 - The server says "backend exited unexpectedly" in the desktop log when it crashes.
 - `project add --title --base-dir` registers a copied bot.
 

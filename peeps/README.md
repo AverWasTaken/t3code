@@ -28,7 +28,7 @@ Two windows open. First is a small "Peeps Dev launcher" window that minimizes it
 
 ### Updates
 
-Peeps Dev checks for updates about every 40 seconds, and once before it opens. Screen changes appear by themselves. Bigger updates need a restart, and Peeps Dev never restarts while you are using it or while a bot, thread or terminal in it is busy. It shows a small bar instead: "A new version is ready", with "Restart now" and "Later". "Later" asks again in an hour.
+Peeps Dev checks for updates about every 40 seconds, and once before it opens. Small updates appear on their own. Bigger updates need a restart, and Peeps Dev never restarts while you are using it or while a bot, thread or terminal in it is busy. It shows a small bar instead: "A new version is ready", with "Restart now" and "Later". "Later" asks again in an hour.
 
 If nothing is running and you have not used the app for 5 minutes, it restarts by itself after a 30-second countdown. Press "Cancel", or just use the app, to stop it.
 

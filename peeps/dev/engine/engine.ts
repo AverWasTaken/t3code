@@ -22,6 +22,7 @@ import {
   History,
   lastTimeText,
   trimLiveLogs,
+  wasUnexpected,
   type Why,
 } from "./history.ts";
 import { anythingWorking, COUNTDOWN_MS, nextStep, serveBar, type BarAction } from "./restart.ts";
@@ -61,6 +62,8 @@ try {
   // the old ones stay where they are
 }
 const history = new History(at("state/history.json"));
+/** The last close of an earlier run. */
+let closedBefore = history.lastClose;
 
 function log(text: string) {
   NodeFS.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${text}\n`);
@@ -119,6 +122,8 @@ const status = {
   /** A bot, thread or terminal in the app is busy, so restarting now would stop it. */
   working: false,
   lastTime: "",
+  /** The folder with the logs of a run that ended badly. */
+  lastLogs: "",
   updatedAt: 0,
 };
 
@@ -209,7 +214,11 @@ const app = new App({
   toolEnv,
   userEnv: baseEnv(),
   log,
-  onExit: (code) => enqueue(() => windowClosed(code)),
+  onExit: (code) => {
+    // written down now: the queue may be busy for a while
+    history.closed(whyClosed(code), code);
+    void enqueue(() => windowClosed(code));
+  },
   onStep: (step) => {
     if (status.phase === "setup") {
       if (step === "build") phase("setup", "Putting the app together", 4, 5);
@@ -353,6 +362,7 @@ async function moveTo(
     );
     return false;
   }
+  const wasRunning = app.running;
   const before = await git.head();
   if (before === undefined) throw new Error("there is no working version yet");
   let build: string;
@@ -363,6 +373,9 @@ async function moveTo(
     if (quitting) return false;
     return rejected(source, cause, options.asked);
   }
+  // it was closed or crashed while this was being prepared. opening it again is not ours to decide
+  const gone = () => wasRunning && !app.running;
+  if (gone()) return false;
   if (build === before && app.running) {
     await showVersion(build);
     forgetUpdate();
@@ -372,6 +385,7 @@ async function moveTo(
   const key = await installKey(build);
   const needsInstall = !isInstalled(key);
   const kind = needsInstall ? "restart" : classifyUpdate(files);
+  if (gone()) return false;
   log(`move ${before.slice(0, 10)} -> ${build.slice(0, 10)} (${kind}, ${files.length} files)`);
 
   if (kind !== "restart" && app.running) {
@@ -393,7 +407,6 @@ async function moveTo(
     return true;
   }
 
-  const wasRunning = app.running;
   if (wasRunning) {
     if (!options.asked) {
       if (!options.mayRestart) {
@@ -407,7 +420,7 @@ async function moveTo(
     history.closed(options.asked ? "switch" : "update");
     await app.stop();
   } else {
-    phase("updating", "Getting the newest version");
+    phase("updating", "Downloading update");
   }
   try {
     await git.checkout(build);
@@ -481,7 +494,10 @@ function opened() {
 
 function showLastTime() {
   const closed = history.lastClose;
-  if (closed) show({ lastTime: lastTimeText(closed) });
+  if (!closed) return;
+  // one from this run is in the log that is open now
+  const earlier = closed === closedBefore && wasUnexpected(closed);
+  show({ lastTime: lastTimeText(closed), lastLogs: earlier ? (archivedTo ?? "") : "" });
 }
 
 // ---- an update that needs a restart waits until nobody is using the app
@@ -490,6 +506,8 @@ interface HeldUpdate {
   source: string;
   laterUntil: number;
   countdownEnds: number | undefined;
+  /** "Restart now" was pressed. From then on nothing changes its mind. */
+  asked: boolean;
 }
 let held: HeldUpdate | undefined;
 /** Versions a restart was already tried for. A second try is only made when a person asks. */
@@ -505,7 +523,7 @@ function holdUpdate(source: string) {
     return;
   }
   log(`${source.slice(0, 10)} needs a restart, waiting for a good moment`);
-  held = { source, laterUntil: 0, countdownEnds: undefined };
+  held = { source, laterUntil: 0, countdownEnds: undefined, asked: false };
   show({ update: "ready", restartAt: 0 });
 }
 
@@ -559,7 +577,8 @@ async function watchHeldUpdate() {
   lastWatch = Date.now();
   // after sleep the countdown starts over: nobody has seen the first one
   if (held && gap > 10_000) held.countdownEnds = undefined;
-  if (!held || watching || quitting || !app.running || status.phase !== "running") return;
+  if (!held || held.asked || watching || quitting || !app.running || status.phase !== "running")
+    return;
   watching = true;
   try {
     const update = held;
@@ -572,7 +591,7 @@ async function watchHeldUpdate() {
         log("nobody is using the app, restarting in 30 seconds");
       } else step = "bar";
     }
-    if (held !== update) return;
+    if (held !== update || update.asked) return;
     if (step === "bar" || step === "later") {
       if (update.countdownEnds !== undefined) log("the app is in use again, not restarting");
       update.countdownEnds = undefined;
@@ -586,7 +605,8 @@ async function watchHeldUpdate() {
     if (step === "restart") {
       await enqueue(() =>
         restartFor(update, async () => {
-          const still = held === update && stepFor(update, isWorking()) === "restart";
+          const still =
+            held === update && !update.asked && stepFor(update, isWorking()) === "restart";
           return still && (await terminalsQuiet()) && stepFor(update, isWorking()) === "restart";
         }),
       );
@@ -597,7 +617,10 @@ async function watchHeldUpdate() {
 }
 
 async function restartFor(update: HeldUpdate, mayRestart: () => Promise<boolean>) {
-  if (held !== update || !app.running) return;
+  if (held !== update || !app.running) {
+    update.asked = false;
+    return;
+  }
   const { source } = update;
   let done = false;
   try {
@@ -612,6 +635,8 @@ async function restartFor(update: HeldUpdate, mayRestart: () => Promise<boolean>
   } catch (cause) {
     restartTried.add(source);
     throw cause;
+  } finally {
+    update.asked = false;
   }
   if (done) await sayUpdated(source);
   else update.countdownEnds = undefined;
@@ -624,9 +649,11 @@ async function sayUpdated(source: string) {
 
 function barPressed(action: BarAction) {
   const update = held;
-  if (!update) return;
+  if (!update || update.asked) return;
   log(`new version: ${action}`);
   if (action === "now") {
+    update.asked = true;
+    update.countdownEnds = undefined;
     show({ update: "restarting", restartAt: 0 });
     void enqueue(() => restartFor(update, async () => true));
     return;
@@ -642,6 +669,8 @@ let offline = false;
 let pausedFor: string | undefined;
 
 async function checkForUpdates() {
+  // it closed by itself or could not open. opening it is up to the person
+  if (!app.running) return;
   try {
     await git.fetch();
     if (offline) notice("Back online.");
@@ -652,7 +681,6 @@ async function checkForUpdates() {
     offline = true;
     return;
   }
-  // it closed by itself or could not open. opening it is up to the person
   if (!app.running) return;
   const target = await git.remoteCommit(settings.branch);
   if (target === undefined) {
@@ -810,6 +838,7 @@ async function startFailed(cause: unknown) {
   await app.stop();
   forgetUpdate();
   history.closed("could-not-open");
+  showLastTime();
   phase("failed", "Peeps Dev could not open");
   notice(
     `It could not open (${plainProblem(cause)}). Press "Open again" to try again.`,
@@ -818,19 +847,37 @@ async function startFailed(cause: unknown) {
   );
 }
 
+/** Upstream's dev app exits with this when a setting (network access, WSL) needs a restart. */
+const APP_RESTART_CODE = 75;
+let lastAppRestart = 0;
+let windowsClosesUntil = 0;
+
+function whyClosed(code: number | null): Why {
+  if (Date.now() < windowsClosesUntil) return "windows";
+  if (code === 0) return "normal";
+  return code === APP_RESTART_CODE ? "app-restart" : "app-exited";
+}
+
 async function windowClosed(code: number | null) {
-  if (quitting) return;
-  history.closed(code === 0 ? "normal" : "app-exited", code);
+  // a newer window is open already, so this was not its exit
+  if (quitting || app.running) return;
   await app.stop();
   forgetUpdate();
-  if (code === 0) {
-    await quit("normal");
+  const why = whyClosed(code);
+  if (why === "normal" || why === "windows") {
+    await quit(why);
     return;
   }
   showLastTime();
+  // once a minute at most: an app that keeps asking for it must not turn into a loop
+  if (why === "app-restart" && Date.now() - lastAppRestart > 60_000) {
+    lastAppRestart = Date.now();
+    await openAgain();
+    return;
+  }
   phase("failed", "Peeps Dev closed by itself");
   notice(
-    `The app closed unexpectedly (${exitCodeText(code)}). Press "Open again" to start it.`,
+    `Peeps Dev closed unexpectedly (${exitCodeText(code)}). Press "Open again" to start it.`,
     "problem",
     true,
   );
@@ -927,26 +974,26 @@ async function setUp() {
 
 /** Opening an old version and restarting it a minute later looks like a crash, so update first. */
 async function updateBeforeOpening(head: string) {
-  phase("starting", "Looking for a new version");
+  phase("starting", "Checking for updates");
   try {
     await git.fetch(20_000);
     offline = false;
   } catch (cause) {
     log(`fetch: ${plainProblem(cause)}`);
-    offline = true;
     return;
   }
   await saveLauncher();
   const target = await git.remoteCommit(settings.branch);
   if (target === undefined) return;
   if (settings.bad.includes(target) || (retryAt.get(target) ?? 0) > Date.now()) return;
-  if (target === (await git.sourceOf(head))) {
+  const sameVersion = target === (await git.sourceOf(head));
+  if (sameVersion) {
     // the same version, but a newer launcher may put a newer badge in it
     const badge = await git.readFile(head, BADGE_FILE).catch(() => badgeScript);
     if (badge === badgeScript || (await git.localChanges()) !== undefined) return;
   }
   lastChanges = await git.localChanges();
-  if (await moveTo(target, { asked: false })) await sayUpdated(target);
+  if ((await moveTo(target, { asked: false })) && !sameVersion) await sayUpdated(target);
 }
 
 // one thing at a time: an update never overlaps a switch, a copy or a close
@@ -968,7 +1015,7 @@ function enqueue(job: () => Promise<void>): Promise<void> {
 }
 
 function command(line: string) {
-  let message: { cmd?: string; branch?: string; why?: string; unusedMs?: number };
+  let message: { cmd?: string; branch?: string; unusedMs?: number };
   try {
     message = JSON.parse(line);
   } catch {
@@ -981,7 +1028,8 @@ function command(line: string) {
     return;
   }
   log(`command ${line}`);
-  if (cmd === "quit") void quit(message.why === "windows" ? "windows" : "normal");
+  if (cmd === "quit") void quit("normal");
+  else if (cmd === "windowsCloses") windowsClosesUntil = Date.now() + 60_000;
   else if (cmd === "open") void enqueue(openAgain);
   else if (cmd === "versions") void enqueue(listVersions);
   else if (cmd === "restartNow") barPressed("now");
@@ -993,11 +1041,12 @@ function command(line: string) {
 
 NodeReadline.createInterface({ input: process.stdin })
   .on("line", command)
-  .on("close", () => void quit("launcher-stopped"));
+  .on("close", () => void quit(Date.now() < windowsClosesUntil ? "windows" : "launcher-stopped"));
 process.on("SIGTERM", () => void quit("normal"));
 process.on("SIGINT", () => void quit("normal"));
 
 history.noticeLostRun(Date.now() - NodeOS.uptime() * 1_000);
+closedBefore = history.lastClose;
 showLastTime();
 log(`start. ${status.lastTime} earlier logs: ${archivedTo ?? "none"}`);
 try {

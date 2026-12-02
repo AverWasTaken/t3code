@@ -201,7 +201,9 @@ function Send-Activity {
     if ($used -gt $lastUsed) { $script:lastUsed = $used }
   } elseif ($wasUsing) { $script:lastUsed = $now }
   $script:wasUsing = $using
-  if (($now - $lastReport).TotalSeconds -lt 2) { return }
+  # during the countdown the engine has to hear about use right away
+  $every = if ($status -and $status.update -eq 'countdown') { 0.2 } else { 2 }
+  if (($now - $lastReport).TotalSeconds -lt $every) { return }
   $script:lastReport = $now
   Send-Command @{ cmd = 'activity'; unusedMs = [long]($now - $lastUsed).TotalMilliseconds }
 }
@@ -227,6 +229,11 @@ function Show-App {
 }
 
 function Show-Details {
+  # "see log" after a crash means the logs of the run before this one
+  if ($status -and $status.lastLogs -and (Test-Path $status.lastLogs)) {
+    Start-Process explorer.exe "`"$($status.lastLogs)`""
+    return
+  }
   $file = Join-Path $LogFolder 'engine.log'
   if (Test-Path $file) { Start-Process notepad.exe "`"$file`"" }
 }
@@ -403,7 +410,7 @@ $timer.Add_Tick({
         }
         if ($status.update -ne $seenUpdate) {
           if ($status.update -eq 'countdown') {
-            Show-Balloon 'Peeps Dev restarts in 30 seconds to update. Open the launcher window or use the app to stop it.' $false
+            Show-Balloon 'Peeps Dev will restart in 30 seconds to update. Use the app or open the launcher to stop it.' $false
           }
           if ($status.update -in 'countdown', 'restarting') {
             $window = Get-AppWindow
@@ -425,7 +432,11 @@ $timer.Add_Tick({
             $script:wantsVersions = $false
             $tryButton.Text = 'Try a fix...'
             $timer.Stop()
-            try { Show-VersionDialog @($status.versions) } finally { $timer.Start() }
+            try { Show-VersionDialog @($status.versions) } finally {
+              # nobody looked at the app meanwhile, so it counts as used
+              $script:lastUsed = [DateTime]::UtcNow
+              $timer.Start()
+            }
           }
         }
       }
@@ -439,7 +450,7 @@ $timer.Add_Tick({
         [IO.File]::AppendAllText((Join-Path $LogFolder 'engine.log'), "$($engineErrors.Result)`r`nthe engine stopped, exit code $code`r`n")
         $script:wantsVersions = $false
         $tryButton.Text = 'Try a fix...'
-        $script:stuck = "Peeps Dev's helper program stopped unexpectedly (exit code $code). Press `"Open again`" to start Peeps Dev."
+        $script:stuck = "A part of Peeps Dev stopped unexpectedly. Press `"Open again`" to start it."
         $form.WindowState = 'Normal'
         $form.Activate()
       }
@@ -462,7 +473,11 @@ $form.Add_FormClosing({
     param($sender, $event)
     if ($script:done) { return }
     # never hold up a shutdown or sign-out. the engine sees this window go and stops by itself
-    if ($event.CloseReason -eq 'WindowsShutDown') { Send-Command @{ cmd = 'quit'; why = 'windows' }; return }
+    # Windows only asks here, another program may still say no, so nothing is closed yet
+    if ($event.CloseReason -eq 'WindowsShutDown') {
+      Send-Command @{ cmd = 'windowsCloses' }
+      return
+    }
     # the engine closes the app first. the timer closes this window once it has
     $event.Cancel = $true
     if ($script:closing) { return }
