@@ -485,6 +485,9 @@ describe("the bundled server while hidden", () => {
     t.advance(60_000);
     expect(t.tray.tooltip).toBe("Peeps");
     expect(t.tray.balloons).toEqual([]);
+    const window = t.openWindow();
+    window.emit("ready-to-show");
+    expect(window.destroyed).toBe(false);
   });
 
   it("keeps saying it is down when hidden with a server that could not start", () => {
@@ -492,6 +495,8 @@ describe("the bundled server while hidden", () => {
     t.server.pid = null;
     t.hide({ serverFailing: true });
     expect(t.tray.tooltip).toMatch(/Your bots stopped at/);
+    t.advance(25_000);
+    expect(t.tray.balloons).toHaveLength(1);
   });
 });
 

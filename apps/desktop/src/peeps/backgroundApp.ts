@@ -247,7 +247,7 @@ export function startBackground(options: BackgroundOptions) {
    * it. Only the first one per change, so a window opened by a shortcut or the command line stays.
    */
   const isUnaskedRestartWindow = () => {
-    if (hidden === null || opening) return false;
+    if (hidden === null || opening || !hidden.watchServer) return false;
     checkServer(hidden);
     if (hidden.windowsToHide === 0) return false;
     const recent =
@@ -420,7 +420,7 @@ export function startBackground(options: BackgroundOptions) {
         serverPid,
         watchServer: serverSeen || request.serverFailing,
         serverChangedAt: hidden?.serverChangedAt ?? null,
-        unsteadySince: hidden?.unsteadySince ?? null,
+        unsteadySince: hidden?.unsteadySince ?? (serverPid === null ? now() : null),
         windowsToHide: hidden?.windowsToHide ?? (serverPid === null ? 1 : 0),
         trouble:
           hidden?.trouble ??
