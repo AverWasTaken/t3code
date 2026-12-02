@@ -22,6 +22,17 @@ vi.mock(import("./bots/botFolder"), async (original) => ({
   isInBotsRoot: () => true,
 }));
 
+vi.mock(import("~/state/server"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
+  return {
+    ...(await original()),
+    primaryServerKeybindingsAtom: Atom.make(
+      compileResolvedKeybindingsConfig([{ key: "mod+shift+o", command: "chat.new" }]),
+    ),
+  };
+});
+
 vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (original) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     original<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
