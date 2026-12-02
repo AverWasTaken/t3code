@@ -11,7 +11,7 @@ const COPY = {
   keep: msg("Keep running when I close the window"),
   keepAsk: msg("Peeps asks the first time you close the window."),
   keepOn: msg(
-    "Your bots keep doing their schedules and messages. You'll find Peeps next to the clock. Your computer must stay on and you signed in.",
+    "Your bots keep working while this computer is on. Find Peeps next to the clock, maybe under the ^ arrow.",
   ),
   keepOff: msg("Closing the window closes Peeps and stops your bots."),
   signIn: msg("Start Peeps when I sign in to Windows"),

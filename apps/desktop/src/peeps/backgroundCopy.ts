@@ -9,7 +9,7 @@ export const copy = {
     [
       m(
         msg(
-          "Closing this window doesn't stop Peeps. Your bots stay on and keep doing their schedules and messages. You'll find Peeps next to the clock.",
+          "Closing this window doesn't stop Peeps. Your bots stay on and keep doing their schedules and messages. You'll find Peeps next to the clock, maybe under the small ^ arrow.",
         ),
       ),
       m(
