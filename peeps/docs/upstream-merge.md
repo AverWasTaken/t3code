@@ -90,3 +90,7 @@ nightly number + 1. The `-nightly.<8 digits>.<n>` shape is what puts a build on 
 on `0.0.x` because this repository also holds the old T3-branded fork nightlies (`0.1.x`, newest
 `0.1.12-nightly.20261122.107`), and the desktop updater never downgrades, so an old T3-branded install is never
 offered a Peeps build. Moving Peeps to `0.1.13` or higher would offer Peeps to those installs.
+
+The reverse is not covered: if anything else publishes a newer T3-branded nightly here (the old hp pipeline
+`~/t3-fork/update-fork.sh` targets this repository), every Peeps nightly install would be offered it and `t3 update`
+on Peeps servers would install it. Only the `peeps-*` workflows may publish releases to this repository.

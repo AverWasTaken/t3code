@@ -36,7 +36,7 @@ jobs:
           # Newest first. Only Peeps releases carry the peeps-build marker.
           source="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
             --jq '.[] | select(.draft == false and .prerelease == true) | .body // ""' |
-            grep -oE 'peeps-build: channel=nightly source=[0-9a-f]{40}' | head -n 1 | sed 's/.*source=//')"
+            grep -m1 -oE 'peeps-build: channel=nightly source=[0-9a-f]{40}' | sed 's/.*source=//' || true)"
           if [[ -z "$source" ]]; then
             echo "::error::no published Peeps nightly found"
             exit 1

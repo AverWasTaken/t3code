@@ -18,14 +18,17 @@ label="${LABEL:-upstream-conflict}"
 branch="${PEEPS_BRANCH:-peeps}"
 upstream_repo="${UPSTREAM_REPO:-pingdotgg/t3code}"
 
+# A job that hits its timeout ends "cancelled", not "failure"; both count as blocked.
+bad() { [[ "$1" == "failure" || "$1" == "cancelled" ]]; }
 kind=""
-if [[ "$MERGE_RESULT" == "failure" ]]; then
+if bad "$MERGE_RESULT"; then
   if [[ "${STATUS:-}" == "conflict" ]]; then kind=conflict; else kind=check-failed; fi
-elif [[ "${TEST_SERVER_RESULT:-}" == "failure" ]]; then
+  [[ "$MERGE_RESULT" == "cancelled" && -z "${FAILED_STEP:-}" ]] && FAILED_STEP="merge job cancelled or timed out"
+elif bad "${TEST_SERVER_RESULT:-}"; then
   kind=check-failed; FAILED_STEP="unit tests (server)"
-elif [[ "${TEST_WEB_RESULT:-}" == "failure" ]]; then
+elif bad "${TEST_WEB_RESULT:-}"; then
   kind=check-failed; FAILED_STEP="unit tests (web)"
-elif [[ "${PUSH_RESULT:-}" == "failure" ]]; then
+elif [[ "${STATUS:-}" == "merged" && "${PUSH_RESULT:-}" != "success" ]]; then
   kind=check-failed; FAILED_STEP="push"
 elif [[ "$MERGE_RESULT" == "success" && "${NIGHTLY_RESULT:-}" == "failure" ]]; then
   kind=build-failed
@@ -35,8 +38,14 @@ fi
 open_issue="$(gh issue list --repo "$repo" --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty' 2>/dev/null || true)"
 
 if [[ -z "$kind" ]]; then
-  if [[ -n "$open_issue" && "$MERGE_RESULT" == "success" && ( "${STATUS:-}" == "up-to-date" || "${PUSH_RESULT:-}" == "success" ) ]]; then
-    gh issue close "$open_issue" --repo "$repo" --comment "upstream merged cleanly again in ${RUN_URL}, closing."
+  if [[ -n "$open_issue" && "$MERGE_RESULT" == "success" ]]; then
+    open_body="$(gh issue view "$open_issue" --repo "$repo" --json body --jq .body)"
+    if [[ "${PUSH_RESULT:-}" == "success" && "${NIGHTLY_RESULT:-}" != "failure" ]]; then
+      gh issue close "$open_issue" --repo "$repo" --comment "upstream merged cleanly again in ${RUN_URL}, closing."
+    elif [[ "${STATUS:-}" == "up-to-date" && "$open_body" != *"step=nightly build"* ]]; then
+      # peeps already has upstream, so a fix PR went in. a failed nightly stays open until one builds.
+      gh issue close "$open_issue" --repo "$repo" --comment "\`peeps\` already contains upstream main (${RUN_URL}), closing."
+    fi
   fi
   echo "nothing to report (merge: ${MERGE_RESULT}, status: ${STATUS:-}, nightly: ${NIGHTLY_RESULT:-})"
   exit 0

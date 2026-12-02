@@ -168,6 +168,25 @@ export const EDITS: readonly Edit[] = [
     why: "SSH device helper folder on remote machines",
   },
   {
+    file: "apps/server/src/device/SshDeviceHost.ts",
+    find: '`cd "$HOME/.t3/device/hosts/${owner}" && exec',
+    replace: `\`cd "$HOME/${PEEPS.homeDirName}/device/hosts/\${owner}" && exec`,
+    why: "SSH device commands run in the Peeps device folder (matches sshDeviceScript.ts)",
+  },
+  {
+    file: "apps/desktop/src/wsl/DesktopWslEnvironment.ts",
+    find: `? 'runtime_parent="$HOME/.t3/wsl-runtime"'`,
+    replace: `? 'runtime_parent="$HOME/${PEEPS.homeDirName}/wsl-runtime"'`,
+    why: "own WSL runtime cache, so Peeps and T3 Code never prune each other's",
+  },
+  {
+    file: "apps/desktop/src/app/DesktopCliCommand.ts",
+    find: '      if (!freshInstall) {\n        return yield* logInfo("left the t3 command to Settings on an existing install");\n      }',
+    replace:
+      '      // Peeps never puts a t3 command on PATH by itself: it could shadow T3 Code\'s.\n      if (freshInstall || !freshInstall) {\n        return yield* logInfo("left the t3 command to Settings (Peeps build)");\n      }',
+    why: "no t3 command on PATH on first launch (Settings can still install it)",
+  },
+  {
     file: "apps/server/src/cliCompileCache.ts",
     find: 'NodePath.join(cacheRoot, "t3code", "compile-cache")',
     replace: `NodePath.join(cacheRoot, "${PEEPS.packageName}", "compile-cache")`,

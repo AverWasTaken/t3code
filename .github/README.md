@@ -28,11 +28,11 @@ After that, in-app updates install without that prompt.
 - **Nightly:** a new build after each day's upstream merge passes its checks. Published as a GitHub pre-release.
 - **Stable:** published once a week from the newest nightly that passed, rebuilt as a stable release and marked "Latest".
 
-The installed app updates itself from this repo's releases on its channel.
+The installed app updates itself from this repo's releases on its channel. To switch between Nightly and Stable, install the build you want from the Releases page; the channel switch in Settings doesn't work in Peeps yet.
 
 ## What's different from T3 Code
 
-- **Installs side by side with T3 Code.** Peeps has its own app name, app id, `peeps://` links, and data folders (`%APPDATA%\peeps` for the desktop profile and `~/.peeps` for its home folder instead of `~/.t3`). Nothing is shared with an installed T3 Code.
+- **Installs side by side with T3 Code.** Peeps has its own app name, app id, `peeps://` links, and data folders (`%APPDATA%\peeps` for the desktop profile and `~/.peeps` for its home folder instead of `~/.t3`). Nothing is shared with an installed T3 Code. Peeps doesn't add a `t3` command to your PATH by itself; if you install it from Settings, it can shadow T3 Code's `t3` command.
 - **Usage analytics are off.** Upstream sends anonymous usage data to T3's analytics. Peeps sends none and ships no analytics key.
 - **Some text inside the app still says "T3 Code".** The app name, window titles, icon and installer are Peeps; the rest of the wording gets replaced over time.
 - **T3 Connect is off.** T3's relay and sign-in at `relay.t3.codes` are disabled. Without T3 Connect there is no phone access through T3's relay and no public webhook URLs. To reach a Peeps server from another machine, use Tailscale, SSH, or a direct address.

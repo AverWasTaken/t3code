@@ -16,6 +16,9 @@
 // Why 0.0.x: this repository also holds the old T3-branded fork nightlies (0.1.x, newest
 // 0.1.12-nightly.20261122.107). The desktop updater never downgrades, so as long as Peeps stays
 // below those, an old T3-branded install never gets offered a Peeps build.
+// The reverse is not covered: a new T3-branded 0.1.x nightly published to this repository (the
+// old hp pipeline, ~/t3-fork/update-fork.sh) would be offered to every Peeps nightly install and
+// picked by `t3 update`. Nothing but Peeps' workflows may publish here.
 
 import * as fs from "node:fs";
 
