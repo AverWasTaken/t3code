@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ProjectId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
@@ -14,6 +15,7 @@ import { cn, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentIdentities } from "~/state/environments";
+import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
@@ -23,7 +25,13 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import ChatView from "~/components/ChatView";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
 import { Button } from "~/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyMedia } from "~/components/ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
@@ -31,6 +39,7 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { BotFace } from "./faces/BotFace";
 import type { FaceMood } from "./faces/faceSpec";
 import { BOT_MOOD_WORD } from "./bots/botCopy";
+import { botChatPane, botConnection } from "./bots/botChatPane";
 import { resolveBotMood } from "./bots/botMood";
 import { BotSchedulePanel } from "./bots/BotSchedulePanel";
 import { BotSettingsPanel } from "./bots/BotSettingsPanel";
@@ -48,6 +57,9 @@ const BOT_PAGE_COPY = {
   },
   noChat: msg("This bot has no chat yet."),
   startChat: msg("Start a chat"),
+  offlineTitle: (machine: string) => msg`${{ machine }} is offline`,
+  offlineTitleUnnamed: msg("This bot's machine is offline"),
+  offline: msg("The chat is safe there. It opens here again once the machine is back."),
   loadingChat: msg("Loading chat…"),
   backToChat: msg("Back to chat"),
   openFull: msg("Open full thread"),
@@ -143,16 +155,15 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
               </Button>
             </div>
           ) : null}
-          {shownThreadId === null ? (
-            <StartChat bot={bot} />
-          ) : (
-            <BotChat
-              key={shownThreadId}
-              bot={bot}
-              threadRef={scopeThreadRef(bot.environmentId, shownThreadId)}
-              isMain={shownThreadId === mainThreadId}
-            />
-          )}
+          <BotChat
+            key={shownThreadId}
+            bot={bot}
+            machineLabel={machineLabel}
+            threadRef={
+              shownThreadId === null ? null : scopeThreadRef(bot.environmentId, shownThreadId)
+            }
+            isMain={shownThreadId === mainThreadId}
+          />
         </div>
         {panelOpen ? (
           <aside className="flex min-h-0 w-full shrink-0 flex-col border-s bg-background @3xl:w-[24rem]">
@@ -198,17 +209,54 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
 
 function BotChat({
   bot,
+  machineLabel,
   threadRef,
   isMain,
 }: {
   readonly bot: PeepsBot;
-  readonly threadRef: ScopedThreadRef;
+  readonly machineLabel: string;
+  readonly threadRef: ScopedThreadRef | null;
   readonly isMain: boolean;
 }) {
   const m = useMessages();
   const navigate = useNavigate();
   const shell = useQuietThreadShell(threadRef);
-  const snapshotLoaded = useEnvironmentShellHasSnapshot(threadRef.environmentId);
+  const threadListLoaded = useEnvironmentShellHasSnapshot(bot.environmentId);
+  const phase = useAtomValue(
+    environmentPresentations.presentationAtom(bot.environmentId),
+    (environment) => environment?.connection.phase ?? null,
+  );
+  const pane = botChatPane({
+    connection: botConnection(phase),
+    botLoaded: bot.loaded,
+    threadId: threadRef?.threadId ?? null,
+    isMain,
+    threadKnown: shell !== null,
+    threadListLoaded,
+  });
+  if (threadRef === null || pane !== "chat") {
+    return pane === "start" ? (
+      <StartChat bot={bot} />
+    ) : pane === "offline" ? (
+      <Empty size="compact">
+        <EmptyMedia>
+          <BotFace spec={bot.file.face} size={96} mood="offline" />
+        </EmptyMedia>
+        <EmptyTitle>
+          {m(
+            machineLabel
+              ? BOT_PAGE_COPY.offlineTitle(machineLabel)
+              : BOT_PAGE_COPY.offlineTitleUnnamed,
+          )}
+        </EmptyTitle>
+        <EmptyDescription>{m(BOT_PAGE_COPY.offline)}</EmptyDescription>
+      </Empty>
+    ) : (
+      <p className="p-4 text-sm text-muted-foreground" role="status">
+        {m(BOT_PAGE_COPY.loadingChat)}
+      </p>
+    );
+  }
   const openFull = () =>
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
   // The diff panel and the terminal belong to the full thread view, so both lead there.
@@ -217,15 +265,6 @@ function BotChat({
     openToolDiff: openFull,
     runShellCommand: openFull,
   };
-  if (shell === null) {
-    return snapshotLoaded && isMain ? (
-      <StartChat bot={bot} />
-    ) : (
-      <p className="p-4 text-sm text-muted-foreground" role="status">
-        {m(BOT_PAGE_COPY.loadingChat)}
-      </p>
-    );
-  }
   return (
     // The attribute is how the embedded chat knows the keyboard is meant for it.
     <div data-side-chat-pane className="flex min-h-0 flex-1 flex-col">
