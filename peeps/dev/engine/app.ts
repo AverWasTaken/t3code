@@ -94,7 +94,10 @@ export class App {
     // both finish before anything is said, so a failed one never leaves the other running
     const results = await Promise.allSettled(steps);
     const failed = results.find((result) => result.status === "rejected");
-    if (failed) throw new VersionError(String(failed.reason?.message ?? failed.reason).split(" failed:")[0] + " did not work");
+    if (failed)
+      throw new VersionError(
+        String(failed.reason?.message ?? failed.reason).split(" failed:")[0] + " did not work",
+      );
     this.#builtCommit = commit;
     NodeFS.writeFileSync(marker, commit);
   }
@@ -180,7 +183,8 @@ export class App {
       if (this.#stopping) throw new Error("stopped");
       // someone can also close it while it starts. that says nothing about the version
       if (exited === 0) throw new Error("the app window was closed while it was starting");
-      if (exited !== undefined) throw new VersionError("the app window stopped while it was starting");
+      if (exited !== undefined)
+        throw new VersionError("the app window stopped while it was starting");
       if (web.exitCode !== null) throw new VersionError("the part that serves the screens stopped");
       if (this.#serverCrashes() >= 3) throw new VersionError("the server part keeps stopping");
       if (Date.now() > deadline) throw new Error("the app did not answer in time");
@@ -188,7 +192,8 @@ export class App {
       if (!ready) await sleep(250);
     }
     const broken = await this.brokenFiles(changedFiles);
-    if (broken.length > 0) throw new VersionError(`these files do not compile: ${broken.join(", ")}`);
+    if (broken.length > 0)
+      throw new VersionError(`these files do not compile: ${broken.join(", ")}`);
   }
 
   // the window restarts its server forever, waiting longer each time. three times is an answer
