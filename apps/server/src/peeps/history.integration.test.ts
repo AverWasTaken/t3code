@@ -1,11 +1,12 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, MessageId, ThreadId } from "@t3tools/contracts";
+import { CommandId, EventId, MessageId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import {
@@ -29,6 +30,7 @@ import {
   scopeOf,
   send,
   setRun,
+  toJson,
   uuid,
 } from "./testkit/identity.ts";
 import { PeepsRuntime } from "./runtime.ts";
@@ -202,6 +204,55 @@ it.layer(layerTest)("what a spoiled turn leaves behind", (it) => {
         runId: (yield* runsOf(threadId))[1]!.id,
       });
       assert.equal(yield* botList(scopeOf(threadId)), "ok");
+      // A steer that T3 put back into the queue: the model may have read it.
+      yield* send(threadId, fromAgent({ dispatchMode: { type: "queue_after_active" } }));
+      const parked = (yield* runsOf(threadId)).at(-1)!;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make(next("event")),
+            threadId,
+            runId: parked.id,
+            nodeId: parked.rootNodeId,
+            occurredAt: now,
+            type: "turn-item.updated",
+            payload: {
+              id: TurnItemId.make(next("item")),
+              threadId,
+              runId: parked.id,
+              nodeId: parked.rootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 70,
+              status: "pending",
+              title: null,
+              startedAt: now,
+              completedAt: null,
+              updatedAt: now,
+              type: "user_message",
+              messageId: parked.userMessageId,
+              inputIntent: "steer",
+              text: "x",
+              attachments: [],
+              createdBy: "agent",
+              creationSource: "mcp",
+            },
+          },
+        ] as unknown as Parameters<typeof sink.write>[0]["events"],
+      });
+      assert.equal((yield* runsOf(threadId)).at(-1)!.status, "queued");
+      yield* expectRefused(projectId, threadId, "continues-other-work");
+    }),
+  );
+
+  it.effect("a message without its run, and the owner's note on an approval", () =>
+    Effect.gen(function* () {
+      const { projectId, threadId } = yield* ownerChat();
+      yield* send(threadId);
       // A message whose run is missing, and the owner's note on an approval, which has none.
       const sql = yield* SqlClient.SqlClient;
       const note = yield* send(threadId, { messageId: "approval-feedback:1" });
@@ -383,6 +434,96 @@ it.layer(layerTest)("the bot's own other chats", (it) => {
       yield* send(threadId, fromAgent({ senderThreadId: side }));
       yield* finishAll(threadId);
       assert.lengthOf((yield* questionOf(threadId)).found, 2);
+    }),
+  );
+
+  it.effect("a fork merged back, or a side chat, does not block the click on what came later", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId } = yield* ownerChat();
+      yield* send(threadId);
+      yield* finishAll(threadId);
+      const branch = yield* fork(threadId, 0);
+      yield* finishAll(branch);
+      yield* send(threadId);
+      const merged = (yield* runsOf(threadId)).at(-1)!;
+      const id = next("transfer");
+      yield* sql`INSERT INTO orchestration_v2_projection_context_transfers ${sql.insert({
+        context_transfer_id: id,
+        type: "merge_back",
+        source_thread_id: branch,
+        target_thread_id: threadId,
+        target_run_id: merged.id,
+        status: "consumed",
+        updated_at: "2026-12-02T00:00:00.000Z",
+        payload_json: toJson({
+          id,
+          type: "merge_back",
+          sourceThreadId: branch,
+          targetThreadId: threadId,
+          sourcePoint: { threadId: branch },
+          basePoint: null,
+          sourceProviderInstanceId: null,
+          targetProviderInstanceId: null,
+          targetRunId: merged.id,
+          status: "consumed",
+          resolution: null,
+          createdBy: "user",
+          error: null,
+          createdAt: "2026-12-02T00:00:00.000Z",
+          updatedAt: "2026-12-02T00:00:00.000Z",
+          consumedAt: null,
+        }),
+      })}`;
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+      yield* finishAll(threadId);
+      yield* send(threadId, fromAgent());
+      yield* finishAll(threadId);
+      const { question } = yield* questionOf(threadId);
+      assert.lengthOf(question.items, 1);
+      assert.isNull(question.blocked);
+      assert.equal(yield* cover(threadId, question.digest), "ok");
+      yield* send(threadId);
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+    }),
+  );
+
+  it.effect("a fork stays clean when something later never started in its source", () =>
+    Effect.gen(function* () {
+      const { threadId } = yield* ownerChat();
+      yield* send(threadId);
+      yield* finishAll(threadId);
+      const branch = yield* fork(threadId, 0);
+      yield* TestClock.adjust("1 minute");
+      yield* send(threadId, fromAgent());
+      yield* setRun(threadId, (yield* runsOf(threadId))[1]!.id, {
+        status: "interrupted",
+        startedAt: null,
+      });
+      assert.equal(yield* botList(scopeOf(branch)), "ok");
+    }),
+  );
+
+  it.effect("a chat an agent started in the bot's project is not shown under the bot's name", () =>
+    Effect.gen(function* () {
+      const { projectId, threadId } = yield* ownerChat();
+      const fake = yield* addThread(projectId, {
+        createdBy: "agent",
+        commandId: next("mcp"),
+        extra: { title: "Main chat" },
+      });
+      const real = yield* addThread(projectId);
+      yield* send(real, fromAgent());
+      yield* finishAll(real);
+      for (const sender of [fake, real]) {
+        yield* send(threadId, fromAgent({ senderThreadId: sender }));
+        yield* finishAll(threadId);
+      }
+      const { question } = yield* questionOf(threadId);
+      assert.deepEqual(
+        question.items.map((item) => item.bot !== null),
+        [false, true],
+      );
     }),
   );
 

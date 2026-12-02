@@ -40,11 +40,14 @@ export interface TrustedSchedule {
   readonly earlier: readonly { readonly terms: ScheduleTerms; readonly until: number }[];
 }
 
-/** What the owner had agreed to when a run was asked for. T3 sets that time. */
-export const termsAt = (trusted: TrustedSchedule, run: Run): readonly ScheduleTerms[] => [
+/**
+ * What the owner had agreed to when a message was written. By the message and not its run: an agent
+ * can move a waiting message into an older one, and T3 dates it anew then.
+ */
+export const termsAt = (trusted: TrustedSchedule, message: Message): readonly ScheduleTerms[] => [
   trusted.terms,
   ...trusted.earlier
-    .filter((one) => DateTime.toEpochMillis(run.requestedAt) <= one.until)
+    .filter((one) => DateTime.toEpochMillis(message.createdAt) <= one.until)
     .map((one) => one.terms),
 ];
 
@@ -94,7 +97,7 @@ export const ranAsTrusted = (
 ) =>
   input.message.attachments.length === 0 &&
   input.message.context === undefined &&
-  termsAt(trusted, input.run).some(
+  termsAt(trusted, input.message).some(
     (terms) =>
       mayActIn(terms, input.thread) &&
       input.message.text === terms.prompt &&

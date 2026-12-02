@@ -142,11 +142,13 @@ const SILENT_WRITES = {
 
 /**
  * Words the model has or may get. A turn that was stopped or failed before it started counts: T3 hands
- * what it missed to the next one. Only what waits, or was taken out of the queue, was never sent.
+ * what it missed to the next one. Only what waits, or was taken out of the queue, was never sent, and
+ * not a steer that T3 put back there without knowing whether the model read it.
  */
+const neverStarted = (run: Run) =>
+  run.status === "queued" || (run.status === "cancelled" && run.startedAt === null);
 const mayReachModel = (run: Run, sent: ReadonlySet<RunId>) =>
-  run.status !== "queued" &&
-  !(run.status === "cancelled" && run.startedAt === null && !sent.has(run.id));
+  !neverStarted(run) || sent.has(run.id);
 
 /** The words and what came with them, so that a later change shows. Not the run: T3 may move it. */
 const messageSha = (message: Message) =>
@@ -265,7 +267,7 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
         case "schedule": {
           const schedule = yield* trustedSchedule(kind.taskId);
           if (schedule === undefined) return "schedule-not-trusted";
-          const ownChats = termsAt(schedule, run).some((terms) => !runsInChat(terms));
+          const ownChats = termsAt(schedule, message).some((terms) => !runsInChat(terms));
           const ran = ranAsTrusted(schedule, {
             thread,
             message,
@@ -293,10 +295,9 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
       const children = new Set(helpers.map((helper) => helper.childThreadId));
       const family = new Set<ThreadId | null>([parent, ...children]);
       const runIds = new Set(runs.map((run) => run.id));
-      const dropped = runs.filter((run) => run.status === "cancelled" && run.startedAt === null);
       const sent = yield* upstream.sentRuns(
         thread.id,
-        dropped.map((run) => run.id),
+        runs.filter(neverStarted).map((run) => run.id),
       );
       const byRun = Map.groupBy(
         yield* upstream.userMessages(thread.id),
@@ -311,7 +312,7 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
       }
       for (const run of runs) {
         if (!mayReachModel(run, sent)) continue;
-        if (run.startedAt !== null && millis(run.startedAt) > until) continue;
+        if (millis(run.startedAt ?? run.requestedAt) > until) continue;
         const messages = byRun.get(run.id) ?? [];
         if (messages.length === 0) {
           issues.push(hidden(`run:${run.id}`, "unreadable", millis(run.requestedAt), run.id));
@@ -464,7 +465,10 @@ export function makeHistory(upstream: PeepsUpstream["Service"], rules: HistoryRu
       const judgeAll = Effect.fn("Peeps.judgeAll")(function* (rootIsClean: boolean) {
         const behind: Foreign[] = [];
         for (const link of open) {
-          if (!(yield* isClean(root, link, rootIsClean))) behind.push(link.issue);
+          // A loop back here must not block the click on the very message that spoiled this chat:
+          // what can't be shown is judged as if that one were agreed to. Until then it refuses itself.
+          const asClean = rootIsClean || link.issue.text === null;
+          if (!(yield* isClean(root, link, asClean))) behind.push(link.issue);
         }
         return behind;
       });
