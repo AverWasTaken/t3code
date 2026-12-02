@@ -49,7 +49,7 @@ jobs:
       conflicts: ${{ steps.merge.outputs.conflicts }}
       upstream_sha: ${{ steps.upstream.outputs.sha }}
       base_sha: ${{ steps.upstream.outputs.base }}
-      merged_sha: ${{ steps.push.outputs.sha }}
+      merged_sha: ${{ steps.bundle.outputs.sha }}
       failed_step: ${{ steps.failed.outputs.step }}
     env:
       PEEPS_PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
@@ -199,13 +199,6 @@ jobs:
           git checkout -- .
           git status --short
 
-      - name: Install Playwright Chromium
-        if: steps.merge.outputs.status == 'merged'
-        run: |
-          set -euo pipefail
-          cd apps/web
-          node "$(node -p 'require.resolve("playwright-core/cli.js")')" install --with-deps --only-shell chromium
-
       - name: Ensure Electron runtime is installed
         if: steps.merge.outputs.status == 'merged'
         run: vp run --filter @t3tools/desktop ensure:electron
@@ -215,24 +208,24 @@ jobs:
         if: steps.merge.outputs.status == 'merged'
         run: vp run --parallel --concurrency-limit 2 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' test
 
-      - id: test_server
-        name: Unit tests (server)
-        if: steps.merge.outputs.status == 'merged'
-        run: vp run --filter t3 test
-
-      - id: test_web
-        name: Unit tests (web)
-        if: steps.merge.outputs.status == 'merged'
-        run: vp run --filter @t3tools/web test
-
-      - id: push
-        name: Push peeps
+      # The test shards and the push job get the merge commit as a bundle.
+      - id: bundle
+        name: Bundle the merge commit
         if: steps.merge.outputs.status == 'merged'
         run: |
           set -euo pipefail
-          git push origin "HEAD:refs/heads/${PEEPS_BRANCH}"
+          git bundle create "$RUNNER_TEMP/merge.bundle" HEAD "^${{ steps.upstream.outputs.base }}" "^${{ steps.upstream.outputs.sha }}"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "Pushed $(git rev-parse --short=12 HEAD) to ${PEEPS_BRANCH} (upstream ${{ steps.upstream.outputs.sha }})." >> "$GITHUB_STEP_SUMMARY"
+          ls -la "$RUNNER_TEMP/merge.bundle"
+
+      - name: Upload the merge commit
+        if: steps.merge.outputs.status == 'merged'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: merge-bundle
+          path: ${{ runner.temp }}/merge.bundle
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Save merge resolutions (rerere)
         if: always() && steps.merge.outputs.status == 'merged'
@@ -251,30 +244,154 @@ jobs:
           elif [[ "${{ steps.check_types.outcome }}" == "failure" ]]; then step="typecheck";
           elif [[ "${{ steps.check_types_branded.outcome }}" == "failure" ]]; then step="typecheck (branded)";
           elif [[ "${{ steps.test_packages.outcome }}" == "failure" ]]; then step="unit tests (packages)";
-          elif [[ "${{ steps.test_server.outcome }}" == "failure" ]]; then step="unit tests (server)";
-          elif [[ "${{ steps.test_web.outcome }}" == "failure" ]]; then step="unit tests (web)";
-          elif [[ "${{ steps.push.outcome }}" == "failure" ]]; then step="push";
           fi
           echo "step=${step}" >> "$GITHUB_OUTPUT"
 
+  test_server:
+    name: Server tests ${{ matrix.shard }}/4
+    needs: merge
+    if: needs.merge.outputs.status == 'merged'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.base_sha }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: merge-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: Check out the merge commit
+        run: bash peeps/scripts/checkout-merge.sh "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+      - name: Install Chromium for server browser tests
+        run: |
+          set -euo pipefail
+          node apps/server/node_modules/playwright-core/cli.js install --only-shell chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/server/node_modules/playwright-core/cli.js install-deps chromium
+          fi
+      - name: Unit tests (server)
+        run: vp run --filter t3 test --shard ${{ matrix.shard }}/4
+
+  test_web:
+    name: Web tests ${{ matrix.shard }}/2
+    needs: merge
+    if: needs.merge.outputs.status == 'merged'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.base_sha }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: merge-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: Check out the merge commit
+        run: bash peeps/scripts/checkout-merge.sh "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+      - name: Install Chromium for web browser tests
+        run: |
+          set -euo pipefail
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
+      - name: Unit tests (web)
+        run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/2
+
+  push:
+    name: Push peeps
+    needs: [merge, test_server, test_web]
+    if: needs.merge.outputs.status == 'merged' && needs.test_server.result == 'success' && needs.test_web.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+    steps:
+      - name: Checkout peeps (deploy key)
+        if: env.PEEPS_PUSH_TOKEN == ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.base_sha }}
+          ssh-key: ${{ secrets.PEEPS_PUSH_KEY }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: peeps
+      - name: Checkout peeps (token)
+        if: env.PEEPS_PUSH_TOKEN != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.base_sha }}
+          token: ${{ secrets.PEEPS_PUSH_TOKEN }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: peeps
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: merge-bundle
+          path: ${{ runner.temp }}/bundle
+      - id: push
+        name: Push peeps
+        run: |
+          set -euo pipefail
+          bash peeps/scripts/checkout-merge.sh "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
+          # not a force push: if peeps moved since the merge started, this fails and the run is reported
+          git push origin "${{ needs.merge.outputs.merged_sha }}:refs/heads/${PEEPS_BRANCH}"
+          echo "sha=${{ needs.merge.outputs.merged_sha }}" >> "$GITHUB_OUTPUT"
+          echo "Pushed ${{ needs.merge.outputs.merged_sha }} to ${PEEPS_BRANCH} (upstream ${{ needs.merge.outputs.upstream_sha }})." >> "$GITHUB_STEP_SUMMARY"
+
   nightly:
     name: Nightly build
-    needs: merge
+    needs: [merge, push]
     if: >-
+      always() &&
       needs.merge.result == 'success' &&
       (github.event_name == 'schedule' || inputs.build) &&
-      (needs.merge.outputs.status == 'merged' || inputs.force_build)
+      ((needs.merge.outputs.status == 'merged' && needs.push.result == 'success') ||
+       (needs.merge.outputs.status == 'up-to-date' && inputs.force_build))
     permissions:
       contents: write
     uses: ./.github/workflows/peeps-release.yml
     with:
       channel: nightly
-      ref: ${{ needs.merge.outputs.merged_sha || needs.merge.outputs.base_sha }}
+      ref: ${{ needs.push.outputs.sha || needs.merge.outputs.base_sha }}
       upstream_sha: ${{ needs.merge.outputs.upstream_sha }}
 
   report:
     name: Report result
-    needs: [merge, nightly]
+    needs: [merge, test_server, test_web, push, nightly]
     if: always() && needs.merge.result != 'skipped' && needs.merge.result != 'cancelled'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -284,6 +401,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       MERGE_RESULT: ${{ needs.merge.result }}
+      TEST_SERVER_RESULT: ${{ needs.test_server.result }}
+      TEST_WEB_RESULT: ${{ needs.test_web.result }}
+      PUSH_RESULT: ${{ needs.push.result }}
       NIGHTLY_RESULT: ${{ needs.nightly.result }}
       STATUS: ${{ needs.merge.outputs.status }}
       CONFLICTS: ${{ needs.merge.outputs.conflicts }}

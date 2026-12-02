@@ -25,7 +25,8 @@ off after 60 days without activity).
      (`vp install --no-frozen-lockfile`, `vp run --filter @t3tools/web build`) and continue;
    - any other conflict: abort, `peeps` untouched.
 3. Gate: `node peeps/brand/brand.ts --check`, `vp run typecheck`, typecheck again with the brand applied, unit tests
-   (packages + desktop, server, web).
+   (packages + desktop in the merge job; server in 4 and web in 2 parallel shards, which get the merge commit as a git
+   bundle artifact).
 4. Push `peeps` with the deploy key (secret `PEEPS_PUSH_KEY`; a token in `PEEPS_PUSH_TOKEN` with contents + workflows
    write is used instead if set). `GITHUB_TOKEN` cannot push upstream's workflow-file changes.
 5. Call `peeps-release.yml` with `channel: nightly`.

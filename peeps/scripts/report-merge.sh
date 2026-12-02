@@ -8,7 +8,8 @@
 #     pick it up (payload documented in peeps/docs/upstream-merge.md)
 # Green run: closes the open issue, if any.
 #
-# Env: GH_TOKEN GITHUB_REPOSITORY MERGE_RESULT NIGHTLY_RESULT STATUS CONFLICTS FAILED_STEP
+# Env: GH_TOKEN GITHUB_REPOSITORY MERGE_RESULT TEST_SERVER_RESULT TEST_WEB_RESULT PUSH_RESULT
+#      NIGHTLY_RESULT STATUS CONFLICTS FAILED_STEP
 #      UPSTREAM_SHA UPSTREAM_REPO BASE_SHA RUN_URL LABEL PEEPS_BRANCH
 set -euo pipefail
 
@@ -20,6 +21,12 @@ upstream_repo="${UPSTREAM_REPO:-pingdotgg/t3code}"
 kind=""
 if [[ "$MERGE_RESULT" == "failure" ]]; then
   if [[ "${STATUS:-}" == "conflict" ]]; then kind=conflict; else kind=check-failed; fi
+elif [[ "${TEST_SERVER_RESULT:-}" == "failure" ]]; then
+  kind=check-failed; FAILED_STEP="unit tests (server)"
+elif [[ "${TEST_WEB_RESULT:-}" == "failure" ]]; then
+  kind=check-failed; FAILED_STEP="unit tests (web)"
+elif [[ "${PUSH_RESULT:-}" == "failure" ]]; then
+  kind=check-failed; FAILED_STEP="push"
 elif [[ "$MERGE_RESULT" == "success" && "${NIGHTLY_RESULT:-}" == "failure" ]]; then
   kind=build-failed
   FAILED_STEP="nightly build"
@@ -28,7 +35,7 @@ fi
 open_issue="$(gh issue list --repo "$repo" --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty' 2>/dev/null || true)"
 
 if [[ -z "$kind" ]]; then
-  if [[ -n "$open_issue" && "$MERGE_RESULT" == "success" ]]; then
+  if [[ -n "$open_issue" && "$MERGE_RESULT" == "success" && ( "${STATUS:-}" == "up-to-date" || "${PUSH_RESULT:-}" == "success" ) ]]; then
     gh issue close "$open_issue" --repo "$repo" --comment "upstream merged cleanly again in ${RUN_URL}, closing."
   fi
   echo "nothing to report (merge: ${MERGE_RESULT}, status: ${STATUS:-}, nightly: ${NIGHTLY_RESULT:-})"
