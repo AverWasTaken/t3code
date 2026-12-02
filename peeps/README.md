@@ -28,7 +28,9 @@ Two windows open. First is a small "Peeps Dev launcher" window that minimizes it
 
 ### Updates
 
-Peeps Dev checks for updates about every 40 seconds. Screen changes appear by themselves. Bigger updates restart the app and tell you first, which stops anything an agent is doing in Peeps Dev at that moment.
+Peeps Dev checks for updates about every 40 seconds, and once before it opens. Screen changes appear by themselves. Bigger updates need a restart, and Peeps Dev never restarts while you are using it or while a bot, thread or terminal in it is busy. It shows a small bar instead: "A new version is ready", with "Restart now" and "Later". "Later" asks again in an hour.
+
+If nothing is running and you have not used the app for 5 minutes, it restarts by itself after a 30-second countdown. Press "Cancel", or just use the app, to stop it.
 
 If an update does not work, Peeps Dev stays on the last version that did and tells you. If you change files in its folder, it pauses updates instead of overwriting your changes.
 
@@ -50,7 +52,7 @@ To uninstall it, open "Uninstall Peeps Dev" from the Start Menu. It removes the 
 
 ### If something goes wrong
 
-- Press "Open" in the launcher window to start Peeps Dev again.
+- If the app closed by itself, the launcher window says so. Press "Open again" to start it. The line "Last time" in that window tells a crash from a restart for an update.
 - Press "Show details" to open the log file.
 - Closing the launcher and starting Peeps Dev again fixes most issues.
 - Running the install line again repairs the launcher.

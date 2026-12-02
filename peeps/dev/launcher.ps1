@@ -7,6 +7,22 @@ Add-Type -Namespace PeepsDev -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);
+[DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr window);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+[StructLayout(LayoutKind.Sequential)] struct LastInput { public uint Size; public uint Time; }
+[DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+// milliseconds since anyone touched the mouse or keyboard
+public static uint IdleMs() {
+  LastInput info = new LastInput();
+  info.Size = 8;
+  return GetLastInputInfo(ref info) ? unchecked((uint)System.Environment.TickCount - info.Time) : 0;
+}
+public static int ForegroundProcess() {
+  uint process;
+  GetWindowThreadProcessId(GetForegroundWindow(), out process);
+  return (int)process;
+}
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string className, string title);
 [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 '@
@@ -63,7 +79,7 @@ $form.Text = $Title
 $form.Icon = $icon
 $form.Font = New-Object Drawing.Font 'Segoe UI', 9
 $form.BackColor = [Drawing.Color]::White
-$form.ClientSize = New-Object Drawing.Size (Px 480), (Px 356)
+$form.ClientSize = New-Object Drawing.Size (Px 480), (Px 396)
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -84,12 +100,21 @@ $noticeBox.BackColor = [Drawing.Color]::FromArgb(245, 243, 255)
 $noticeBox.Padding = New-Object Windows.Forms.Padding (Px 8)
 $noticeBox.Visible = $false
 
-$openButton = New-Button 'Open' 20 230 100 { Invoke-Open }
-$tryButton = New-Button 'Try a fix...' 130 230 160 { Show-Versions }
-$latestButton = New-Button 'Back to latest' 300 230 160 { Send-Command @{ cmd = 'switch'; branch = $script:baseBranch } }
-$botsButton = New-Button 'Copy my bots into Peeps Dev' 20 270 270 { Send-Command @{ cmd = 'copyBots' } }
-$logButton = New-Button 'Show details' 300 270 160 { Show-Details }
-$footer = New-Label 20 314 440 34 8.5
+# one line below the notice: how it closed last time, or the update that is waiting
+$lastText = New-Label 20 230 440 32 9
+$lastText.ForeColor = $grey
+$updateText = New-Label 20 226 226 36 9
+$updateText.TextAlign = 'MiddleLeft'
+$nowButton = New-Button 'Restart now' 252 228 110 { Send-Command @{ cmd = 'restartNow' } }
+$laterButton = New-Button 'Later' 370 228 90 { Send-Command @{ cmd = 'later' } }
+$updateText.Visible = $nowButton.Visible = $laterButton.Visible = $false
+
+$openButton = New-Button 'Open' 20 270 100 { Invoke-Open }
+$tryButton = New-Button 'Try a fix...' 130 270 160 { Show-Versions }
+$latestButton = New-Button 'Back to latest' 300 270 160 { Send-Command @{ cmd = 'switch'; branch = $script:baseBranch } }
+$botsButton = New-Button 'Copy my bots into Peeps Dev' 20 310 270 { Send-Command @{ cmd = 'copyBots' } }
+$logButton = New-Button 'Show details' 300 310 160 { Show-Details }
+$footer = New-Label 20 354 440 34 8.5
 $footer.ForeColor = $grey
 $footer.Text = "Updates itself while it is open. Closing this window, or the app, stops Peeps Dev. Your normal Peeps is never touched."
 
@@ -108,6 +133,11 @@ $statusStamp = [DateTime]::MinValue
 $seenNotice = 0
 $seenVersions = 0
 $seenPhase = ''
+$seenUpdate = ''
+$lastUsed = [DateTime]::UtcNow
+$lastReport = [DateTime]::MinValue
+$wasUsing = $false
+$reopenMinimized = $false
 $wantsVersions = $false
 $minimizedOnce = $false
 $closing = $false
@@ -159,6 +189,27 @@ function Send-Command($command) {
     $engine.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
     $engine.StandardInput.BaseStream.Flush()
   } catch { }
+}
+
+# says how long the app's window has not been used: no key or mouse while it is in front, and the
+# moment it stops being in front counts as use. the engine never restarts an app that is in use
+function Send-Activity {
+  $using = [bool]($status -and $status.windowPid -and [PeepsDev.Native]::ForegroundProcess() -eq $status.windowPid)
+  $now = [DateTime]::UtcNow
+  if ($using) {
+    $used = $now.AddMilliseconds(-[double][PeepsDev.Native]::IdleMs())
+    if ($used -gt $lastUsed) { $script:lastUsed = $used }
+  } elseif ($wasUsing) { $script:lastUsed = $now }
+  $script:wasUsing = $using
+  if (($now - $lastReport).TotalSeconds -lt 2) { return }
+  $script:lastReport = $now
+  Send-Command @{ cmd = 'activity'; unusedMs = [long]($now - $lastUsed).TotalMilliseconds }
+}
+
+function Get-AppWindow {
+  if (-not $status -or -not $status.windowPid) { return [IntPtr]::Zero }
+  $process = Get-Process -Id $status.windowPid -ErrorAction SilentlyContinue
+  if ($process) { $process.MainWindowHandle } else { [IntPtr]::Zero }
 }
 
 function Invoke-Open {
@@ -275,6 +326,22 @@ function Update-Window {
       $noticeBox.Visible = $true
     }
   }
+  $update = if ($status -and $status.phase -eq 'running' -and -not $closing -and -not $stuck) { $status.update } else { '' }
+  if ($update) {
+    $updateText.Text = if ($update -eq 'restarting') { 'Restarting with the new version...' }
+      elseif ($update -eq 'countdown') {
+        $left = [Math]::Max(0, [Math]::Ceiling(($status.restartAt - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000))
+        "Restarting for an update in $left seconds."
+      }
+      elseif ($status.working) { 'A new version is ready. Restarting now stops what is running.' }
+      else { 'A new version is ready.' }
+    $laterButton.Text = if ($update -eq 'countdown') { 'Cancel' } else { 'Later' }
+    $nowButton.Enabled = $update -ne 'restarting'
+    $laterButton.Enabled = $update -in 'ready', 'countdown'
+  }
+  if ($updateText.Visible -ne [bool]$update) { $updateText.Visible = $nowButton.Visible = $laterButton.Visible = [bool]$update }
+  $lastLine = if ($status -and $status.lastTime -and -not $update) { $status.lastTime } else { '' }
+  if ($lastText.Text -ne $lastLine) { $lastText.Text = $lastLine }
   if ($closing) { $head = 'Closing'; $busy = $true; $step = '' }
   if ($stuck) {
     $noticeBox.Text = $stuck
@@ -287,6 +354,8 @@ function Update-Window {
   $running = -not $closing -and $status -and $status.phase -eq 'running' -and -not $stuck
   $down = -not $closing -and ($stuck -or ($status -and $status.phase -eq 'failed'))
   $openButton.Enabled = [bool]($running -or $down)
+  $openText = if ($down) { 'Open again' } else { 'Open' }
+  if ($openButton.Text -ne $openText) { $openButton.Text = $openText }
   $tryButton.Enabled = [bool]($running -and -not $wantsVersions)
   $latestButton.Enabled = [bool](($running -or $down) -and -not $stuck -and $status -and -not $status.latest)
   $botsButton.Enabled = [bool]($running -and $status.canCopyBots)
@@ -302,7 +371,7 @@ $timer.Add_Tick({
         if ($code -eq 0) { Start-Engine }
         else {
           Write-TextFile (Join-Path $LogFolder 'engine.log') $engineErrors.Result
-          $script:stuck = 'Could not download the tools. Check your internet connection, then press "Open" to try again.'
+          $script:stuck = 'Could not download the tools. Check your internet connection, then press "Open again".'
         }
       }
       if (Test-Path $StatusFile) {
@@ -319,9 +388,32 @@ $timer.Add_Tick({
         }
         if ($status.phase -ne $seenPhase) {
           $script:seenPhase = $status.phase
+          if ($status.phase -eq 'failed') {
+            # it may sit minimized, and "the app is gone" must not be a secret
+            $form.WindowState = 'Normal'
+            $form.Activate()
+          }
           if ($status.phase -eq 'running' -and -not $minimizedOnce) {
             $script:minimizedOnce = $true
             $form.WindowState = 'Minimized'
+          }
+        }
+        if ($status.update -ne $seenUpdate) {
+          if ($status.update -eq 'countdown') {
+            Show-Balloon 'Peeps Dev restarts in 30 seconds to update. Open the launcher window or use the app to stop it.' $false
+          }
+          if ($status.update -in 'countdown', 'restarting') {
+            $window = Get-AppWindow
+            if ($window -ne [IntPtr]::Zero) { $script:reopenMinimized = [PeepsDev.Native]::IsIconic($window) }
+          } elseif ($status.update) { $script:reopenMinimized = $false }
+          $script:seenUpdate = $status.update
+        }
+        if ($reopenMinimized -and $status.phase -eq 'running' -and $status.update -eq '') {
+          $window = Get-AppWindow
+          if ($window -ne [IntPtr]::Zero) {
+            $script:reopenMinimized = $false
+            # 7: minimized, without taking the keyboard from whatever is in front
+            [void][PeepsDev.Native]::ShowWindow($window, 7)
           }
         }
         if ($status.versionsId -gt $seenVersions) {
@@ -336,14 +428,17 @@ $timer.Add_Tick({
       }
       if ($engine -and $engine.HasExited) {
         $clean = $closing -or ($status -and $status.phase -eq 'closed')
+        $code = $engine.ExitCode
         $script:engine = $null
         # whatever the engine could not close itself
         Stop-PeepsDevProcesses $Root
         if ($clean) { $script:done = $true; $form.Close(); return }
-        [IO.File]::AppendAllText((Join-Path $LogFolder 'engine.log'), [string]$engineErrors.Result)
+        [IO.File]::AppendAllText((Join-Path $LogFolder 'engine.log'), "$($engineErrors.Result)`r`nthe engine stopped, exit code $code`r`n")
         $script:wantsVersions = $false
         $tryButton.Text = 'Try a fix...'
-        $script:stuck = 'Peeps Dev stopped unexpectedly. Press "Open" to start it again.'
+        $script:stuck = "Peeps Dev's helper program stopped unexpectedly (exit code $code), so the app was closed. Press `"Open again`" to start it."
+        $form.WindowState = 'Normal'
+        $form.Activate()
       }
       if ($closing -and ((-not $engine -and -not $getTools) -or [DateTime]::Now -gt $closeBy)) {
         if ($engine) { & { $ErrorActionPreference = 'SilentlyContinue'; $engine.Kill() } }
@@ -353,6 +448,7 @@ $timer.Add_Tick({
         $form.Close()
         return
       }
+      Send-Activity
       Update-Window
     } catch {
       [IO.File]::AppendAllText((Join-Path $LogFolder 'launcher.log'), "$([DateTime]::Now) $($_ | Out-String)`r`n")
@@ -363,7 +459,7 @@ $form.Add_FormClosing({
     param($sender, $event)
     if ($script:done) { return }
     # never hold up a shutdown or sign-out. the engine sees this window go and stops by itself
-    if ($event.CloseReason -eq 'WindowsShutDown') { return }
+    if ($event.CloseReason -eq 'WindowsShutDown') { Send-Command @{ cmd = 'quit'; why = 'windows' }; return }
     # the engine closes the app first. the timer closes this window once it has
     $event.Cancel = $true
     if ($script:closing) { return }

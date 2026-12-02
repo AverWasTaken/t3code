@@ -14,8 +14,17 @@ import * as NodeUtil from "node:util";
 import { App, VersionError } from "./app.ts";
 import { copyBots } from "./bots.ts";
 import { classifyUpdate } from "./classify.ts";
-import { VERSION_FILE } from "./devBrand.ts";
+import { BADGE_FILE, VERSION_FILE } from "./devBrand.ts";
 import { BrandError, Git } from "./git.ts";
+import {
+  archiveLogs,
+  exitCodeText,
+  History,
+  lastTimeText,
+  trimLiveLogs,
+  type Why,
+} from "./history.ts";
+import { anythingWorking, COUNTDOWN_MS, nextStep, serveBar, type BarAction } from "./restart.ts";
 import { CommandError, killActive, run, sleep, type Env } from "./run.ts";
 import { ago, fetchPullRequests, versionList, type Version } from "./versions.ts";
 
@@ -27,6 +36,9 @@ const REPOSITORY = process.env.PEEPS_DEV_REPOSITORY || "AverWasTaken/t3code";
 const REPO_URL = process.env.PEEPS_DEV_REPO_URL || `https://github.com/${REPOSITORY}.git`;
 const BASE_BRANCH = process.env.PEEPS_DEV_BRANCH || "peeps";
 const CHECK_EVERY_MS = Number(process.env.PEEPS_DEV_CHECK_MS) || 40_000;
+/** How long nobody must have used the app before an update may restart it. */
+const IDLE_MS = Number(process.env.PEEPS_DEV_IDLE_MS) || 5 * 60_000;
+const LATER_MS = 60 * 60_000;
 const HOME_DIR = process.env.PEEPS_DEV_HOME || NodePath.join(NodeOS.homedir(), ".peeps-dev");
 const REAL_HOME = process.env.PEEPS_DEV_REAL_HOME || NodePath.join(NodeOS.homedir(), ".peeps");
 const HOME_MARKER = ".created-by-peeps-dev";
@@ -40,6 +52,15 @@ const LOG_FILE = at("logs/engine.log");
 for (const dir of ["state", "logs", "cache", "temp", "tools"]) {
   NodeFS.mkdirSync(at(dir), { recursive: true });
 }
+
+// nothing about logs may stop a start
+let archivedTo: string | undefined;
+try {
+  archivedTo = archiveLogs(at("logs"));
+} catch {
+  // the old ones stay where they are
+}
+const history = new History(at("state/history.json"));
 
 function log(text: string) {
   NodeFS.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${text}\n`);
@@ -92,6 +113,12 @@ const status = {
   versionsId: 0,
   windowPid: 0,
   canCopyBots: false,
+  /** An update that needs a restart: "" | "ready" | "later" | "countdown" | "restarting" */
+  update: "",
+  restartAt: 0,
+  /** A bot, thread or terminal in the app is busy, so restarting now would stop it. */
+  working: false,
+  lastTime: "",
   updatedAt: 0,
 };
 
@@ -107,7 +134,7 @@ function notice(text: string, level: "info" | "problem" = "info", popup = false)
 
 function phase(next: Phase, headline: string, step = 0, steps = 0) {
   log(`${next}: ${headline}`);
-  show({ phase: next, headline, step, steps });
+  show({ phase: next, headline, step, steps, windowPid: app.windowPid ?? 0 });
 }
 
 // ---- settings and tools
@@ -163,13 +190,14 @@ function toolEnv(): Env {
   };
 }
 
+const badgeScript = NodeFS.readFileSync(NodePath.join(LAUNCHER_DIR, "web/badge.js"), "utf8");
 const git = new Git({
   git: tools.git,
   node: process.execPath,
   repoUrl: REPO_URL,
   appDir: APP_DIR,
   tempDir: at("temp"),
-  badgeScript: NodeFS.readFileSync(NodePath.join(LAUNCHER_DIR, "web/badge.js"), "utf8"),
+  badgeScript,
   env: baseEnv(),
 });
 
@@ -180,6 +208,7 @@ const app = new App({
   node: () => node,
   toolEnv,
   userEnv: baseEnv(),
+  log,
   onExit: (code) => enqueue(() => windowClosed(code)),
   onStep: (step) => {
     if (status.phase === "setup") {
@@ -292,7 +321,7 @@ async function showVersion(build: string) {
   const label = `Peeps Dev · ${settings.branch} ${short}`;
   const file = NodePath.join(APP_DIR, VERSION_FILE);
   NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
-  writeJson(file, { label, branch: settings.branch, commit: source });
+  writeJson(file, { label, branch: settings.branch, commit: source, bar: bar?.url });
   show({
     ...{ branch: settings.branch, latest: settings.branch === BASE_BRANCH, title: settings.title },
     ...{ label, commit: short, subject, changed: ago(date) },
@@ -309,10 +338,15 @@ function plainProblem(cause: unknown): string {
  * Moves the app folder to a branch commit and makes the running app follow. Anything that goes
  * wrong puts the version that worked back. Returns true when the app is on the new version.
  */
-async function moveTo(source: string, options: { asked: boolean }): Promise<boolean> {
+async function moveTo(
+  source: string,
+  options: { asked: boolean; mayRestart?: () => Promise<boolean> },
+): Promise<boolean> {
   const changes = await git.localChanges();
   if (changes !== undefined) {
     log(`local changes:\n${changes}`);
+    lastChanges = changes;
+    forgetUpdate();
     notice(
       "Files in the Peeps Dev folder were changed by hand, so updates are paused. Nothing was overwritten.",
       "problem",
@@ -331,6 +365,7 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
   }
   if (build === before && app.running) {
     await showVersion(build);
+    forgetUpdate();
     return true;
   }
   const files = await git.changedFiles(before, build);
@@ -354,18 +389,25 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
         options.asked,
       );
     }
+    forgetUpdate();
     return true;
   }
 
   const wasRunning = app.running;
   if (wasRunning) {
     if (!options.asked) {
-      notice("A new version is ready. Peeps Dev restarts in 10 seconds.", "info", true);
-      await sleep(10_000);
-      if (quitting || !app.running) return false;
+      if (!options.mayRestart) {
+        holdUpdate(source);
+        return false;
+      }
+      if (!(await options.mayRestart()) || quitting || !app.running) return false;
     }
+    forgetUpdate("restarting");
     phase("updating", "Restarting with the new version");
+    history.closed(options.asked ? "switch" : "update");
     await app.stop();
+  } else {
+    phase("updating", "Getting the newest version");
   }
   try {
     await git.checkout(build);
@@ -376,7 +418,7 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
     }
     phase("starting", "Opening Peeps Dev");
     await app.start(build, files);
-    phase("running", "Running");
+    opened();
     return true;
   } catch (cause) {
     log(`new version failed: ${cause instanceof Error ? cause.stack : String(cause)}`);
@@ -398,6 +440,7 @@ const RETRY_AFTER_MS = 10 * 60_000;
 const retryAt = new Map<string, number>();
 
 function rejected(source: string, cause: unknown, asked: boolean): boolean {
+  forgetUpdate();
   const broken = cause instanceof VersionError || cause instanceof BrandError;
   const what = asked ? "That version" : "The newest update";
   const why = plainProblem(cause);
@@ -424,7 +467,173 @@ async function startApp(build: string) {
   await showVersion(build);
   phase("starting", "Opening Peeps Dev");
   await app.start(build);
+  opened();
+}
+
+function opened() {
+  // an app that has just opened counts as used, so it is not restarted the next moment
+  lastUsedAt = Date.now();
+  history.opened(status.label);
+  showLastTime();
+  show({ update: "" });
   phase("running", "Running");
+}
+
+function showLastTime() {
+  const closed = history.lastClose;
+  if (closed) show({ lastTime: lastTimeText(closed) });
+}
+
+// ---- an update that needs a restart waits until nobody is using the app
+
+interface HeldUpdate {
+  source: string;
+  laterUntil: number;
+  countdownEnds: number | undefined;
+}
+let held: HeldUpdate | undefined;
+/** Versions a restart was already tried for. A second try is only made when a person asks. */
+const restartTried = new Set<string>();
+let bar: Awaited<ReturnType<typeof serveBar>> | undefined;
+let lastUsedAt = 0;
+let reportedAt = 0;
+let terminalsBusyUntil = 0;
+
+function holdUpdate(source: string) {
+  if (held) {
+    held.source = source;
+    return;
+  }
+  log(`${source.slice(0, 10)} needs a restart, waiting for a good moment`);
+  held = { source, laterUntil: 0, countdownEnds: undefined };
+  show({ update: "ready", restartAt: 0 });
+}
+
+function forgetUpdate(update: "" | "restarting" = "") {
+  held = undefined;
+  if (status.update !== update) show({ update, restartAt: 0 });
+}
+
+// the launcher window reports every few seconds. no report means nobody knows, so: in use
+const unusedMs = () =>
+  Date.now() - reportedAt > 15_000 ? undefined : Math.max(0, Date.now() - lastUsedAt);
+
+function isWorking(): boolean | undefined {
+  if (Date.now() < terminalsBusyUntil) return true;
+  return anythingWorking(NodePath.join(HOME_DIR, "userdata/statev2.sqlite"));
+}
+
+function stepFor(update: HeldUpdate, working: boolean | undefined) {
+  return nextStep({
+    ...{ now: Date.now(), unusedMs: unusedMs(), working, idleMs: IDLE_MS },
+    ...{ laterUntil: update.laterUntil, countdownEnds: update.countdownEnds },
+    mayRestartItself: !restartTried.has(update.source),
+  });
+}
+
+/** Looking at every program on the PC takes a second, so only when the rest says yes. */
+async function terminalsQuiet(): Promise<boolean> {
+  let busy = true;
+  try {
+    const script = NodePath.join(LAUNCHER_DIR, "terminals.ps1");
+    const out = await run(
+      "powershell.exe",
+      [
+        ...["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", script],
+        ...["-Window", String(app.windowPid ?? 0)],
+      ],
+      { cwd: ROOT, env: baseEnv(), timeoutMs: 20_000, label: "looking at terminals" },
+    );
+    busy = out.trim() !== "0";
+  } catch (cause) {
+    log(`terminals: ${plainProblem(cause)}`);
+  }
+  if (busy) terminalsBusyUntil = Date.now() + 60_000;
+  return !busy;
+}
+
+let watching = false;
+let lastWatch = 0;
+async function watchHeldUpdate() {
+  const gap = Date.now() - lastWatch;
+  lastWatch = Date.now();
+  // after sleep the countdown starts over: nobody has seen the first one
+  if (held && gap > 10_000) held.countdownEnds = undefined;
+  if (!held || watching || quitting || !app.running || status.phase !== "running") return;
+  watching = true;
+  try {
+    const update = held;
+    const working = isWorking();
+    let step = stepFor(update, working);
+    if (step === "countdown" && update.countdownEnds === undefined) {
+      if (await terminalsQuiet()) {
+        if (held !== update || stepFor(update, isWorking()) !== "countdown") return;
+        update.countdownEnds = Date.now() + COUNTDOWN_MS;
+        log("nobody is using the app, restarting in 30 seconds");
+      } else step = "bar";
+    }
+    if (held !== update) return;
+    if (step === "bar" || step === "later") {
+      if (update.countdownEnds !== undefined) log("the app is in use again, not restarting");
+      update.countdownEnds = undefined;
+    }
+    const next = step === "bar" ? "ready" : step === "later" ? "later" : "countdown";
+    const restartAt = update.countdownEnds ?? 0;
+    const busy = isWorking() === true;
+    if (status.update !== next || status.restartAt !== restartAt || status.working !== busy) {
+      show({ update: next, restartAt, working: busy });
+    }
+    if (step === "restart") {
+      await enqueue(() =>
+        restartFor(update, async () => {
+          const still = held === update && stepFor(update, isWorking()) === "restart";
+          return still && (await terminalsQuiet()) && stepFor(update, isWorking()) === "restart";
+        }),
+      );
+    }
+  } finally {
+    watching = false;
+  }
+}
+
+async function restartFor(update: HeldUpdate, mayRestart: () => Promise<boolean>) {
+  if (held !== update || !app.running) return;
+  const { source } = update;
+  let done = false;
+  try {
+    done = await moveTo(source, {
+      asked: false,
+      mayRestart: async () => {
+        if (!(await mayRestart())) return false;
+        restartTried.add(source);
+        return true;
+      },
+    });
+  } catch (cause) {
+    restartTried.add(source);
+    throw cause;
+  }
+  if (done) await sayUpdated(source);
+  else update.countdownEnds = undefined;
+}
+
+async function sayUpdated(source: string) {
+  const { subject } = await git.describe(source);
+  notice(`Updated: ${subject}`);
+}
+
+function barPressed(action: BarAction) {
+  const update = held;
+  if (!update) return;
+  log(`new version: ${action}`);
+  if (action === "now") {
+    show({ update: "restarting", restartAt: 0 });
+    void enqueue(() => restartFor(update, async () => true));
+    return;
+  }
+  update.laterUntil = Date.now() + LATER_MS;
+  update.countdownEnds = undefined;
+  show({ update: "later", restartAt: 0 });
 }
 
 // ---- keeping up with the branch
@@ -443,6 +652,8 @@ async function checkForUpdates() {
     offline = true;
     return;
   }
+  // it closed by itself or could not open. opening it is up to the person
+  if (!app.running) return;
   const target = await git.remoteCommit(settings.branch);
   if (target === undefined) {
     if (pausedFor !== settings.branch) {
@@ -457,18 +668,17 @@ async function checkForUpdates() {
   const head = await git.head();
   const current = head && (await git.sourceOf(head));
   if (target === current) {
+    forgetUpdate();
     await saveLauncher();
     return;
   }
   if (settings.bad.includes(target) || (retryAt.get(target) ?? 0) > Date.now()) return;
+  if (held?.source === target) return;
   // someone who edits the folder gets one clear message, not one every 40 seconds
   const changes = await git.localChanges();
   if (changes !== undefined && lastChanges === changes) return;
   lastChanges = changes;
-  if (await moveTo(target, { asked: false })) {
-    const { subject } = await git.describe(target);
-    notice(`Updated: ${subject}`, "info", false);
-  }
+  if (await moveTo(target, { asked: false })) await sayUpdated(target);
   await saveLauncher();
 }
 let lastChanges: string | undefined;
@@ -598,25 +808,39 @@ async function openAgain() {
 async function startFailed(cause: unknown) {
   log(`start failed: ${cause instanceof Error ? cause.stack : String(cause)}`);
   await app.stop();
+  forgetUpdate();
+  history.closed("could-not-open");
   phase("failed", "Peeps Dev could not open");
-  notice(`It could not open (${plainProblem(cause)}). Press "Open" to try again.`, "problem", true);
+  notice(
+    `It could not open (${plainProblem(cause)}). Press "Open again" to try again.`,
+    "problem",
+    true,
+  );
 }
 
 async function windowClosed(code: number | null) {
   if (quitting) return;
+  history.closed(code === 0 ? "normal" : "app-exited", code);
   await app.stop();
+  forgetUpdate();
   if (code === 0) {
-    await quit();
+    await quit("normal");
     return;
   }
+  showLastTime();
   phase("failed", "Peeps Dev closed by itself");
-  notice('The app closed unexpectedly. Press "Open" to start it again.', "problem", true);
+  notice(
+    `The app closed unexpectedly (${exitCodeText(code)}). Press "Open again" to start it. Nothing starts it again by itself.`,
+    "problem",
+    true,
+  );
 }
 
 let quitting = false;
-async function quit() {
+async function quit(why: Why) {
   if (quitting) return;
   quitting = true;
+  history.closed(why);
   phase("stopped", "Closing");
   await git.settled();
   await killActive();
@@ -674,6 +898,15 @@ async function setUp() {
     head = build;
   }
   if (head === undefined) throw new Error("the Peeps folder is empty");
+  if (!firstRun && onBuild) {
+    await updateBeforeOpening(head);
+    if (quitting) return;
+    head = (await git.head()) ?? head;
+  }
+  if (app.running) {
+    await git.tidy();
+    return;
+  }
   const key = await installKey(head);
   if (!isInstalled(key)) {
     phase("setup", "Installing the parts it needs (a few minutes, only this once)", 2, 5);
@@ -687,9 +920,33 @@ async function setUp() {
     5,
   );
   await app.start(head);
-  phase("running", "Running");
+  opened();
   await saveLauncher();
   await git.tidy();
+}
+
+/** Opening an old version and restarting it a minute later looks like a crash, so update first. */
+async function updateBeforeOpening(head: string) {
+  phase("starting", "Looking for a new version");
+  try {
+    await git.fetch(20_000);
+    offline = false;
+  } catch (cause) {
+    log(`fetch: ${plainProblem(cause)}`);
+    offline = true;
+    return;
+  }
+  await saveLauncher();
+  const target = await git.remoteCommit(settings.branch);
+  if (target === undefined) return;
+  if (settings.bad.includes(target) || (retryAt.get(target) ?? 0) > Date.now()) return;
+  if (target === (await git.sourceOf(head))) {
+    // the same version, but a newer launcher may put a newer badge in it
+    const badge = await git.readFile(head, BADGE_FILE).catch(() => badgeScript);
+    if (badge === badgeScript || (await git.localChanges()) !== undefined) return;
+  }
+  lastChanges = await git.localChanges();
+  if (await moveTo(target, { asked: false })) await sayUpdated(target);
 }
 
 // one thing at a time: an update never overlaps a switch, a copy or a close
@@ -711,17 +968,24 @@ function enqueue(job: () => Promise<void>): Promise<void> {
 }
 
 function command(line: string) {
-  let message: { cmd?: string; branch?: string };
+  let message: { cmd?: string; branch?: string; why?: string; unusedMs?: number };
   try {
     message = JSON.parse(line);
   } catch {
     return;
   }
-  log(`command ${line}`);
   const { cmd, branch } = message;
-  if (cmd === "quit") void quit();
+  if (cmd === "activity") {
+    reportedAt = Date.now();
+    lastUsedAt = Math.max(lastUsedAt, reportedAt - Math.max(0, Number(message.unusedMs) || 0));
+    return;
+  }
+  log(`command ${line}`);
+  if (cmd === "quit") void quit(message.why === "windows" ? "windows" : "normal");
   else if (cmd === "open") void enqueue(openAgain);
   else if (cmd === "versions") void enqueue(listVersions);
+  else if (cmd === "restartNow") barPressed("now");
+  else if (cmd === "later") barPressed("later");
   else if (cmd === "copyBots") void enqueue(copyMyBots);
   else if (cmd === "check") void enqueue(checkForUpdates);
   else if (cmd === "switch" && branch) void enqueue(() => switchTo(branch));
@@ -729,11 +993,25 @@ function command(line: string) {
 
 NodeReadline.createInterface({ input: process.stdin })
   .on("line", command)
-  .on("close", () => void quit());
-process.on("SIGTERM", () => void quit());
-process.on("SIGINT", () => void quit());
+  .on("close", () => void quit("launcher-stopped"));
+process.on("SIGTERM", () => void quit("normal"));
+process.on("SIGINT", () => void quit("normal"));
 
-NodeFS.writeFileSync(LOG_FILE, "");
+history.noticeLostRun(Date.now() - NodeOS.uptime() * 1_000);
+showLastTime();
+log(`start. ${status.lastTime} earlier logs: ${archivedTo ?? "none"}`);
+try {
+  bar = await serveBar(
+    () => ({
+      mode: status.update === "later" ? "" : (status.update as "" | "ready"),
+      restartAt: status.restartAt,
+      working: status.working,
+    }),
+    barPressed,
+  );
+} catch (cause) {
+  log(`no bar in the app: ${String(cause)}`);
+}
 status.canCopyBots = NodeFS.existsSync(NodePath.join(REAL_HOME, "bots"));
 phase("setup", "Starting up");
 await sweep();
@@ -754,3 +1032,11 @@ setInterval(() => {
     checking = false;
   });
 }, CHECK_EVERY_MS);
+setInterval(() => void watchHeldUpdate(), 1_000);
+setInterval(() => {
+  try {
+    trimLiveLogs(at("logs"));
+  } catch {
+    // a log that is being moved. there is always the next minute
+  }
+}, 60_000);

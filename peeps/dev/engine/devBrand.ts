@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 
 export const BADGE_DIR = "apps/web/public/peeps-dev";
 export const VERSION_FILE = `${BADGE_DIR}/version.json`;
-const BADGE_FILE = `${BADGE_DIR}/badge.js`;
+export const BADGE_FILE = `${BADGE_DIR}/badge.js`;
 const INDEX_HTML = "apps/web/index.html";
 const BADGE_TAG = '    <script src="/peeps-dev/badge.js" defer></script>\n  </head>';
 
