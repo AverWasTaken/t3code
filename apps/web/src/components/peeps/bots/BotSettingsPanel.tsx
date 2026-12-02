@@ -135,6 +135,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
         />
         <p className="text-xs text-muted-foreground">{m(BOT_SETTINGS_COPY.soulHint)}</p>
       </div>
+      <BotInstructionsUpdate bot={bot} />
       <div className="space-y-1.5">
         <Label>{m(BOT_SETTINGS_COPY.folder)}</Label>
         <p className="break-all font-mono text-xs text-muted-foreground">{bot.workspaceRoot}</p>
@@ -153,7 +154,6 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
           {m(BOT_SETTINGS_COPY.openFolder)}
         </Button>
       </div>
-      <BotInstructionsUpdate bot={bot} />
       <RemoveBotSection bot={bot} />
       {error === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">

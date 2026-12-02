@@ -62,7 +62,7 @@ it("switches both choices and says what each means", async () => {
   await using screen = await render(<PeepsSettings />);
   const keep = screen.getByRole("switch", { name: "Keep running when I close the window" });
   await expect.element(keep).not.toBeChecked();
-  await expect.element(screen.getByText(/asks the first time/)).toBeVisible();
+  await expect.element(screen.getByText(/Not chosen yet/)).toBeVisible();
   await userEvent.click(keep);
   await expect.element(keep).toBeChecked();
   expect(fake.get().close).toBe("keep");

@@ -5,6 +5,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { RuntimeMode, ThreadId } from "@t3tools/contracts";
 import { msg, useLocale, useMessages, type Msg } from "gt-react";
 import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -198,23 +199,24 @@ export function BotReminderField({
   const canSave = connected && canOperate && model !== null && !busy;
   // Only after a try to save: an empty or half-typed field is not a mistake yet.
   const [tried, setTried] = useState(false);
-  const textProblem =
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const problem =
     !tried || reading.kind === "ok"
       ? null
       : reading.kind === "empty"
         ? REMINDER_COPY.empty
         : reading.text;
+  const inCron = reading.kind === "problem" && cron.trim() !== "";
+  const textProblem = inCron ? null : problem;
+  const cronProblem = inCron ? problem : null;
 
   const save = async () => {
     if (!canSave || model === null) return;
     if (reading.kind !== "ok" || !zoneOk) {
       setTried(reading.kind !== "ok");
-      const field =
-        reading.kind === "empty" || (reading.kind === "problem" && cron.trim() === "")
-          ? "text"
-          : reading.kind === "problem"
-            ? "cron"
-            : "zone";
+      const field = inCron ? "cron" : reading.kind === "ok" ? "zone" : "text";
+      // A field in a folded section cannot take the focus.
+      if (field !== "text") flushSync(() => setAdvancedOpen(true));
       if (field === "zone") setError(m(REMINDER_COPY.badZone));
       document.getElementById(`${ids}-${field}`)?.focus();
       return;
@@ -271,6 +273,7 @@ export function BotReminderField({
           aria-describedby={`${ids}-reading`}
           onChange={(event) => {
             setText(event.target.value);
+            setTried(false);
             setError(null);
           }}
           onKeyDown={(event) => {
@@ -282,10 +285,8 @@ export function BotReminderField({
       </div>
       <div id={`${ids}-reading`} aria-live="polite">
         {textProblem !== null ? (
-          <p role="alert" className="text-xs text-destructive-foreground">
-            {m(textProblem)}
-          </p>
-        ) : reading.kind === "problem" ? (
+          <p className="text-xs text-destructive-foreground">{m(textProblem)}</p>
+        ) : cronProblem === null && reading.kind === "problem" ? (
           <p className="text-xs text-muted-foreground">{m(reading.text)}</p>
         ) : reading.kind === "ok" ? (
           <ReadingCard
@@ -313,7 +314,11 @@ export function BotReminderField({
       <Button size="sm" disabled={!canSave} onClick={() => void save()}>
         {busy ? m(REMINDER_COPY.saving) : m(REMINDER_COPY.save)}
       </Button>
-      <BotAdvanced label={m(REMINDER_COPY.advanced)}>
+      <BotAdvanced
+        label={m(REMINDER_COPY.advanced)}
+        open={advancedOpen}
+        onOpenChange={setAdvancedOpen}
+      >
         <div className="space-y-1.5">
           <Label htmlFor={`${ids}-zone`}>{m(REMINDER_COPY.zone)}</Label>
           <Input
@@ -343,8 +348,22 @@ export function BotReminderField({
             value={cron}
             spellCheck={false}
             placeholder="0 9 * * 1-5"
-            onChange={(event) => setCron(event.target.value)}
+            aria-invalid={cronProblem !== null}
+            aria-describedby={cronProblem === null ? undefined : `${ids}-cron-problem`}
+            onChange={(event) => {
+              setCron(event.target.value);
+              setTried(false);
+            }}
           />
+          {cronProblem === null ? null : (
+            <p
+              id={`${ids}-cron-problem`}
+              role="alert"
+              className="text-xs text-destructive-foreground"
+            >
+              {m(cronProblem)}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             {m(REMINDER_COPY.cronHint)} {m(REMINDER_COPY.lateHint)}
           </p>

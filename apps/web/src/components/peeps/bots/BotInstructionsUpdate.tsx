@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Label } from "~/components/ui/label";
+import { toastManager } from "~/components/ui/toast";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import {
@@ -29,7 +30,7 @@ import { writeBotFile } from "./createBot";
 const COPY = {
   label: msg("Instructions"),
   offer: (name: string) =>
-    msg`Peeps has newer instructions for its bots. ${{ name }} still uses the ones it was made with.`,
+    msg`Peeps has newer instructions for its bots. ${{ name }}'s don't have everything in them.`,
   review: msg("See what changes"),
   title: (name: string) => msg`Update ${{ name }}'s instructions`,
   intro: msg("This changes AGENTS.md in the bot's folder. Anything you wrote stays as it is."),
@@ -40,7 +41,8 @@ const COPY = {
   after: msg({ context: "text after the update" })`After`,
   start: msg("Opening part"),
   kept: (headings: string) => msg`Left as you wrote it: ${{ headings }}`,
-  next: msg("The bot reads them when its next session starts. A new chat uses them right away."),
+  next: msg("A new chat uses them right away. Your current chat may use them later."),
+  done: msg("Instructions updated"),
   update: msg("Update instructions"),
   updating: msg("Updating…"),
   cancel: msg("Cancel"),
@@ -93,8 +95,12 @@ export function BotInstructionsUpdate({ bot }: { readonly bot: PeepsBot }) {
     setError(null);
     const problem = await saveInstructions(bot, read.contents, update.contents);
     setBusy(false);
-    if (problem === null) setOpen(false);
-    else setError(m(problem));
+    if (problem !== null) {
+      setError(m(problem));
+      return;
+    }
+    setOpen(false);
+    toastManager.add({ type: "success", title: m(COPY.done) });
   };
 
   return (
@@ -128,15 +134,17 @@ export function BotInstructionsUpdate({ bot }: { readonly bot: PeepsBot }) {
                 </p>
               )}
               <p className="text-xs text-muted-foreground">{m(COPY.next)}</p>
-              {error === null ? null : (
-                <p role="alert" className="text-xs text-destructive-foreground">
-                  {error}
-                </p>
-              )}
             </div>
           </DialogPanel>
+          {error === null ? null : (
+            <p role="alert" className="px-6 pb-3 text-xs text-destructive-foreground">
+              {error}
+            </p>
+          )}
           <DialogFooter>
-            <DialogClose render={<Button variant="ghost" />}>{m(COPY.cancel)}</DialogClose>
+            <DialogClose render={<Button variant="ghost" disabled={busy} />}>
+              {m(COPY.cancel)}
+            </DialogClose>
             <Button disabled={busy} onClick={() => void save()}>
               {m(busy ? COPY.updating : COPY.update)}
             </Button>
@@ -147,6 +155,9 @@ export function BotInstructionsUpdate({ bot }: { readonly bot: PeepsBot }) {
   );
 }
 
+/** The title above already names the part. */
+const withoutHeading = (text: string) => text.replace(/^## .*\n+/, "");
+
 function Change({ change }: { readonly change: InstructionsChange }) {
   const m = useMessages();
   return (
@@ -156,10 +167,17 @@ function Change({ change }: { readonly change: InstructionsChange }) {
         <span className="text-xs font-normal text-muted-foreground">{m(COPY[change.kind])}</span>
       </h3>
       {change.before === null ? null : (
-        <Text label={change.after === null ? null : m(COPY.before)} text={change.before} struck />
+        <Text
+          label={change.after === null ? null : m(COPY.before)}
+          text={withoutHeading(change.before)}
+          removed={change.after === null}
+        />
       )}
       {change.after === null ? null : (
-        <Text label={change.before === null ? null : m(COPY.after)} text={change.after} />
+        <Text
+          label={change.before === null ? null : m(COPY.after)}
+          text={withoutHeading(change.after)}
+        />
       )}
     </section>
   );
@@ -168,17 +186,17 @@ function Change({ change }: { readonly change: InstructionsChange }) {
 function Text({
   label,
   text,
-  struck = false,
+  removed = false,
 }: {
   readonly label: string | null;
   readonly text: string;
-  readonly struck?: boolean;
+  readonly removed?: boolean;
 }) {
   return (
     <div className="space-y-1">
       {label === null ? null : <p className="text-xs text-muted-foreground">{label}</p>}
       <pre
-        className={`rounded-md border bg-muted/40 p-2 font-mono text-xs break-words whitespace-pre-wrap ${struck ? "text-muted-foreground" : ""}`}
+        className={`rounded-md border bg-muted/40 p-2 font-sans text-xs break-words whitespace-pre-wrap ${removed ? "text-muted-foreground line-through" : ""}`}
       >
         {text}
       </pre>

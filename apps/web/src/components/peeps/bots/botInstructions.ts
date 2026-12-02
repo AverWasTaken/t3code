@@ -105,7 +105,7 @@ export interface InstructionsUpdate {
 
 const NAME_LINE = /^You are (.+), a Peeps bot\./m;
 
-function splitSections(text: string): Section[] {
+function splitSections(text: string): Section[] | null {
   const sections: { heading: string | null; lines: string[] }[] = [{ heading: null, lines: [] }];
   let fenced = false;
   for (const line of text.split("\n")) {
@@ -115,6 +115,8 @@ function splitSections(text: string): Section[] {
     }
     sections.at(-1)!.lines.push(line);
   }
+  // Everything after a code block that never closes is code, so headings there mean nothing.
+  if (fenced) return null;
   return sections.map(({ heading, lines }) => ({ heading, text: lines.join("\n") }));
 }
 
@@ -152,8 +154,9 @@ const asWritten = (section: Section): Section => ({
  */
 export function planInstructionsUpdate(file: string): InstructionsUpdate | null {
   const mine = splitSections(file.replace(/\r\n/g, "\n"));
+  if (mine === null) return null;
   const name = NAME_LINE.exec(mine[0]!.text)?.[1] ?? "";
-  const shipped = SHIPPED_INSTRUCTIONS.map((text) => splitSections(text(name)));
+  const shipped = SHIPPED_INSTRUCTIONS.map((text) => splitSections(text(name)) ?? []);
   const base = baseOf(mine, shipped);
   if (base === null) return null;
   const current = shipped[shipped.length - 1]!;
@@ -210,9 +213,11 @@ export function planInstructionsUpdate(file: string): InstructionsUpdate | null 
     next.splice(at, 1);
   }
   if (changes.length === 0) return null;
+  const lines = file.split("\n").length - 1;
+  const crlf = file.split("\r\n").length - 1;
   const contents = next.map((section) => section.text).join("\n");
   return {
-    contents: file.includes("\r\n") ? contents.replace(/\n/g, "\r\n") : contents,
+    contents: 2 * crlf > lines ? contents.replace(/\n/g, "\r\n") : contents,
     changes,
     kept: kept.filter((heading) => heading !== ""),
   };

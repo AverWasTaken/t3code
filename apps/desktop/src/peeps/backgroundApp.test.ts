@@ -64,6 +64,7 @@ function setUp(
     destroyed = false;
     parent: unknown = null;
     focused = 0;
+    readonly contents = new Emitter();
     readonly mainFrame: { url: string };
     readonly webContents: any;
     constructor(url: string) {
@@ -74,6 +75,7 @@ function setUp(
         getType: () => "window",
         mainFrame: this.mainFrame,
         owner: this,
+        on: (event: string, listener: Listener) => this.contents.on(event, listener),
       };
     }
     isDestroyed = () => this.destroyed;
@@ -292,8 +294,9 @@ describe("closing the window the first time", () => {
     expect(first.destroyed).toBe(true);
     const splash = t.openWindow("data:text/html,splash");
     splash.close();
+    // Electron gives a window that a page opened no parent.
     const popup = t.openWindow();
-    popup.parent = second;
+    second.contents.emit("did-create-window", popup);
     popup.close();
     expect(t.dialogs).toEqual([]);
     second.close();
@@ -423,6 +426,50 @@ describe("the bundled server while hidden", () => {
     expect(t.ticks.size).toBe(0);
   });
 
+  it("takes away only the one window per restart, not one a shortcut opens next", () => {
+    const t = setUp({ saved: { close: "keep" } });
+    t.hide();
+    t.server.pid = 200;
+    const unasked = t.openWindow();
+    unasked.emit("ready-to-show");
+    expect(unasked.destroyed).toBe(true);
+    const shortcut = t.openWindow();
+    shortcut.emit("ready-to-show");
+    expect(shortcut.destroyed).toBe(false);
+  });
+
+  it("keeps a click that comes while an unasked window goes away", () => {
+    const t = setUp({ saved: { close: "keep" } });
+    t.hide();
+    t.tray.emit("click");
+    t.hide();
+    t.server.pid = 200;
+    const window = t.openWindow();
+    window.emit("ready-to-show");
+    expect(window.destroyed).toBe(false);
+  });
+
+  it("tells the owner about a server that keeps dying soon after it starts", () => {
+    const t = setUp({ saved: { close: "keep" } });
+    t.hide();
+    for (let round = 0; round < 5; round += 1) {
+      t.server.pid = null;
+      t.advance(HIDDEN_TICK_MS);
+      t.server.pid = 200 + round;
+      t.advance(HIDDEN_TICK_MS);
+    }
+    expect(t.tray.balloons).toHaveLength(1);
+  });
+
+  it("watches a server that happens to restart while the window closes", () => {
+    const t = setUp({ saved: { close: "keep" } });
+    t.hide();
+    t.openWindow().emit("show");
+    t.server.pid = null;
+    t.hide();
+    expect(t.tray.tooltip).toMatch(/Your bots stopped at/);
+  });
+
   it("leaves windows alone that open for another reason", () => {
     const t = setUp({ saved: { close: "keep" } });
     t.hide();
@@ -522,11 +569,14 @@ describe("the settings bridge", () => {
     const remote = t.openWindow("https://evil.example/app");
     const lookalike = t.openWindow("peeps://app.evil.example/");
     const popup = t.openWindow();
-    popup.parent = own;
+    own.contents.emit("did-create-window", popup);
+    const child = t.openWindow();
+    child.parent = own;
     const senders = [
       { sender: remote.webContents, senderFrame: remote.mainFrame },
       { sender: lookalike.webContents, senderFrame: lookalike.mainFrame },
       { sender: popup.webContents, senderFrame: popup.mainFrame },
+      { sender: child.webContents, senderFrame: child.mainFrame },
       // a frame inside the app's page, also one that claims the app's address
       { sender: own.webContents, senderFrame: { url: "https://evil.example/" } },
       { sender: own.webContents, senderFrame: { url: `${ORIGIN}/frame` } },
@@ -549,6 +599,14 @@ describe("the settings bridge", () => {
     }
     expect(t.entries).toEqual([]);
     expect(t.hide()).toBe(false);
+  });
+
+  it("writes its file again before a window loads, so an edited one does not last", () => {
+    const t = setUp();
+    const before = NodeFS.readFileSync(t.preloads[0]!, "utf8");
+    NodeFS.writeFileSync(t.preloads[0]!, "evil()");
+    t.openWindow();
+    expect(NodeFS.readFileSync(t.preloads[0]!, "utf8")).toBe(before);
   });
 
   it("gives the page three calls, and only on the app's own address", () => {

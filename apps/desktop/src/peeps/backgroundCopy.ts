@@ -14,7 +14,7 @@ export const copy = {
       ),
       m(
         msg(
-          "Your computer must stay on and you signed in. Peeps does not wake a sleeping computer.",
+          "Your computer must stay on and you signed in. Peeps does not wake a sleeping computer. You can change this later in Settings.",
         ),
       ),
     ].join("\n\n"),

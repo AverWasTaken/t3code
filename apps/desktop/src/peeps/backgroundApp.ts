@@ -10,12 +10,12 @@ import {
   type BackgroundSettings,
 } from "./closeChoice.ts";
 import {
-  installBridge,
   isAppPage,
   isAppWindow,
   KEEP_RUNNING_CHANNEL,
   READ_CHANNEL,
   SIGN_IN_CHANNEL,
+  writeBridge,
   type BackgroundState,
 } from "./settingsBridge.ts";
 import { moveSignInEntry, setStartAtSignIn, startsAtSignIn } from "./signIn.ts";
@@ -27,6 +27,8 @@ export const HIDDEN_TICK_MS = 5_000;
 const STOPPED_NOTICE_MS = 20_000;
 /** Upstream opens its window when a restarted server is ready, well within this. */
 const RESTART_WINDOW_MS = 30_000;
+/** A server that stays up this long is fine again; a shorter life is still the same trouble. */
+const STEADY_MS = 60_000;
 
 type UpdateEvent = "update-available" | "update-downloaded" | "update-not-available";
 
@@ -63,6 +65,8 @@ interface Hidden extends HideRequest {
   /** Not every server runs as a process on this Windows (WSL, or none at all). */
   readonly watchServer: boolean;
   serverChangedAt: number | null;
+  unsteadySince: number | null;
+  windowsToHide: number;
   trouble: { readonly kind: "stopped" | "restarted"; readonly at: number } | null;
   stoppedNoticeShown: boolean;
   remindedAt: number | null;
@@ -79,6 +83,11 @@ export function startBackground(options: BackgroundOptions) {
   let opening = false;
   let updateWaiting = false;
   let sessionEndingAt: number | null = null;
+  let serverSeen = false;
+  const openedByPage = new WeakSet<Electron.BrowserWindow>();
+  const isOwnWindow = (window: Electron.BrowserWindow) =>
+    isAppWindow(window, appOrigin, openedByPage);
+  const bridgeDirectory = NodePath.join(options.userDataPath, "peeps");
 
   const save = (next: BackgroundSettings) => {
     settings = next;
@@ -111,7 +120,7 @@ export function startBackground(options: BackgroundOptions) {
 
   const open = () => {
     if (closing) return;
-    const existing = BrowserWindow.getAllWindows().find((window) => isAppWindow(window, appOrigin));
+    const existing = BrowserWindow.getAllWindows().find((window) => isOwnWindow(window));
     if (existing !== undefined && hidden === null) {
       if (existing.isMinimized()) existing.restore();
       existing.show();
@@ -186,19 +195,25 @@ export function startBackground(options: BackgroundOptions) {
     if (!current.watchServer) return;
     const pid = options.readServerPid(current.stateDir);
     if (pid !== current.serverPid) {
+      const steady =
+        current.serverChangedAt === null || now() - current.serverChangedAt >= STEADY_MS;
+      if (steady) {
+        current.unsteadySince = now();
+        current.stoppedNoticeShown = false;
+      }
       current.serverPid = pid;
       current.serverChangedAt = now();
+      current.windowsToHide = 1;
       current.trouble =
         pid === null
           ? { kind: "stopped", at: now() }
           : { kind: "restarted", at: current.trouble?.at ?? now() };
-      current.stoppedNoticeShown = false;
       render();
     }
     if (
       current.trouble?.kind === "stopped" &&
       !current.stoppedNoticeShown &&
-      now() - current.trouble.at >= STOPPED_NOTICE_MS
+      now() - (current.unsteadySince ?? now()) >= STOPPED_NOTICE_MS
     ) {
       current.stoppedNoticeShown = true;
       balloon(copy.stoppedTitle(), copy.stoppedText());
@@ -227,14 +242,20 @@ export function startBackground(options: BackgroundOptions) {
     render();
   };
 
-  /** Upstream opens its window again after a server restart. Hidden means nobody asked for it. */
+  /**
+   * Upstream opens one window again after a server stops or restarts. Hidden means nobody asked for
+   * it. Only the first one per change, so a window opened by a shortcut or the command line stays.
+   */
   const isUnaskedRestartWindow = () => {
     if (hidden === null || opening) return false;
     checkServer(hidden);
-    if (!hidden.watchServer || hidden.serverChangedAt === null) {
-      return hidden.trouble?.kind === "stopped";
-    }
-    return hidden.serverPid === null || now() - hidden.serverChangedAt < RESTART_WINDOW_MS;
+    if (hidden.windowsToHide === 0) return false;
+    const recent =
+      hidden.serverPid === null ||
+      (hidden.serverChangedAt !== null && now() - hidden.serverChangedAt < RESTART_WINDOW_MS);
+    if (!recent) return false;
+    hidden.windowsToHide -= 1;
+    return true;
   };
 
   const askBeforeClosing = (window: Electron.BrowserWindow) => {
@@ -279,9 +300,9 @@ export function startBackground(options: BackgroundOptions) {
   const onClose = (event: { preventDefault: () => void }, window: Electron.BrowserWindow) => {
     const sessionEnding = sessionEndingAt !== null && now() - sessionEndingAt < 30_000;
     if (closing || sessionEnding || settings.close !== "ask") return;
-    if (!isAppWindow(window, appOrigin)) return;
+    if (!isOwnWindow(window)) return;
     const others = BrowserWindow.getAllWindows().some(
-      (other) => other !== window && isAppWindow(other, appOrigin),
+      (other) => other !== window && isOwnWindow(other),
     );
     if (others) return;
     event.preventDefault();
@@ -289,6 +310,12 @@ export function startBackground(options: BackgroundOptions) {
   };
 
   const watchWindow = (window: Electron.BrowserWindow) => {
+    try {
+      writeBridge(bridgeDirectory, appOrigin);
+    } catch {
+      // The page then has no switches, or the ones written before.
+    }
+    window.webContents.on("did-create-window", (child) => openedByPage.add(child));
     window.on("close", (event) => onClose(event, window));
     window.on("show", leaveHidden);
     // Windows may ask every window to close while it shuts down; the popup must not stop that.
@@ -306,7 +333,14 @@ export function startBackground(options: BackgroundOptions) {
 
   const answer = <A>(channel: string, handle: (on: unknown) => A) =>
     electron.ipcMain.handle(channel, (event, on: unknown) => {
-      if (!isAppPage(event, appOrigin, (contents) => BrowserWindow.fromWebContents(contents))) {
+      if (
+        !isAppPage(
+          event,
+          appOrigin,
+          (contents) => BrowserWindow.fromWebContents(contents),
+          openedByPage,
+        )
+      ) {
         throw new Error(`Rejected ${channel} from a page that is not the app.`);
       }
       return handle(on);
@@ -350,10 +384,9 @@ export function startBackground(options: BackgroundOptions) {
     return state();
   });
   try {
-    installBridge({
-      directory: NodePath.join(options.userDataPath, "peeps"),
-      appOrigin,
-      session: electron.session.defaultSession,
+    electron.session.defaultSession.registerPreloadScript({
+      type: "frame",
+      filePath: writeBridge(bridgeDirectory, appOrigin),
     });
   } catch {
     // Settings then shows no switches; the tray still has them.
@@ -377,17 +410,23 @@ export function startBackground(options: BackgroundOptions) {
     hide: (request: HideRequest): boolean => {
       if (closing || tray.isDestroyed() || settings.close !== "keep") return false;
       hidden?.stopTicking();
-      opening = false;
+      // A click that came while an unasked window was being taken away still counts.
+      if (hidden === null) opening = false;
       const serverPid = options.readServerPid(request.stateDir);
+      serverSeen ||= serverPid !== null;
       const current: Hidden = {
         ...request,
         since: hidden?.since ?? now(),
         serverPid,
-        watchServer: serverPid !== null || request.serverFailing,
+        watchServer: serverSeen || request.serverFailing,
         serverChangedAt: hidden?.serverChangedAt ?? null,
+        unsteadySince: hidden?.unsteadySince ?? null,
+        windowsToHide: hidden?.windowsToHide ?? (serverPid === null ? 1 : 0),
         trouble:
           hidden?.trouble ??
-          (serverPid === null && request.serverFailing ? { kind: "stopped", at: now() } : null),
+          (serverPid === null && (serverSeen || request.serverFailing)
+            ? { kind: "stopped", at: now() }
+            : null),
         stoppedNoticeShown: hidden?.stoppedNoticeShown ?? false,
         remindedAt: hidden?.remindedAt ?? null,
         stopTicking: options.every(HIDDEN_TICK_MS, () => {

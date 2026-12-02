@@ -216,27 +216,49 @@ it("says why it cannot save", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Save reminder" }));
   await expect.element(field).toHaveFocus();
   await expect.element(field).toHaveAttribute("aria-invalid", "true");
-  await expect.poll(() => screen.getByRole("alert").element().textContent).toMatch(/Add a time/);
+  await expect.element(screen.getByText(/Add a time/)).toHaveClass("text-destructive-foreground");
+  expect(stub.sent).toEqual([]);
+  // Typing on is not a mistake again.
+  await userEvent.keyboard(" a");
+  await expect.element(field).toHaveAttribute("aria-invalid", "false");
+});
+
+it("leads to a cron line it cannot read, also in the folded section", async () => {
+  setup();
+  await using screen = await show();
+  await userEvent.fill(screen.getByLabelText("What should Sunny remind you of?"), "call mom");
+  const advanced = screen.getByRole("button", { name: "Advanced" }).first();
+  await userEvent.click(advanced);
+  const cron = screen.getByLabelText("Cron line");
+  await userEvent.fill(cron, "nope");
+  await userEvent.click(advanced);
+  await expect.element(cron).not.toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Save reminder" }));
+  await expect.element(cron).toHaveFocus();
+  await expect.element(cron).toHaveAttribute("aria-invalid", "true");
+  await expect.element(screen.getByText(/five parts/)).toBeVisible();
+  expect(screen.getByText(/five parts/).elements()).toHaveLength(1);
   expect(stub.sent).toEqual([]);
 });
 
 it("points at the empty reminder instead of greying out Save reminder", async () => {
+  const EMPTY = "Say what to remind you of, and when.";
   setup();
   await using screen = await show();
   const field = screen.getByLabelText("What should Sunny remind you of?");
   const save = screen.getByRole("button", { name: "Save reminder" });
   await expect.element(save).toBeEnabled();
-  expect(screen.getByRole("alert").elements()).toHaveLength(0);
+  expect(screen.getByText(EMPTY).elements()).toHaveLength(0);
   await userEvent.click(save);
   await expect.element(field).toHaveFocus();
-  await expect.element(screen.getByText("Say what to remind you of, and when.")).toBeVisible();
+  await expect.element(screen.getByText(EMPTY)).toBeVisible();
   expect(stub.sent).toEqual([]);
   await userEvent.keyboard(`Remind me ${YEAR}-12-04 at 09:00 to call mom`);
-  expect(screen.getByRole("alert").elements()).toHaveLength(0);
+  expect(screen.getByText(EMPTY).elements()).toHaveLength(0);
   await userEvent.click(save);
   await vi.waitFor(() => expect(stub.sent).toHaveLength(1));
   // The emptied field after a save is not a mistake either.
-  expect(screen.getByRole("alert").elements()).toHaveLength(0);
+  expect(screen.getByText(EMPTY).elements()).toHaveLength(0);
 });
 
 it("names an unknown time zone when asked to save", async () => {

@@ -38,12 +38,14 @@ const originOf = (url: string): string | null => {
   return `${protocol}//${host}`;
 };
 
-/** A top-level window (never a popup or an embedded page) that shows the app's own pages. */
+/** A window of the app's own (never one a page opened) that shows the app's own pages. */
 export const isAppWindow = (
-  window: Pick<Electron.BrowserWindow, "isDestroyed" | "getParentWindow" | "webContents">,
+  window: Electron.BrowserWindow,
   appOrigin: string,
+  openedByPage: WeakSet<Electron.BrowserWindow>,
 ): boolean =>
   !window.isDestroyed() &&
+  !openedByPage.has(window) &&
   window.getParentWindow() === null &&
   originOf(window.webContents.getURL()) === appOrigin;
 
@@ -51,22 +53,22 @@ export function isAppPage(
   event: Pick<Electron.IpcMainInvokeEvent, "sender" | "senderFrame">,
   appOrigin: string,
   windowOf: (contents: Electron.WebContents) => Electron.BrowserWindow | null,
+  openedByPage: WeakSet<Electron.BrowserWindow>,
 ): boolean {
   const { sender, senderFrame } = event;
   if (senderFrame === null || senderFrame !== sender.mainFrame) return false;
   if (sender.getType() !== "window" || originOf(senderFrame.url) !== appOrigin) return false;
   const window = windowOf(sender);
-  return window !== null && isAppWindow(window, appOrigin);
+  return window !== null && isAppWindow(window, appOrigin, openedByPage);
 }
 
-/** Writes the bridge file anew at every start, so an edited one never lasts. */
-export function installBridge(input: {
-  readonly directory: string;
-  readonly appOrigin: string;
-  readonly session: Pick<Electron.Session, "registerPreloadScript">;
-}): void {
-  NodeFS.mkdirSync(input.directory, { recursive: true });
-  const filePath = NodePath.join(input.directory, "settings-bridge.js");
-  NodeFS.writeFileSync(filePath, bridgeSource(input.appOrigin));
-  input.session.registerPreloadScript({ type: "frame", filePath });
+/**
+ * Electron reads the file on every page load, so it is written again before each window loads. It
+ * lives in the user's own profile: whoever can change it can change the per-user install too.
+ */
+export function writeBridge(directory: string, appOrigin: string): string {
+  NodeFS.mkdirSync(directory, { recursive: true });
+  const filePath = NodePath.join(directory, "settings-bridge.js");
+  NodeFS.writeFileSync(filePath, bridgeSource(appOrigin));
+  return filePath;
 }

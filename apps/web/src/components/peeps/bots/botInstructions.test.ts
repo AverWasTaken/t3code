@@ -77,6 +77,16 @@ describe("planInstructionsUpdate", () => {
     expect(update.contents.split("\n## Reminders\n")).toHaveLength(3);
   });
 
+  it("leaves a file with a code block that never closes alone", () => {
+    const mine = FIRST("Sunny").replace("## Scheduled runs", "```\n## Scheduled runs");
+    expect(planInstructionsUpdate(mine)).toBeNull();
+  });
+
+  it("goes by most of the file for the line ends", () => {
+    const update = planInstructionsUpdate(FIRST("Sunny").replace("\n", "\r\n"))!;
+    expect(update.contents).not.toContain("\r\n");
+  });
+
   it("leaves a file that is all the owner's alone", () => {
     for (const text of ["", "# Mine\n\nDo as I say.\n", "## Reminders\n\nMine.\n"]) {
       expect(planInstructionsUpdate(text)).toBeNull();

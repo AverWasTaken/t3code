@@ -89,15 +89,18 @@ Not a service. The app stays, hidden, with the same bundled server, so there is 
 - Opening: a second start or the tray emits `activate` and asks for the main window by name, because `activate` opens
   nothing while the server is down.
 - A server that crashes is started again by upstream, which then opens its window. While hidden, that window is destroyed
-  before it shows unless the owner asked; the tray says what happened instead. It sees a crash by the process in
-  `<state>/server-runtime.json`, so servers in WSL are not watched.
+  before it shows unless the owner asked (tray, second start); the tray says what happened instead. Only one window per
+  stop or restart, so the rare window that a shortcut or `peeps <folder>` asks for in those seconds may be the one taken
+  away, and the next one stays. It sees a crash by the process in `<state>/server-runtime.json`, so servers in WSL are not watched.
 - Upstream installs nothing by itself, so after 3 days hidden with a newer build known the tray says "Open Peeps to update".
 - The sign-in entry is `io.github.averwastaken.peeps` under HKCU Run, written and read through Electron, so switching it off
   in Task Manager counts. The uninstaller clears it, updates don't (a macro `brand.ts` adds to `installer.nsh`).
 - Settings > General shows the rows of `PeepsSettings`, the one place for Peeps settings (later slices add rows there, not
-  another upstream line). Upstream's preload is untouched: a second sandboxed preload, written at each start to
+  another upstream line). Upstream's preload is untouched: a second sandboxed preload, written before each window loads to
   `%APPDATA%\peeps\peeps\settings-bridge.js`, gives the app's own top-level page three calls that take at most one boolean.
-  The main process refuses any sender that is not the app's own window, top frame and origin.
+  The main process refuses any sender that is not the app's own window, top frame and origin, and any window a page opened.
+  The file is in the user's own profile and Electron reads it on every page load: whoever can change it can change the
+  per-user install too. Move it into the app package before turning on asar integrity.
 
 What it leans on upstream: `DesktopWindow.revealOrCreateMain`, `DesktopState.primaryBackendStartup` and `quitting`, the
 `server-runtime.json` file, the app's own-origin window, and that the main window is shown from `ready-to-show`.

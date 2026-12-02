@@ -67,20 +67,21 @@ if (
 }
 
 /** True when Peeps stays on in the tray after its last window closed. */
-export const keepRunning = Effect.suspend(() => {
-  const current = background;
-  if (current === null) return Effect.succeed(false);
-  return Effect.gen(function* () {
-    const state = yield* DesktopState.DesktopState;
-    if (yield* Ref.get(state.quitting)) return false;
-    const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    const desktopWindow = yield* DesktopWindow.DesktopWindow;
-    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-    const startup = yield* SubscriptionRef.get(state.primaryBackendStartup);
-    return current.hide({
-      stateDir: environment.stateDir,
-      serverFailing: startup._tag === "Failing",
-      openMain: () => runPromise(desktopWindow.revealOrCreateMain),
-    });
+export const keepRunningWith = Effect.fn("peeps.background.keepRunning")(function* (
+  current: Pick<ReturnType<typeof startBackground>, "hide"> | null,
+) {
+  if (current === null) return false;
+  const state = yield* DesktopState.DesktopState;
+  if (yield* Ref.get(state.quitting)) return false;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const startup = yield* SubscriptionRef.get(state.primaryBackendStartup);
+  return current.hide({
+    stateDir: environment.stateDir,
+    serverFailing: startup._tag === "Failing",
+    openMain: () => runPromise(desktopWindow.revealOrCreateMain),
   });
-}).pipe(Effect.withSpan("peeps.background.keepRunning"));
+});
+
+export const keepRunning = Effect.suspend(() => keepRunningWith(background));

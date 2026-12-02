@@ -34,7 +34,7 @@ def face(px, top, bottom, alert):
     draw = ImageDraw.Draw(image)
     w, h, left, right, y = EYES[px]
     for x in (left, right):
-        draw.rounded_rectangle([x, y, x + w - 1, y + h - 1], radius=1 if w > 2 else 0, fill=EYE)
+        draw.rounded_rectangle([x, y, x + w - 1, y + h - 1], radius=1 if w > 3 else 0, fill=EYE)
     if alert:
         ss = 8
         big = Image.new("RGBA", (px * ss, px * ss), (0, 0, 0, 0))

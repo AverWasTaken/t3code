@@ -9,7 +9,7 @@ import type { PeepsBackgroundState, PeepsDesktopBridge } from "./peepsDesktop";
 const COPY = {
   section: msg("Bots in the background"),
   keep: msg("Keep running when I close the window"),
-  keepAsk: msg("Peeps asks the first time you close the window."),
+  keepAsk: msg("Not chosen yet. Peeps asks when you close the window."),
   keepOn: msg(
     "Your bots keep working while this computer is on. Find Peeps next to the clock, maybe under the ^ arrow.",
   ),
@@ -23,7 +23,7 @@ const COPY = {
 export function BackgroundSettings({ bridge }: { readonly bridge: PeepsDesktopBridge }) {
   const m = useMessages();
   const [state, setState] = useState<PeepsBackgroundState | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"keep" | "signIn" | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the tray and Windows change these outside the page
   useEffect(() => {
@@ -38,13 +38,13 @@ export function BackgroundSettings({ bridge }: { readonly bridge: PeepsDesktopBr
 
   if (state === null) return null;
 
-  const change = (request: Promise<PeepsBackgroundState>) =>
+  const change = (row: "keep" | "signIn", request: Promise<PeepsBackgroundState>) =>
     void request.then(
       (next) => {
         setState(next);
-        setFailed(false);
+        setFailed(null);
       },
-      () => setFailed(true),
+      () => setFailed(row),
     );
 
   return (
@@ -58,11 +58,11 @@ export function BackgroundSettings({ bridge }: { readonly bridge: PeepsDesktopBr
               ? COPY.keepOn
               : COPY.keepOff,
         )}
-        status={failed ? <span role="alert">{m(COPY.failed)}</span> : undefined}
+        status={failed === "keep" ? <span role="alert">{m(COPY.failed)}</span> : undefined}
         control={
           <Switch
             checked={state.close === "keep"}
-            onCheckedChange={(on) => change(bridge.setKeepRunning(on))}
+            onCheckedChange={(on) => change("keep", bridge.setKeepRunning(on))}
             aria-label={m(COPY.keep)}
           />
         }
@@ -71,10 +71,11 @@ export function BackgroundSettings({ bridge }: { readonly bridge: PeepsDesktopBr
         <SettingsRow
           title={m(COPY.signIn)}
           description={m(COPY.signInHint)}
+          status={failed === "signIn" ? <span role="alert">{m(COPY.failed)}</span> : undefined}
           control={
             <Switch
               checked={state.startAtSignIn}
-              onCheckedChange={(on) => change(bridge.setStartAtSignIn(on))}
+              onCheckedChange={(on) => change("signIn", bridge.setStartAtSignIn(on))}
               aria-label={m(COPY.signIn)}
             />
           }
