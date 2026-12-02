@@ -30,7 +30,7 @@ elif bad "${TEST_WEB_RESULT:-}"; then
   kind=check-failed; FAILED_STEP="unit tests (web)"
 elif [[ "${STATUS:-}" == "merged" && "${PUSH_RESULT:-}" != "success" ]]; then
   kind=check-failed; FAILED_STEP="push"
-elif [[ "$MERGE_RESULT" == "success" && "${NIGHTLY_RESULT:-}" == "failure" ]]; then
+elif [[ "$MERGE_RESULT" == "success" ]] && bad "${NIGHTLY_RESULT:-}"; then
   kind=build-failed
   FAILED_STEP="nightly build"
 fi
@@ -40,7 +40,7 @@ open_issue="$(gh issue list --repo "$repo" --label "$label" --state open --limit
 if [[ -z "$kind" ]]; then
   if [[ -n "$open_issue" && "$MERGE_RESULT" == "success" ]]; then
     open_body="$(gh issue view "$open_issue" --repo "$repo" --json body --jq .body)"
-    if [[ "${PUSH_RESULT:-}" == "success" && "${NIGHTLY_RESULT:-}" != "failure" ]]; then
+    if [[ "${PUSH_RESULT:-}" == "success" ]] && ! bad "${NIGHTLY_RESULT:-}"; then
       gh issue close "$open_issue" --repo "$repo" --comment "upstream merged cleanly again in ${RUN_URL}, closing."
     elif [[ "${STATUS:-}" == "up-to-date" && "$open_body" != *"step=nightly build"* ]]; then
       # peeps already has upstream, so a fix PR went in. a failed nightly stays open until one builds.
