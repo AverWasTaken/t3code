@@ -445,3 +445,51 @@ function call(id: string, outcome: string) {
     error: null,
   };
 }
+
+it("points at the empty job instead of greying out Save schedule", async () => {
+  setup();
+  await using screen = await show();
+  await userEvent.click(screen.getByRole("button", { name: /Regular schedule/ }));
+  const job = screen.getByLabelText("What should it do each time?");
+  const save = screen.getByRole("button", { name: "Save schedule" });
+  await expect.element(save).toBeEnabled();
+  expect(screen.getByText("Tell the bot what to do.").elements()).toHaveLength(0);
+
+  await userEvent.click(save);
+  await expect.element(job).toHaveFocus();
+  await expect.element(job).toHaveAttribute("aria-invalid", "true");
+  await expect.element(screen.getByText("Tell the bot what to do.")).toBeVisible();
+  expect(stub.sent).toEqual([]);
+
+  await userEvent.keyboard("List my pull requests.");
+  expect(screen.getByText("Tell the bot what to do.").elements()).toHaveLength(0);
+  await userEvent.click(save);
+  await vi.waitFor(() =>
+    expect(stub.sent).toEqual([
+      expect.objectContaining({
+        command: "upsert",
+        input: expect.objectContaining({ prompt: "List my pull requests." }),
+      }),
+    ]),
+  );
+});
+
+it("points at a missing time", async () => {
+  setup();
+  await using screen = await show();
+  await userEvent.click(screen.getByRole("button", { name: /Regular schedule/ }));
+  await userEvent.type(screen.getByLabelText("What should it do each time?"), "List them.");
+  await userEvent.clear(screen.getByLabelText("Time", { exact: true }));
+  await expect.element(screen.getByText("Enter a time like 09:00.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+  await expect.element(screen.getByLabelText("Time", { exact: true })).toHaveFocus();
+  expect(stub.sent).toEqual([]);
+});
+
+it("keeps Save schedule off for someone who may not change schedules", async () => {
+  setup();
+  stub.allowed = false;
+  await using screen = await show();
+  await userEvent.click(screen.getByRole("button", { name: /Regular schedule/ }));
+  await expect.element(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();
+});
