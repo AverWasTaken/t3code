@@ -28,7 +28,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { getClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { readThreadShell } from "../../state/entities";
-import { isPeepsBotProjectKey } from "../peeps/bots/botState";
+import { isPeepsBotProjectKey } from "../peeps/bots/botProjects";
 import { resolveThreadActionProjectRef } from "../../lib/chatThreadActions";
 import {
   beginSnapShotAnimation,

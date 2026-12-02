@@ -10,7 +10,7 @@ import { useState } from "react";
 import { useAddProjectTargets } from "~/hooks/useAddProjectTargets";
 import { useLogicalProjectEnvironments } from "~/hooks/useLogicalProjectEnvironments";
 import { useProject, useProjects, useThreadShell } from "~/state/entities";
-import { usePeepsVisibleProjects } from "../peeps/bots/botState";
+import { usePeepsVisibleProjects } from "../peeps/bots/botProjects";
 import { openAddProjectToMachine } from "../AddProjectToMachineDialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 

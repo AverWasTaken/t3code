@@ -7,7 +7,7 @@ import type {
   ScopedProjectRef,
 } from "@t3tools/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
-import { isPeepsBotProject } from "../components/peeps/bots/botState";
+import { isPeepsBotProject } from "../components/peeps/bots/botProjects";
 
 type ComposerModelSelectionState = Pick<
   ComposerThreadDraftState,

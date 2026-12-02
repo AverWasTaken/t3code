@@ -8,7 +8,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "~/state/environments";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 
-import { useBotProjects } from "./bots/botState";
+import { useBotProjects } from "./bots/botProjects";
 
 /**
  * Folder sidebar only: a folder for each bot's project, so threads the owner or the bot started

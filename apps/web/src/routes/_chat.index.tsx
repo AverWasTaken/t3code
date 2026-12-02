@@ -21,7 +21,7 @@ import {
   useVisibleThreadShells,
 } from "../state/entities";
 import { useEnvironments } from "../state/environments";
-import { usePeepsVisibleProjects } from "../components/peeps/bots/botState";
+import { usePeepsVisibleProjects } from "../components/peeps/bots/botProjects";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();

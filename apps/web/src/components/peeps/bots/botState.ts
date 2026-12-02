@@ -22,13 +22,12 @@ import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useNowMinute } from "../../../hooks/useNowMinute";
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { useConnectedEnvironmentIds } from "../../../state/environments";
-import { environmentProjects } from "../../../state/projects";
 import { serverEnvironment } from "../../../state/server";
 import { environmentThreadShells } from "../../../state/threads";
 import { randomFaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, parseBotFile, type BotFile } from "./botFile";
-import { botsRootFor, isInBotsRoot } from "./botFolder";
 import { resolveBotMood, type BotMoodResult } from "./botMood";
+import { botKey, botProjectKeysAtom, botProjectsAtom } from "./botProjects";
 import {
   maybeScheduledRun,
   startedBySchedule,
@@ -48,9 +47,6 @@ export interface PeepsBot {
   /** True when `bot.json` exists but could not be read; the bot page offers to repair it. */
   readonly broken: boolean;
 }
-
-const botKey = (environmentId: EnvironmentId, projectId: ProjectId) =>
-  `${environmentId}:${projectId}`;
 
 /** `bot.json` reads. Refreshed after the app writes the file and when a bot page opens. */
 export const botFileQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
@@ -74,32 +70,6 @@ export function refreshBotFile(
 ): void {
   appAtomRegistry.refresh(botFileAtomFor(project));
 }
-
-const botsRootAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) =>
-    botsRootFor(get(serverEnvironment.configValueAtom(environmentId))?.newProjectsRoot),
-  ).pipe(Atom.withLabel(`peeps:bots-root:${environmentId}`)),
-);
-
-const isBotProject = (
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
-  botsRoot: string | null,
-) => isInBotsRoot(project.workspaceRoot, botsRoot);
-
-/**
- * Bot projects are the folders inside each machine's bots folder. Deciding by path keeps the
- * normal project list from flashing bots while `bot.json` files are still loading.
- */
-export const botProjectsAtom = Atom.make((get) =>
-  get(environmentProjects.projectsAtom).filter((project) =>
-    isBotProject(project, get(botsRootAtom(project.environmentId))),
-  ),
-).pipe(Atom.withLabel("peeps:bot-projects"));
-
-const botProjectKeysAtom = Atom.make(
-  (get) =>
-    new Set(get(botProjectsAtom).map((project) => botKey(project.environmentId, project.id))),
-).pipe(Atom.withLabel("peeps:bot-project-keys"));
 
 const botsAtom = Atom.make((get): readonly PeepsBot[] =>
   get(botProjectsAtom).flatMap((project): PeepsBot[] => {
@@ -136,8 +106,6 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
 
 export const useBots = () => useAtomValue(botsAtom);
 
-export const useBotProjects = () => useAtomValue(botProjectsAtom);
-
 export function useBot(environmentId: EnvironmentId, projectId: ProjectId): PeepsBot | null {
   const bots = useBots();
   return (
@@ -157,31 +125,6 @@ export function useBotThreads(bot: Pick<PeepsBot, "environmentId" | "projectId">
 }
 
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
-
-/** Sidebar hook: the project list without bot projects (they have their own section). */
-export function usePeepsVisibleProjects(
-  projects: ReadonlyArray<EnvironmentProject>,
-): ReadonlyArray<EnvironmentProject> {
-  const botKeys = useAtomValue(botProjectKeysAtom);
-  if (botKeys.size === 0) return projects;
-  return projects.filter((project) => !botKeys.has(botKey(project.environmentId, project.id)));
-}
-
-/** Outside React: the projects a new thread may land in or be offered. */
-export function readPeepsVisibleProjects(): ReadonlyArray<EnvironmentProject> {
-  return appAtomRegistry
-    .get(environmentProjects.projectsAtom)
-    .filter((project) => !isPeepsBotProject({ ...project, projectId: project.id }));
-}
-
-/** A bot's folder is never where a new thread goes by default. */
-export const isPeepsBotProjectKey = (key: string): boolean =>
-  appAtomRegistry.get(botProjectKeysAtom).has(key);
-
-export const isPeepsBotProject = (ref: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-}): boolean => isPeepsBotProjectKey(botKey(ref.environmentId, ref.projectId));
 
 const scheduledRunQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
   label: "peeps:scheduled-run",
