@@ -216,7 +216,11 @@ const app = new App({
   log,
   onExit: (code) => {
     // written down now: the queue may be busy for a while
-    history.closed(whyClosed(code), code);
+    try {
+      history.closed(whyClosed(code), code);
+    } catch (cause) {
+      log(`history: ${String(cause)}`);
+    }
     void enqueue(() => windowClosed(code));
   },
   onStep: (step) => {
@@ -604,7 +608,7 @@ async function watchHeldUpdate() {
     }
     if (step === "restart") {
       await enqueue(() =>
-        restartFor(update, async () => {
+        restartFor(update, false, async () => {
           const still =
             held === update && !update.asked && stepFor(update, isWorking()) === "restart";
           return still && (await terminalsQuiet()) && stepFor(update, isWorking()) === "restart";
@@ -616,7 +620,11 @@ async function watchHeldUpdate() {
   }
 }
 
-async function restartFor(update: HeldUpdate, mayRestart: () => Promise<boolean>) {
+async function restartFor(
+  update: HeldUpdate,
+  pressed: boolean,
+  mayRestart: () => Promise<boolean>,
+) {
   if (held !== update || !app.running) {
     update.asked = false;
     return;
@@ -636,7 +644,7 @@ async function restartFor(update: HeldUpdate, mayRestart: () => Promise<boolean>
     restartTried.add(source);
     throw cause;
   } finally {
-    update.asked = false;
+    if (pressed) update.asked = false;
   }
   if (done) await sayUpdated(source);
   else update.countdownEnds = undefined;
@@ -655,7 +663,7 @@ function barPressed(action: BarAction) {
     update.asked = true;
     update.countdownEnds = undefined;
     show({ update: "restarting", restartAt: 0 });
-    void enqueue(() => restartFor(update, async () => true));
+    void enqueue(() => restartFor(update, true, async () => true));
     return;
   }
   update.laterUntil = Date.now() + LATER_MS;
@@ -706,6 +714,7 @@ async function checkForUpdates() {
   const changes = await git.localChanges();
   if (changes !== undefined && lastChanges === changes) return;
   lastChanges = changes;
+  if (!app.running) return;
   if (await moveTo(target, { asked: false })) await sayUpdated(target);
   await saveLauncher();
 }
@@ -861,9 +870,11 @@ function whyClosed(code: number | null): Why {
 async function windowClosed(code: number | null) {
   // a newer window is open already, so this was not its exit
   if (quitting || app.running) return;
+  const why = whyClosed(code);
+  // when it exits while the last checks of a start still run, "opened" is written after the exit
+  history.closed(why, code);
   await app.stop();
   forgetUpdate();
-  const why = whyClosed(code);
   if (why === "normal" || why === "windows") {
     await quit(why);
     return;
@@ -877,7 +888,9 @@ async function windowClosed(code: number | null) {
   }
   phase("failed", "Peeps Dev closed by itself");
   notice(
-    `Peeps Dev closed unexpectedly (${exitCodeText(code)}). Press "Open again" to start it.`,
+    why === "app-restart"
+      ? 'A setting needs Peeps Dev to restart. Press "Open again" to start it.'
+      : `Peeps Dev closed unexpectedly (${exitCodeText(code)}). Press "Open again" to start it.`,
     "problem",
     true,
   );

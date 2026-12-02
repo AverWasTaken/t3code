@@ -458,6 +458,7 @@ $timer.Add_Tick({
         $tryButton.Text = 'Try a fix...'
         $script:stuck = "A part of Peeps Dev stopped unexpectedly. Press `"Open again`" to start it."
         Show-Problem
+        Show-Balloon $stuck $true
       }
       if ($closing -and ((-not $engine -and -not $getTools) -or [DateTime]::Now -gt $closeBy)) {
         if ($engine) { & { $ErrorActionPreference = 'SilentlyContinue'; $engine.Kill() } }
@@ -491,7 +492,8 @@ $form.Add_FormClosing({
     Send-Command @{ cmd = 'quit' }
   })
 $form.Add_Shown({ Start-Everything; $timer.Start() })
-try { [void]$form.ShowDialog() } finally {
+# not ShowDialog: a dialog closes when Windows only asks whether it may shut down
+try { [Windows.Forms.Application]::Run($form) } finally {
   $timer.Stop()
   $tray.Visible = $false
   $tray.Dispose()
