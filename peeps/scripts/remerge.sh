@@ -10,7 +10,7 @@ set -euo pipefail
 tip="${1:?}"
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 
-if git merge --no-ff --no-edit "$tip"; then
+if git merge --no-ff --no-edit "$tip" -m "merge the new peeps tip (${tip:0:12})" -m "[skip ci]"; then
   echo "status=merged" >> "$out"
   git log -1 --format='merged %H %s'
   exit 0

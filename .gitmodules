@@ -1,0 +1,10 @@
+# Upstream vendors alchemy-effect with two stray submodule entries. Nothing uses them, but without
+# a line here `git submodule foreach` fails, and with it actions/checkout's persist-credentials: false.
+[submodule ".repos/alchemy-effect/submodules/distilled"]
+	path = .repos/alchemy-effect/submodules/distilled
+	url = https://github.com/alchemy-run/distilled.git
+	update = none
+[submodule ".repos/alchemy-effect/submodules/floci"]
+	path = .repos/alchemy-effect/submodules/floci
+	url = https://github.com/alchemy-run/floci.git
+	update = none

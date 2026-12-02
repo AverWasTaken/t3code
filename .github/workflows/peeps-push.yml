@@ -1,0 +1,192 @@
+name: Peeps push
+
+# The only job that gets the push key. It runs no code from the repository or its dependencies:
+# no checkout, only git and ssh from the runner image and one pinned GitHub action. Called by
+# peeps-upstream-merge.yml and peeps-push-retry.yml.
+# Everything it is told comes from jobs that ran upstream code, so none of it is trusted: the merge is
+# recomputed here from peeps and upstream, and has to come out the same, before the key is touched.
+# The scripts below are tested by peeps/scripts/push-merge.test.sh.
+
+on:
+  workflow_call:
+    inputs:
+      merged_sha:
+        description: "The tested merge commit"
+        type: string
+        required: true
+      bundle:
+        description: "Artifact that holds it, as merge.bundle"
+        type: string
+        required: true
+      bundle_sha256:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: false
+        default: peeps
+    secrets:
+      PEEPS_PUSH_KEY:
+        required: false
+      PEEPS_PUSH_TOKEN:
+        required: false
+    outputs:
+      sha:
+        description: "The pushed commit, empty when nothing was pushed"
+        value: ${{ jobs.push.outputs.sha }}
+      upstream_sha:
+        description: "The upstream commit in it, as checked here"
+        value: ${{ jobs.push.outputs.upstream_sha }}
+      moved:
+        description: "true when peeps has commits the merge doesn't"
+        value: ${{ jobs.push.outputs.moved }}
+
+permissions: {}
+
+jobs:
+  push:
+    name: Check and push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: peeps-push
+      deployment: false
+    permissions: {}
+    env:
+      MERGED_SHA: ${{ inputs.merged_sha }}
+      BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+      BRANCH: ${{ inputs.branch }}
+      ORIGIN_URL: https://github.com/${{ github.repository }}.git
+      UPSTREAM_URL: https://github.com/pingdotgg/t3code.git
+      GIT_TERMINAL_PROMPT: "0"
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+      upstream_sha: ${{ steps.verify.outputs.upstream_sha }}
+      moved: ${{ steps.verify.outputs.moved || steps.push.outputs.moved }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.bundle }}
+          path: ${{ runner.temp }}/bundle
+
+      # Allowed: upstream main merged into peeps, then at most two newer peeps tips merged into that.
+      # Every merge has to give the tree git gives here. In the upstream merge, only these may differ:
+      # generated files that conflicted (regenerated from the merged sources), and workflow files peeps
+      # does not have, which have to be left out: a new workflow on peeps could ask for the key.
+      - id: verify
+        name: Check the merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          die() { echo "::error::not pushing: $1"; exit 1; }
+          [[ "$MERGED_SHA" =~ ^[0-9a-f]{40}$ ]] || die "the merge commit id is malformed"
+          [[ "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]] || die "the bundle digest is malformed"
+          bundle="$RUNNER_TEMP/bundle/merge.bundle"
+          [[ -f "$bundle" && ! -L "$bundle" ]] || die "no bundle"
+          echo "$BUNDLE_SHA256  $bundle" | sha256sum --check --quiet - || die "the bundle digest differs"
+
+          git init -q --bare "$RUNNER_TEMP/push.git"
+          cd "$RUNNER_TEMP/push.git"
+          git remote add origin "$ORIGIN_URL"
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch -q --filter=blob:none --no-tags origin "+refs/heads/$BRANCH:refs/peeps/tip"
+          git fetch -q --filter=blob:none --no-tags upstream "+refs/heads/main:refs/peeps/upstream"
+          git -c fetch.fsckObjects=true fetch -q --no-tags "$bundle" "HEAD:refs/peeps/merge"
+          [[ "$(git rev-parse refs/peeps/merge)" == "$MERGED_SHA" ]] || die "the bundle holds another commit"
+          # Second line of defence: GitHub starts no push workflow for it.
+          git cat-file commit "$MERGED_SHA" > "$RUNNER_TEMP/commit"
+          sed '/^$/,$d' "$RUNNER_TEMP/commit" > "$RUNNER_TEMP/header"
+          sed '1,/^$/d' "$RUNNER_TEMP/commit" > "$RUNNER_TEMP/message"
+          if grep -q '^encoding ' "$RUNNER_TEMP/header"; then die "the commit has an encoding"; fi
+          grep -qxF '[skip ci]' "$RUNNER_TEMP/message" || die "the commit message lacks [skip ci]"
+
+          # into a variable first: a git that dies must not read as "nothing found"
+          lacks() { local found; found="$(git ls-tree "$1" -- "$2")" || die "git ls-tree failed"; [[ -z "$found" ]]; }
+          left_out() { [[ "$1" =~ ^\.github/workflows/[A-Za-z0-9._-]+$ ]] && lacks "$ours" "$1" && lacks "$commit" "$1"; }
+          commit="$MERGED_SHA"
+          upstream_sha=""
+          for _ in 1 2 3; do
+            parents_line="$(git log -1 --format=%P "$commit")"
+            read -r -a parents <<< "$parents_line"
+            [[ ${#parents[@]} -eq 2 ]] || die "$commit does not have two parents"
+            ours="${parents[0]}" theirs="${parents[1]}"
+            status=0
+            merged="$(git -c core.quotePath=true merge-tree --write-tree --name-only --no-messages "$ours" "$theirs")" || status=$?
+            [[ $status -le 1 ]] || die "could not recompute $commit"
+            mapfile -t lines <<< "$merged"
+            tree="${lines[0]}" conflicts=("${lines[@]:1}")
+            if git merge-base --is-ancestor "$theirs" refs/peeps/upstream; then
+              git merge-base --is-ancestor "$ours" refs/peeps/tip || die "$ours was never on $BRANCH"
+              upstream_sha="$theirs"
+              for file in "${conflicts[@]}"; do
+                ! left_out "$file" || continue
+                [[ "$file" == pnpm-lock.yaml || "$file" =~ ^[A-Za-z0-9_./-]+/routeTree\.gen\.ts$ ]] ||
+                  die "a conflict in a file that isn't generated"
+                lacks "$commit" "$file" || [[ "$(git ls-tree "$commit" -- "$file")" == "100644 blob "* ]] ||
+                  die "$file is not a plain file"
+              done
+            else
+              git merge-base --is-ancestor "$theirs" refs/peeps/tip || die "$theirs is on neither upstream main nor $BRANCH"
+              [[ ${#conflicts[@]} -eq 0 ]] || die "a conflict with the new $BRANCH tip"
+            fi
+            differs="$(git -c core.quotePath=true diff-tree -r --no-renames --name-only "$tree" "$commit^{tree}")"
+            while IFS= read -r file; do
+              [[ -n "$file" ]] || continue
+              [[ " ${conflicts[*]} " == *" $file "* ]] || { [[ -n "$upstream_sha" ]] && left_out "$file"; } || die "$commit is not the plain merge of its parents"
+            done <<< "$differs"
+            [[ -z "$upstream_sha" ]] || break
+            commit="$ours"
+          done
+          [[ -n "$upstream_sha" ]] || die "no upstream merge found in it"
+          echo "upstream_sha=$upstream_sha" >> "$GITHUB_OUTPUT"
+
+          if ! git merge-base --is-ancestor refs/peeps/tip "$MERGED_SHA"; then
+            echo "$BRANCH moved to $(git rev-parse refs/peeps/tip) while this ran"
+            echo "moved=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --quiet --no-renames refs/peeps/tip "$MERGED_SHA" -- peeps '.github/workflows/peeps-*' .gitmodules ||
+            die "upstream changes Peeps' own scripts or workflows, a person has to look at it"
+          added="$(git diff --no-renames --diff-filter=A --name-only refs/peeps/tip "$MERGED_SHA" -- .github/workflows)"
+          [[ -z "$added" ]] || die "it adds a workflow file"
+          git diff --no-renames --shortstat refs/peeps/tip "$MERGED_SHA" || true
+          echo "checked=true" >> "$GITHUB_OUTPUT"
+
+      # Never forced. The key stays in ssh-agent's memory, nothing is written to disk.
+      - id: push
+        name: Push
+        if: steps.verify.outputs.checked == 'true'
+        shell: bash
+        env:
+          PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
+          PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
+          PUSH_URL: ssh://git@github.com/${{ github.repository }}.git
+          # https://api.github.com/meta
+          GITHUB_HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/push.git"
+          auth=()
+          if [[ -n "$PUSH_TOKEN" ]]; then
+            PUSH_URL="$ORIGIN_URL"
+            auth=(-c 'credential.helper=!f() { echo username=x-access-token; echo "password=$PUSH_TOKEN"; }; f')
+          else
+            [[ -n "$PUSH_KEY" ]] || { echo "::error::PEEPS_PUSH_KEY is not set"; exit 1; }
+            eval "$(ssh-agent -s)" > /dev/null
+            trap 'ssh-agent -k > /dev/null' EXIT
+            printf '%s\n' "$PUSH_KEY" | tr -d '\r' | ssh-add -q -
+            echo "$GITHUB_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+            export GIT_SSH_COMMAND="ssh -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          fi
+          unset PUSH_KEY
+          if git "${auth[@]}" push "$PUSH_URL" "$MERGED_SHA:refs/heads/$BRANCH"; then
+            echo "sha=$MERGED_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch -q --filter=blob:none --no-tags origin "+refs/heads/$BRANCH:refs/peeps/tip"
+          if git merge-base --is-ancestor refs/peeps/tip "$MERGED_SHA"; then
+            echo "::error::the push was refused, and not because $BRANCH moved"
+            exit 1
+          fi
+          echo "$BRANCH moved to $(git rev-parse refs/peeps/tip) while this ran"
+          echo "moved=true" >> "$GITHUB_OUTPUT"

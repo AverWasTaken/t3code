@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks out the daily merge commit from the merge job's bundle (used by the test shards and the
-# push job). The checkout must already contain peeps before the merge (full history, blob:none).
+# push retry). The checkout must already contain peeps before the merge (full history, blob:none).
 #
 #   peeps/scripts/checkout-merge.sh <upstream-sha> <bundle> <merge-sha>
 set -euo pipefail

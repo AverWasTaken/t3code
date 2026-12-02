@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           sparse-checkout: |
             /*
             !/.repos/
@@ -35,6 +36,20 @@ jobs:
 
       - name: Check Peeps hooks in upstream files are still there
         run: node peeps/scripts/check-hooks.ts
+
+      # Like the daily merge, which leaves them out: live on peeps, one could ask for the push key.
+      - name: Check that no upstream workflow comes in
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin "refs/heads/${BASE_REF}"
+          added="$(git diff --no-renames --diff-filter=A --name-only FETCH_HEAD HEAD -- .github/workflows ':!.github/workflows/peeps-*')"
+          [[ -z "$added" ]] || { echo "::error::leave these out: ${added//$'\n'/ }"; exit 1; }
+
+      - name: Check submodule entries
+        run: bash peeps/scripts/check-gitlinks.sh
 
       - name: Push and re-merge scripts
         run: bash peeps/scripts/push-merge.test.sh

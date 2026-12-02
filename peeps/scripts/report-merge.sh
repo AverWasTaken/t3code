@@ -97,7 +97,7 @@ conflicting files:
 
 ${file_list}
 
-to fix by hand: branch \`${fix_branch}\` off \`${branch}\`, \`git merge ${UPSTREAM_SHA}\`, fix, run \`vp run typecheck\` and the tests, open a PR into \`${branch}\`. the next daily run closes this once a merge goes through.
+to fix by hand: branch \`${fix_branch}\` off \`${branch}\`, \`git merge --no-commit ${UPSTREAM_SHA}\`, fix, \`git rm -f\` the files upstream adds under \`.github/workflows\`, commit, run \`vp run typecheck\` and the tests, open a PR into \`${branch}\`. the next daily run closes this once a merge goes through.
 
 ${marker}
 EOF

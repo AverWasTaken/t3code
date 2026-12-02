@@ -87,6 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ inputs.ref || 'peeps' }}
           fetch-depth: 1
           sparse-checkout: peeps
@@ -103,11 +104,13 @@ jobs:
           sha="$(git rev-parse HEAD)"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
           upstream="${UPSTREAM_SHA_INPUT}"
+          [[ -z "$upstream" || "$upstream" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::upstream_sha is not a commit id"; exit 1; }
           if [[ -z "$upstream" ]]; then
             git remote add upstream https://github.com/pingdotgg/t3code.git
-            git fetch -q --filter=tree:0 --no-tags upstream main
-            git fetch -q --filter=tree:0 --deepen=200 origin "$sha" || true
-            upstream="$(git merge-base FETCH_HEAD "$sha" 2>/dev/null || echo unknown)"
+            # with a .gitmodules, git looks for submodule changes in every new commit, one tree download each
+            git fetch -q --no-recurse-submodules --filter=tree:0 --no-tags upstream "+main:refs/peeps/upstream"
+            git fetch -q --no-recurse-submodules --filter=tree:0 --deepen=200 origin "$sha" || true
+            upstream="$(git merge-base refs/peeps/upstream "$sha" 2>/dev/null || echo unknown)"
           fi
           echo "upstream_sha=${upstream}" >> "$GITHUB_OUTPUT"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
@@ -121,9 +124,11 @@ jobs:
 
       - id: version
         name: Resolve version
+        env:
+          CHANNEL: ${{ inputs.channel }}
         run: |
           node peeps/scripts/version.ts \
-            --channel "${{ inputs.channel }}" \
+            --channel "$CHANNEL" \
             --releases "$RUNNER_TEMP/releases.json" \
             --date "$(date -u +%Y%m%d)" \
             --github-output
@@ -139,6 +144,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
           sparse-checkout: |
             /*
@@ -198,6 +204,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
           sparse-checkout: |
             /*
@@ -307,6 +314,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
           sparse-checkout: |
             /*
@@ -549,9 +557,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: write # makes the tag and the release
     env:
-      GH_TOKEN: ${{ github.token }}
       CHANNEL: ${{ inputs.channel }}
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.tag }}
@@ -559,22 +566,31 @@ jobs:
       SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
       UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
     steps:
+      # The publish script comes from the commit this workflow runs from, not from the one that was built.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
           sparse-checkout: peeps
 
-      - name: Download build outputs
+      # By name: jobs that run upstream code can add artifacts to the run.
+      - name: Download the Windows installer
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: artifacts
+          name: desktop-win-x64
+          path: ${{ runner.temp }}/artifacts/desktop-win-x64
+
+      - name: Download the Linux server
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-linux-x64
+          path: ${{ runner.temp }}/artifacts/server-linux-x64
 
       - name: Collect release files
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          cp artifacts/desktop-win-x64/* release-assets/
-          cp artifacts/server-linux-x64/* release-assets/
+          cp "$RUNNER_TEMP"/artifacts/desktop-win-x64/* release-assets/
+          cp "$RUNNER_TEMP"/artifacts/server-linux-x64/* release-assets/
           cd release-assets
           sha256sum -- *.exe *.tar.gz > SHA256SUMS
           ls -la
@@ -584,4 +600,6 @@ jobs:
       # BUILD_INFO.txt, dated now, so the newest release is always first. It has no workflow
       # files, so GITHUB_TOKEN may create it.
       - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash peeps/scripts/publish-release.sh release-assets
