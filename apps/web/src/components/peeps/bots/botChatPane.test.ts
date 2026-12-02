@@ -23,7 +23,7 @@ describe("botChatPane", () => {
   });
 
   it("says offline after a reload with the machine away", () => {
-    const away = { ...ready, connection: "away", threadKnown: false };
+    const away = { ...ready, connection: "away" as const, threadKnown: false };
     expect(botChatPane(away)).toBe("offline");
     expect(botChatPane({ ...away, threadListLoaded: false })).toBe("offline");
     // bot.json could not be read either, so the chat's id is not known.
