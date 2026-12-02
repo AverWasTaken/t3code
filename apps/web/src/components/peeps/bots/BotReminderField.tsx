@@ -53,6 +53,7 @@ const REMINDER_COPY = {
     msg`If Peeps on ${{ machine }} is closed then, it arrives when Peeps opens again.`,
   lateRepeat: (machine: string) => msg`Runs only while Peeps on ${{ machine }} is open.`,
   lateHint: msg("A time of day that is missed by more than 10 minutes is skipped."),
+  empty: msg("Say what to remind you of, and when."),
   save: msg("Save reminder"),
   saving: msg("Saving…"),
   changed: msg("The time changed while you typed. Check it, then save."),
@@ -192,11 +193,31 @@ export function BotReminderField({
   const timeZone = zoneOk ? zoneText.trim() : ownZone;
   const reading = readField(text, cron, timeZone, now);
   const startsThread = inThread || chatThreadId === null;
-  const canSave =
-    reading.kind === "ok" && zoneOk && connected && canOperate && model !== null && !busy;
+  const canSave = connected && canOperate && model !== null && !busy;
+  // Only after a try to save: an empty or half-typed field is not a mistake yet.
+  const [tried, setTried] = useState(false);
+  const textProblem =
+    !tried || reading.kind === "ok"
+      ? null
+      : reading.kind === "empty"
+        ? REMINDER_COPY.empty
+        : reading.text;
 
   const save = async () => {
     if (!canSave || model === null) return;
+    if (reading.kind !== "ok" || !zoneOk) {
+      setTried(reading.kind !== "ok");
+      const field =
+        reading.kind === "empty" || (reading.kind === "problem" && cron.trim() === "")
+          ? "text"
+          : reading.kind === "problem"
+            ? "cron"
+            : "zone";
+      if (field === "zone") setError(m(REMINDER_COPY.badZone));
+      document.getElementById(`${ids}-${field}`)?.focus();
+      return;
+    }
+    setTried(false);
     const savedAt = Date.now();
     const latest = readField(text, cron, timeZone, savedAt);
     // What was on screen is what gets saved.
@@ -230,6 +251,7 @@ export function BotReminderField({
     }
     setText("");
     setCron("");
+    setError(null);
     setRequestId(randomUUID());
   };
 
@@ -243,6 +265,7 @@ export function BotReminderField({
           rows={2}
           value={text}
           placeholder={m(REMINDER_COPY.placeholder)}
+          aria-invalid={textProblem !== null}
           aria-describedby={`${ids}-reading`}
           onChange={(event) => {
             setText(event.target.value);
@@ -256,7 +279,11 @@ export function BotReminderField({
         />
       </div>
       <div id={`${ids}-reading`} aria-live="polite">
-        {reading.kind === "problem" ? (
+        {textProblem !== null ? (
+          <p role="alert" className="text-xs text-destructive-foreground">
+            {m(textProblem)}
+          </p>
+        ) : reading.kind === "problem" ? (
           <p className="text-xs text-muted-foreground">{m(reading.text)}</p>
         ) : reading.kind === "ok" ? (
           <ReadingCard
@@ -293,7 +320,10 @@ export function BotReminderField({
             value={zoneText}
             spellCheck={false}
             aria-invalid={!zoneOk}
-            onChange={(event) => setZoneText(event.target.value)}
+            onChange={(event) => {
+              setZoneText(event.target.value);
+              setError(null);
+            }}
           />
           <p className="text-xs text-muted-foreground">
             {zoneOk ? (
