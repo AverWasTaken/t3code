@@ -351,6 +351,7 @@ async function moveTo(
   source: string,
   options: { asked: boolean; mayRestart?: () => Promise<boolean> },
 ): Promise<boolean> {
+  const wasRunning = app.running;
   const changes = await git.localChanges();
   if (changes !== undefined) {
     log(`local changes:\n${changes}`);
@@ -362,7 +363,6 @@ async function moveTo(
     );
     return false;
   }
-  const wasRunning = app.running;
   const before = await git.head();
   if (before === undefined) throw new Error("there is no working version yet");
   let build: string;
