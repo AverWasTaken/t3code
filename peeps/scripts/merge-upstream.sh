@@ -14,7 +14,7 @@
 #
 # Conflicts only in generated files (pnpm-lock.yaml, routeTree.gen.ts) are resolved here by
 # taking upstream's file; the caller regenerates it from the merged sources. Any other conflict
-# stops the merge. rerere replays resolutions a person (or the AI fixer) recorded before.
+# stops the merge: peeps-push.yml recomputes it and lets only generated files differ.
 set -euo pipefail
 
 upstream_sha="${1:?usage: merge-upstream.sh <upstream-sha>}"
@@ -25,12 +25,9 @@ if git merge-base --is-ancestor "$upstream_sha" HEAD; then
   exit 0
 fi
 
-git config rerere.enabled true
-git config rerere.autoUpdate true
-
 short="$(git rev-parse --short=12 "$upstream_sha")"
 if git merge --no-ff --no-commit --no-edit "$upstream_sha" \
-  -m "merge upstream main (${short}) into peeps"; then
+  -m "merge upstream main (${short}) into peeps" -m "[skip ci]"; then
   echo "status=merged" >> "$out"
   echo "conflicts=" >> "$out"
   echo "regen_lockfile=false" >> "$out"
@@ -40,9 +37,8 @@ fi
 
 mapfile -t conflicted < <(git diff --name-only --diff-filter=U)
 if [[ ${#conflicted[@]} -eq 0 ]]; then
-  # git stopped for another reason (for example rerere resolved everything but left it unstaged).
-  git add -A
-  mapfile -t conflicted < <(git diff --cached --name-only --diff-filter=U)
+  echo "git stopped without a conflict" >&2
+  exit 1
 fi
 
 regen_lockfile=false

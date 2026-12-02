@@ -41,65 +41,20 @@ jobs:
     name: Merge and check
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    permissions:
-      contents: read
-      actions: write
     outputs:
       status: ${{ steps.merge.outputs.status }}
       conflicts: ${{ steps.merge.outputs.conflicts }}
       upstream_sha: ${{ steps.upstream.outputs.sha }}
       base_sha: ${{ steps.upstream.outputs.base }}
       merged_sha: ${{ steps.bundle.outputs.sha }}
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
       failed_step: ${{ steps.failed.outputs.step }}
-    env:
-      PEEPS_PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
-      PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
     steps:
-      # GitHub switches scheduled workflows off after 60 days without repository activity.
-      # Re-enabling them through the API on every run resets that. Never fails the job.
-      - name: Keep scheduled workflows enabled
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for wf in peeps-upstream-merge.yml peeps-stable.yml; do
-            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/enable" || true
-          done
-
-      # Upstream's own workflows (Blacksmith runners, T3's deploys, schedules) must not run in
-      # the fork. Anything new upstream adds is switched off here before it can fire.
-      - name: Keep upstream workflows disabled
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows" \
-            --jq '.workflows[] | select(.state == "active") | select(.path | startswith(".github/workflows/")) | select(.path | startswith(".github/workflows/peeps-") | not) | "\(.id) \(.path)"' |
-            while read -r id path; do
-              echo "disabling ${path}"
-              gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${id}/disable" || true
-            done
-
-      - name: Checkout peeps (deploy key)
-        if: env.PEEPS_PUSH_TOKEN == ''
+      - name: Checkout peeps
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ env.PEEPS_BRANCH }}
-          ssh-key: ${{ secrets.PEEPS_PUSH_KEY }}
-          fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
-
-      - name: Checkout peeps (token)
-        if: env.PEEPS_PUSH_TOKEN != ''
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ env.PEEPS_BRANCH }}
-          token: ${{ secrets.PEEPS_PUSH_TOKEN }}
           fetch-depth: 0
           filter: blob:none
           sparse-checkout: |
@@ -119,25 +74,24 @@ jobs:
           echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Restore merge resolutions (rerere)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .git/rr-cache
-          key: peeps-rerere-${{ github.run_id }}
-          restore-keys: peeps-rerere-
-
       - id: merge
         name: Merge upstream main
-        run: bash peeps/scripts/merge-upstream.sh "${{ steps.upstream.outputs.sha }}"
+        env:
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+        run: bash peeps/scripts/merge-upstream.sh "$UPSTREAM_SHA"
 
       - name: Nothing new upstream
         if: steps.merge.outputs.status == 'up-to-date'
-        run: echo "peeps already contains upstream ${{ steps.upstream.outputs.sha }}." >> "$GITHUB_STEP_SUMMARY"
+        env:
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+        run: echo "peeps already contains upstream ${UPSTREAM_SHA}." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stop on conflict
         if: steps.merge.outputs.status == 'conflict'
+        env:
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
         run: |
-          echo "::error::Upstream merge conflicts in: ${{ steps.merge.outputs.conflicts }}"
+          echo "::error::Upstream merge conflicts in: ${CONFLICTS}"
           exit 1
 
       - name: Install browser secret helper build libraries
@@ -167,10 +121,13 @@ jobs:
       # router plugin rewrites it from the merged route files.
       - name: Regenerate route trees
         if: steps.merge.outputs.status == 'merged' && steps.merge.outputs.regen_routes != ''
+        env:
+          REGEN_ROUTES: ${{ steps.merge.outputs.regen_routes }}
         run: |
           set -euo pipefail
           vp run --filter @t3tools/web build
-          git add ${{ steps.merge.outputs.regen_routes }}
+          read -r -a routes <<< "$REGEN_ROUTES"
+          git add -- "${routes[@]}"
 
       - name: Commit merge
         if: steps.merge.outputs.status == 'merged'
@@ -188,6 +145,11 @@ jobs:
         name: Check Peeps hooks in upstream files are still there
         if: steps.merge.outputs.status == 'merged'
         run: node peeps/scripts/check-hooks.ts
+
+      - id: check_gitlinks
+        name: Check submodule entries
+        if: steps.merge.outputs.status == 'merged'
+        run: bash peeps/scripts/check-gitlinks.sh
 
       - id: check_types
         name: Typecheck
@@ -218,10 +180,14 @@ jobs:
       - id: bundle
         name: Bundle the merge commit
         if: steps.merge.outputs.status == 'merged'
+        env:
+          BASE_SHA: ${{ steps.upstream.outputs.base }}
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
         run: |
           set -euo pipefail
-          git bundle create "$RUNNER_TEMP/merge.bundle" HEAD "^${{ steps.upstream.outputs.base }}" "^${{ steps.upstream.outputs.sha }}"
+          git bundle create "$RUNNER_TEMP/merge.bundle" HEAD "^$BASE_SHA" "^$UPSTREAM_SHA"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/merge.bundle" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           ls -la "$RUNNER_TEMP/merge.bundle"
 
       - name: Upload the merge commit
@@ -233,24 +199,26 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Save merge resolutions (rerere)
-        if: always() && steps.merge.outputs.status == 'merged'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .git/rr-cache
-          key: peeps-rerere-${{ github.run_id }}
-
       - id: failed
         name: Name the failing step
         if: failure()
+        env:
+          STATUS: ${{ steps.merge.outputs.status }}
+          BRAND: ${{ steps.check_brand.outcome }}
+          HOOKS: ${{ steps.check_hooks.outcome }}
+          GITLINKS: ${{ steps.check_gitlinks.outcome }}
+          TYPES: ${{ steps.check_types.outcome }}
+          TYPES_BRANDED: ${{ steps.check_types_branded.outcome }}
+          TEST_PACKAGES: ${{ steps.test_packages.outcome }}
         run: |
           step=unknown
-          if [[ "${{ steps.merge.outputs.status }}" == "conflict" ]]; then step="merge (conflict)";
-          elif [[ "${{ steps.check_brand.outcome }}" == "failure" ]]; then step="brand check";
-          elif [[ "${{ steps.check_hooks.outcome }}" == "failure" ]]; then step="peeps hooks check";
-          elif [[ "${{ steps.check_types.outcome }}" == "failure" ]]; then step="typecheck";
-          elif [[ "${{ steps.check_types_branded.outcome }}" == "failure" ]]; then step="typecheck (branded)";
-          elif [[ "${{ steps.test_packages.outcome }}" == "failure" ]]; then step="unit tests (packages)";
+          if [[ "$STATUS" == "conflict" ]]; then step="merge (conflict)";
+          elif [[ "$BRAND" == "failure" ]]; then step="brand check";
+          elif [[ "$HOOKS" == "failure" ]]; then step="peeps hooks check";
+          elif [[ "$GITLINKS" == "failure" ]]; then step="submodule entries check";
+          elif [[ "$TYPES" == "failure" ]]; then step="typecheck";
+          elif [[ "$TYPES_BRANDED" == "failure" ]]; then step="typecheck (branded)";
+          elif [[ "$TEST_PACKAGES" == "failure" ]]; then step="unit tests (packages)";
           fi
           echo "step=${step}" >> "$GITHUB_OUTPUT"
 
@@ -267,6 +235,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.merge.outputs.base_sha }}
           fetch-depth: 0
           filter: blob:none
@@ -280,7 +249,10 @@ jobs:
           name: merge-bundle
           path: ${{ runner.temp }}/bundle
       - name: Check out the merge commit
-        run: bash peeps/scripts/checkout-merge.sh "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
+        env:
+          UPSTREAM_SHA: ${{ needs.merge.outputs.upstream_sha }}
+          MERGED_SHA: ${{ needs.merge.outputs.merged_sha }}
+        run: bash peeps/scripts/checkout-merge.sh "$UPSTREAM_SHA" "$RUNNER_TEMP/bundle/merge.bundle" "$MERGED_SHA"
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
       - name: Install Chromium for server browser tests
@@ -308,6 +280,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.merge.outputs.base_sha }}
           fetch-depth: 0
           filter: blob:none
@@ -321,7 +294,10 @@ jobs:
           name: merge-bundle
           path: ${{ runner.temp }}/bundle
       - name: Check out the merge commit
-        run: bash peeps/scripts/checkout-merge.sh "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
+        env:
+          UPSTREAM_SHA: ${{ needs.merge.outputs.upstream_sha }}
+          MERGED_SHA: ${{ needs.merge.outputs.merged_sha }}
+        run: bash peeps/scripts/checkout-merge.sh "$UPSTREAM_SHA" "$RUNNER_TEMP/bundle/merge.bundle" "$MERGED_SHA"
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
       - name: Install Chromium for web browser tests
@@ -340,44 +316,14 @@ jobs:
     name: Push peeps
     needs: [merge, test_server, test_web]
     if: needs.merge.outputs.status == 'merged' && needs.test_server.result == 'success' && needs.test_web.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
+    uses: ./.github/workflows/peeps-push.yml
+    with:
+      merged_sha: ${{ needs.merge.outputs.merged_sha }}
+      bundle: merge-bundle
+      bundle_sha256: ${{ needs.merge.outputs.bundle_sha256 }}
+    secrets:
+      PEEPS_PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
       PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
-    outputs:
-      sha: ${{ steps.push.outputs.sha }}
-      moved: ${{ steps.push.outputs.moved }}
-    steps:
-      - name: Checkout peeps (deploy key)
-        if: env.PEEPS_PUSH_TOKEN == ''
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ needs.merge.outputs.base_sha }}
-          ssh-key: ${{ secrets.PEEPS_PUSH_KEY }}
-          fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: peeps
-      - name: Checkout peeps (token)
-        if: env.PEEPS_PUSH_TOKEN != ''
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ needs.merge.outputs.base_sha }}
-          token: ${{ secrets.PEEPS_PUSH_TOKEN }}
-          fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: peeps
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: merge-bundle
-          path: ${{ runner.temp }}/bundle
-      - id: push
-        name: Push peeps
-        run: |
-          set -euo pipefail
-          cp -r peeps/scripts "$RUNNER_TEMP/peeps-scripts"
-          bash "$RUNNER_TEMP/peeps-scripts/checkout-merge.sh" "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
-          # never a force push: when peeps moved since the merge started, the retries below take over
-          bash "$RUNNER_TEMP/peeps-scripts/push-merge.sh" "${{ needs.merge.outputs.merged_sha }}"
 
   push_retry_1:
     name: Push retry 1
@@ -400,12 +346,47 @@ jobs:
     uses: ./.github/workflows/peeps-push-retry.yml
     with:
       merged_sha: ${{ needs.push_retry_1.outputs.merged_sha }}
-      bundle: ${{ needs.push_retry_1.outputs.bundle }}
+      bundle: merge-bundle-retry-1
       upstream_sha: ${{ needs.merge.outputs.upstream_sha }}
       attempt: "2"
     secrets:
       PEEPS_PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
       PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
+
+  # Upstream's own workflows (Blacksmith runners, T3's deploys, schedules) must not run in the fork.
+  # Anything new upstream adds is switched off right after the push. Never blocks the run.
+  # GitHub also switches scheduled workflows off after 60 days without repository activity;
+  # re-enabling them through the API on every run resets that. Runs no repository code.
+  workflows:
+    name: Keep upstream workflows disabled
+    needs: [merge, push, push_retry_1, push_retry_2]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED: ${{ needs.push.outputs.sha || needs.push_retry_1.outputs.sha || needs.push_retry_2.outputs.sha }}
+        run: |
+          for wf in peeps-upstream-merge.yml peeps-stable.yml; do
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/enable" || true
+          done
+          disable() {
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows" \
+              --jq '.workflows[] | select(.state == "active") | select(.path | startswith(".github/workflows/")) | select(.path | startswith(".github/workflows/peeps-") | not) | "\(.id) \(.path)"' |
+              while read -r id path; do
+                echo "disabling ${path}"
+                gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/${id}/disable" || true
+              done
+          }
+          disable
+          # a file that was just pushed can take a moment to show up in the list
+          if [[ -n "$PUSHED" ]]; then
+            for _ in 1 2 3; do sleep 20; disable; done
+          fi
 
   nightly:
     name: Nightly build
@@ -422,7 +403,8 @@ jobs:
     with:
       channel: nightly
       ref: ${{ needs.push.outputs.sha || needs.push_retry_1.outputs.sha || needs.push_retry_2.outputs.sha || needs.merge.outputs.base_sha }}
-      upstream_sha: ${{ needs.merge.outputs.upstream_sha }}
+      # as checked by the push job: the merge job's own outputs come from a machine upstream code ran on
+      upstream_sha: ${{ needs.push.outputs.upstream_sha || needs.push_retry_1.outputs.upstream_sha || needs.push_retry_2.outputs.upstream_sha }}
 
   report:
     name: Report result
@@ -434,7 +416,6 @@ jobs:
       contents: write
       issues: write
     env:
-      GH_TOKEN: ${{ github.token }}
       MERGE_RESULT: ${{ needs.merge.result }}
       TEST_SERVER_RESULT: ${{ needs.test_server.result }}
       TEST_WEB_RESULT: ${{ needs.test_web.result }}
@@ -455,7 +436,9 @@ jobs:
       - name: Checkout scripts
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ needs.merge.outputs.base_sha || github.sha }}
+          persist-credentials: false
           sparse-checkout: peeps
       - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash peeps/scripts/report-merge.sh

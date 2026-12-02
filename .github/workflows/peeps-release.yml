@@ -87,6 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ inputs.ref || 'peeps' }}
           fetch-depth: 1
           sparse-checkout: peeps
@@ -103,6 +104,7 @@ jobs:
           sha="$(git rev-parse HEAD)"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
           upstream="${UPSTREAM_SHA_INPUT}"
+          [[ -z "$upstream" || "$upstream" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::upstream_sha is not a commit id"; exit 1; }
           if [[ -z "$upstream" ]]; then
             git remote add upstream https://github.com/pingdotgg/t3code.git
             git fetch -q --filter=tree:0 --no-tags upstream main
@@ -121,9 +123,11 @@ jobs:
 
       - id: version
         name: Resolve version
+        env:
+          CHANNEL: ${{ inputs.channel }}
         run: |
           node peeps/scripts/version.ts \
-            --channel "${{ inputs.channel }}" \
+            --channel "$CHANNEL" \
             --releases "$RUNNER_TEMP/releases.json" \
             --date "$(date -u +%Y%m%d)" \
             --github-output
@@ -139,6 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
           sparse-checkout: |
             /*
@@ -198,6 +203,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
           sparse-checkout: |
             /*
@@ -307,6 +313,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           ref: ${{ needs.prepare.outputs.sha }}
           sparse-checkout: |
             /*
@@ -549,9 +556,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: write # makes the tag and the release
     env:
-      GH_TOKEN: ${{ github.token }}
       CHANNEL: ${{ inputs.channel }}
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.tag }}
@@ -559,9 +565,10 @@ jobs:
       SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
       UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
     steps:
+      # The publish script comes from the commit this workflow runs from, not from the one that was built.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
           sparse-checkout: peeps
 
       - name: Download build outputs
@@ -584,4 +591,6 @@ jobs:
       # BUILD_INFO.txt, dated now, so the newest release is always first. It has no workflow
       # files, so GITHUB_TOKEN may create it.
       - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash peeps/scripts/publish-release.sh release-assets
