@@ -52,6 +52,9 @@ export class Git {
         ...["-c", "core.hooksPath=/dev/null"],
         ...["-c", "maintenance.auto=false"],
         ...["-c", "gc.auto=0"],
+        // git for windows caches folder listings during a checkout. files the same checkout just
+        // fetched are then "missing", and it still exits 0. took a while to find
+        ...["-c", "core.fscache=false"],
         ...["-c", "advice.detachedHead=false"],
         ...args,
       ],
@@ -160,10 +163,58 @@ export class Git {
   async checkout(commit: string) {
     NodeFS.writeFileSync(this.#marker(), `${(await this.head()) ?? ""} ${commit}`);
     // refuses instead of overwriting local edits
-    const moving = this.run(["checkout", "-q", "--detach", commit], { timeoutMs: 900_000 });
+    const moving = this.#move(commit);
     this.#checkingOut = moving.catch(() => undefined);
     await moving;
     NodeFS.rmSync(this.#marker(), { force: true });
+  }
+
+  async #move(commit: string) {
+    const before = await this.head();
+    const indexed = await this.out(["ls-files", "--", "package.json"]);
+    if (before !== undefined && indexed !== "") {
+      const raw = await this.out(["diff-tree", "-r", "--no-renames", "--raw", "-z", before, commit]);
+      const changed = [...raw.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) /g)].map((match) => match[1]);
+      await this.#download(changed.filter((id) => id !== undefined));
+    }
+    await this.run(["checkout", "-q", "--detach", commit], { timeoutMs: 900_000 });
+    // an exit code of 0 is not enough to believe every file is there
+    const missing = await this.run(["ls-files", "-d", "-z"]);
+    if (missing === "") return;
+    await this.run(["checkout", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"], {
+      input: missing,
+      timeoutMs: 900_000,
+    });
+    if ((await this.run(["ls-files", "-d", "-z"])) !== "") throw new Error("some files are missing");
+  }
+
+  /** Downloads the given blobs in one go. git by itself fetches them one at a time, slowly. */
+  async #download(ids: readonly string[]) {
+    const wanted = [...new Set(ids)].filter((id) => !/^0+$/.test(id));
+    if (wanted.length === 0) return;
+    // asking about single objects would make git fetch them one by one. listing what is here does not
+    const here = await this.run([
+      ...["cat-file", "--batch-all-objects", "--unordered"],
+      "--batch-check=%(objectname)",
+    ]);
+    const known = new Set(here.split("\n"));
+    const missing = wanted.filter((id) => !known.has(id));
+    if (missing.length === 0) return;
+    await this.run(
+      [
+        ...["-c", "fetch.negotiationAlgorithm=noop"],
+        ...["fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head"],
+        ...["--recurse-submodules=no", "--filter=blob:none", "--stdin"],
+      ],
+      { input: `${missing.join("\n")}\n`, timeoutMs: 900_000 },
+    );
+  }
+
+  /** Every download adds a pack file. Tidies up once there are many. */
+  async tidy() {
+    const packs = NodeFS.readdirSync(NodePath.join(this.config.appDir, ".git/objects/pack"));
+    if (packs.filter((file) => file.endsWith(".pack")).length < 80) return;
+    await this.run(["gc", "-q"], { timeoutMs: 900_000 });
   }
 
   /** Closing waits for a checkout in progress: half of one looks like someone's edits. */
@@ -231,14 +282,17 @@ export class Git {
       NodeFS.mkdirSync(tree);
       const env = { GIT_INDEX_FILE: NodePath.join(temp, "index") };
       await this.run(["read-tree", source], { env });
-      const take = (files: readonly string[]) =>
-        this.run(
+      const take = async (files: readonly string[]) => {
+        const listed = await this.out(["ls-tree", "-r", source, "--", ...files]);
+        await this.#download(listed.split("\n").map((line) => line.split(/\s+/)[2] ?? "0"));
+        await this.run(
           [
             ...["--work-tree", tree, "checkout", source],
             ...["--pathspec-from-file=-", "--pathspec-file-nul"],
           ],
           { env, input: files.join("\0") },
         );
+      };
       await take(["peeps"]);
       const brandScript = NodePath.join(tree, "peeps/brand/brand.ts");
       const branded = await this.#brandedFiles(brandScript);

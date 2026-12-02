@@ -70,8 +70,8 @@ try {
 
 if (-not $Yes) {
   if ($failed.Count -eq 0) {
-    [void][Windows.Forms.MessageBox]::Show('Peeps Dev is gone.', $title, 'OK', 'Information')
+    [void][Windows.Forms.MessageBox]::Show('Peeps Dev has been removed.', $title, 'OK', 'Information')
   } else {
-    [void][Windows.Forms.MessageBox]::Show("Some of it could not be removed, probably because a program is still using it. Restart the PC and run this again.`n`n$($failed -join "`n")", $title, 'OK', 'Warning')
+    [void][Windows.Forms.MessageBox]::Show("Some files could not be removed because another program is using them. Restart your PC and run this again.`n`n$($failed -join "`n")", $title, 'OK', 'Warning')
   }
 } elseif ($failed.Count -gt 0) { throw ($failed -join '; ') }

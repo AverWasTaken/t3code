@@ -189,7 +189,7 @@ function Show-Versions {
 
 function Show-VersionDialog($versions) {
   $dialog = New-Object Windows.Forms.Form
-  $dialog.Text = 'Which version do you want to see?'
+  $dialog.Text = 'Which version do you want to try?'
   $dialog.Icon = $icon
   $dialog.Font = $form.Font
   $dialog.ClientSize = New-Object Drawing.Size (Px 620), (Px 340)
@@ -302,7 +302,7 @@ $timer.Add_Tick({
         if ($code -eq 0) { Start-Engine }
         else {
           Write-TextFile (Join-Path $LogFolder 'engine.log') $engineErrors.Result
-          $script:stuck = 'The tools could not be downloaded. Check the internet connection, then press "Open" to try again.'
+          $script:stuck = 'Could not download the tools. Check your internet connection, then press "Open" to try again.'
         }
       }
       if (Test-Path $StatusFile) {
@@ -318,7 +318,7 @@ $timer.Add_Tick({
           if ($status.popup) { Show-Balloon $status.notice ($status.noticeLevel -eq 'problem') }
         }
         if ($status.phase -ne $seenPhase) {
-          if ($status.phase -eq 'updating' -and $seenPhase -eq 'running' -and $status.headline -match 'restart') { Show-Balloon 'A new version is here. Peeps Dev restarts by itself in a moment.' $false }
+          if ($status.phase -eq 'updating' -and $seenPhase -eq 'running' -and $status.headline -match 'restart') { Show-Balloon 'A new version is ready. Peeps Dev will restart in a moment.' $false }
           $script:seenPhase = $status.phase
           if ($status.phase -eq 'running' -and -not $minimizedOnce) {
             $script:minimizedOnce = $true

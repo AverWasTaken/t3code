@@ -313,7 +313,7 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
   if (changes !== undefined) {
     log(`local changes:\n${changes}`);
     notice(
-      "Someone changed files in the Peeps Dev folder, so updates are paused. Nothing was overwritten.",
+      "Files in the Peeps Dev folder were changed by hand, so updates are paused. Nothing was overwritten.",
       "problem",
     );
     return false;
@@ -352,7 +352,7 @@ async function moveTo(source: string, options: { asked: boolean }): Promise<bool
 
   const wasRunning = app.running;
   if (wasRunning) {
-    phase("updating", "Updating. Peeps Dev restarts by itself in a moment");
+    phase("updating", "Updating. Peeps Dev will restart in a moment");
     show({ popup: true });
     await app.stop();
   }
@@ -411,7 +411,7 @@ async function checkForUpdates() {
     offline = false;
   } catch (cause) {
     log(`fetch: ${plainProblem(cause)}`);
-    if (!offline) notice("GitHub can't be reached right now. Peeps Dev keeps running and tries again.");
+    if (!offline) notice("Can't reach GitHub right now. Peeps Dev keeps running and tries again.");
     offline = true;
     return;
   }
@@ -420,7 +420,7 @@ async function checkForUpdates() {
     if (pausedFor !== settings.branch) {
       pausedFor = settings.branch;
       notice(
-        `"${settings.branch}" is gone, probably because it was finished and added to Latest. Choose "Back to latest" when you are done here.`,
+        `"${settings.branch}" is no longer available, probably because it was added to Latest. Press "Back to latest" when you are done here.`,
       );
     }
     return;
@@ -478,7 +478,7 @@ async function saveLauncher() {
 async function switchTo(branch: string) {
   const target = await git.remoteCommit(branch);
   if (target === undefined) {
-    notice(`"${branch}" is not there any more.`, "problem");
+    notice(`"${branch}" is no longer available.`, "problem");
     return;
   }
   const previous = { branch: settings.branch, title: settings.title };
@@ -655,6 +655,7 @@ async function setUp() {
   await app.start(head);
   phase("running", "Running");
   await saveLauncher();
+  await git.tidy();
 }
 
 // one thing at a time: an update never overlaps a switch, a copy or a close
