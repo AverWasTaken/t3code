@@ -789,6 +789,10 @@ it.layer(layerTest)("use bot tools in this chat again", (it) => {
         patched(messageId, "$.text", JSON.stringify("x".repeat(70_000))),
       );
       yield* blocked(({ messageId }) => patched(messageId, "$.text", '" "'));
+      // Edited in the queue: what it said first is gone.
+      yield* blocked(({ messageId }) =>
+        patched(messageId, "$.updatedAt", '"2099-01-01T00:00:00.000Z"'),
+      );
       for (const type of ["queued-run.edit", "runtime-request.respond"]) {
         yield* blocked(
           ({ threadId }) => sql`

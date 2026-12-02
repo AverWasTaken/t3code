@@ -193,6 +193,8 @@ const foreignMessage = (message: Message, why: Refusal): Foreign => ({
           },
   text:
     CAN_BE_SHOWN.has(why) &&
+    // The owner may edit what waits. T3 keeps only the new words, and the model may have read the old.
+    millis(message.updatedAt) <= millis(message.createdAt) &&
     message.attachments.length === 0 &&
     message.context === undefined &&
     message.workflowScript === undefined &&

@@ -126,7 +126,7 @@ can edit, fire and edit back: the words; for a chat the schedule started also th
 can be trusted: T3 makes up a worktree's path and branch for each run. The live row only decides what the page says ("not confirmed", "changed").
 Saving on the bot's page trusts what was sent, if the answer is that; T3's own Settings and the phone app can't, so those say "Changed since you confirmed it". A
 web address is trusted by the click only. Confirming a schedule anew keeps the earlier terms (`confirmed_before`) for messages written before that moment (the last 50). Left open: an agent can fire a
-trusted schedule early or often (the breaker counts), switch `fresh_session` on for a run, choose the model of the chat it runs in, and with full
+trusted schedule early or often (the breaker counts), switch `fresh_session` on or off for a run, choose the model of the chat it runs in, and with full
 access move the bot's folder away, fire, and move it back.
 
 **Offering the tools.** `McpServer.visibility` asks on every list and call; it only hides. Harnesses that search for tools

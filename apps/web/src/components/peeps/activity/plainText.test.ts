@@ -18,6 +18,7 @@ it("writes out selectors and fillers, but for the one an emoji needs", () => {
 it("leaves emoji whole", () => {
   for (const text of ["👨‍👩‍👧", "❤️‍🔥", "👍🏽", "🏳️‍🌈", "1️⃣", "🇩🇪"]) expect(plainText(text)).toBe(text);
   expect(plainText("a\u200Db")).toBe("a[U+200D]b");
+  expect(plainText("1\u200D2 1\uFE0F2 #\u200D*")).toBe("1[U+200D]2 1[U+FE0F]2 #[U+200D]*");
   expect(plainText("👨\u200Dx")).toBe("👨[U+200D]x");
   expect(plainText("👨\uFE0F\uFE0F")).toBe("👨\uFE0F[U+FE0F]");
 });
