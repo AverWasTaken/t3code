@@ -62,7 +62,11 @@ const show = (page: unknown, options: { connected?: boolean } = {}) => {
   state.pages = new Map([[null, page]]);
   state.opened = [];
   return render(
-    <BotActivityPanel bot={bot} onOpenThread={(id: ThreadId) => state.opened.push(id)} />,
+    <BotActivityPanel
+      bot={bot}
+      onOpenThread={(id: ThreadId) => state.opened.push(id)}
+      onNewChat={() => {}}
+    />,
   );
 };
 

@@ -118,9 +118,12 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
     if (why !== null || !scheduled) return why;
     const taskId = yield* firstSchedule(thread);
     const trusted = taskId === undefined ? undefined : yield* store.trusted(taskId);
-    return trusted !== undefined && !runsInChat(trusted.terms) && mayActIn(trusted, thread)
-      ? null
-      : ("schedule-not-trusted" as const);
+    const everStarts =
+      trusted !== undefined &&
+      [trusted.terms, ...trusted.earlier.map((one) => one.terms)].some(
+        (terms) => !runsInChat(terms) && mayActIn(terms, thread),
+      );
+    return everStarts ? null : ("schedule-not-trusted" as const);
   });
 
   const threadVerdict = Effect.fn("Peeps.threadVerdict")(function* (
@@ -191,7 +194,6 @@ export function makeIdentity(upstream: PeepsUpstream["Service"], store: Identity
         ),
       ),
     foreign,
-    ranAs: history.ranAs,
     standing: judgeBot,
   };
 }

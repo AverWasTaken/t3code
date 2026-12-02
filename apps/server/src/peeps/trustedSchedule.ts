@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - a plain sha256, so the judges stay synchronous.
 import { scheduledTaskThreadMode } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
 
 import type { Message, Run, StartedModes, Task, Thread } from "./upstream.ts";
@@ -35,7 +36,17 @@ export interface ScheduleTerms {
 export interface TrustedSchedule {
   readonly taskId: string;
   readonly terms: ScheduleTerms;
+  /** What the owner had agreed to before, and until when. Runs of that time stay theirs. */
+  readonly earlier: readonly { readonly terms: ScheduleTerms; readonly until: number }[];
 }
+
+/** What the owner had agreed to when a run was asked for. T3 sets that time. */
+export const termsAt = (trusted: TrustedSchedule, run: Run): readonly ScheduleTerms[] => [
+  trusted.terms,
+  ...trusted.earlier
+    .filter((one) => DateTime.toEpochMillis(run.requestedAt) <= one.until)
+    .map((one) => one.terms),
+];
 
 /** A chat the schedule runs in, instead of one of its own. T3 then takes the chat's mode and model. */
 export const runsInChat = (terms: ScheduleTerms) => terms.threadMode !== "new_thread";
@@ -62,9 +73,9 @@ export const canBeTrusted = (terms: ScheduleTerms) =>
   canonical(terms.workspaceStrategy) === canonical({ type: "root" });
 
 /** The chat is one this schedule may speak in. */
-export const mayActIn = (trusted: TrustedSchedule, thread: Thread) =>
-  trusted.terms.projectId === thread.projectId &&
-  (runsInChat(trusted.terms) ? trusted.terms.threadId === thread.id : thread.worktreePath === null);
+export const mayActIn = (terms: ScheduleTerms, thread: Thread) =>
+  terms.projectId === thread.projectId &&
+  (runsInChat(terms) ? terms.threadId === thread.id : thread.worktreePath === null);
 
 /**
  * What ran is what the owner agreed to. The live row proves nothing: any agent can edit a schedule,
@@ -80,16 +91,16 @@ export const ranAsTrusted = (
     /** The schedule started this thread, so its model and modes are the schedule's. */
     readonly startedThread: boolean;
   },
-) => {
-  const { terms } = trusted;
-  if (!mayActIn(trusted, input.thread)) return false;
-  if (input.message.text !== terms.prompt) return false;
-  if (input.message.attachments.length > 0 || input.message.context !== undefined) return false;
-  if (runsInChat(terms)) return true;
-  return (
-    input.startedThread &&
-    input.modes?.runtimeMode === terms.runtimeMode &&
-    input.modes.interactionMode === terms.interactionMode &&
-    canonical(input.run.modelSelection) === canonical(terms.modelSelection)
+) =>
+  input.message.attachments.length === 0 &&
+  input.message.context === undefined &&
+  termsAt(trusted, input.run).some(
+    (terms) =>
+      mayActIn(terms, input.thread) &&
+      input.message.text === terms.prompt &&
+      (runsInChat(terms) ||
+        (input.startedThread &&
+          input.modes?.runtimeMode === terms.runtimeMode &&
+          input.modes.interactionMode === terms.interactionMode &&
+          canonical(input.run.modelSelection) === canonical(terms.modelSelection))),
   );
-};

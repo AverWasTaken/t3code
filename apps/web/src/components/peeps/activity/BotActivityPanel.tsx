@@ -24,9 +24,11 @@ const SHOWN = 50;
 export function BotActivityPanel({
   bot,
   onOpenThread,
+  onNewChat,
 }: {
   readonly bot: PeepsBot;
   readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly onNewChat: () => void;
 }) {
   const m = useMessages();
   const connected = useConnectedEnvironmentIds().includes(bot.environmentId);
@@ -42,7 +44,9 @@ export function BotActivityPanel({
       {answered ? (
         <p className="text-xs text-muted-foreground">{m(ACTIVITY_COPY.intro(bot.file.name))}</p>
       ) : null}
-      {connected && answered ? <StoppedChats bot={bot} onOpenThread={onOpenThread} /> : null}
+      {connected && answered ? (
+        <StoppedChats bot={bot} onOpenThread={onOpenThread} onNewChat={onNewChat} />
+      ) : null}
       <ActivityPage bot={bot} before={null} connected={connected} onOpenThread={onOpenThread} />
       {connected && answered ? <Chats bot={bot} onOpenThread={onOpenThread} /> : null}
     </div>
@@ -156,8 +160,10 @@ function Unsure({ bot, why }: { readonly bot: PeepsBot; readonly why: string }) 
 function StoppedChats({
   bot,
   onOpenThread,
+  onNewChat,
 }: {
   readonly bot: PeepsBot;
+  readonly onNewChat: () => void;
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
   const m = useMessages();
@@ -214,6 +220,7 @@ function StoppedChats({
           bot={bot}
           threadId={asked}
           open
+          onNewChat={onNewChat}
           onOpenChange={(open) => {
             if (!open) setAsked(null);
           }}

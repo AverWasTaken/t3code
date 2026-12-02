@@ -81,7 +81,7 @@ const botRoute = <E>(
   handle: (
     project: Bot,
     query: URLSearchParams,
-  ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E>,
+  ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, HttpRouter.RouteContext>,
 ) =>
   HttpRouter.add(
     "GET",
@@ -184,26 +184,23 @@ const routes = (runtime: Runtime) => {
         .schedulesOf(project)
         .pipe(Effect.map((schedules) => json({ state: "ready", schedules }))),
     ),
-    HttpRouter.add(
-      "GET",
-      "/api/peeps/chats/:threadId/foreign",
-      signedIn(
-        Effect.gen(function* () {
-          const { threadId } = yield* HttpRouter.params;
-          if (threadId === undefined || threadId.length > 200) return notFound;
-          const asked = yield* runtime.chatQuestion(ThreadId.make(threadId));
-          return asked === null ? notFound : json({ state: "ready", ...asked.question });
-        }),
-      ),
+    botRoute(runtime, "/api/peeps/bots/:projectId/chats/:threadId/foreign", (project) =>
+      Effect.gen(function* () {
+        const { threadId } = yield* HttpRouter.params;
+        if (threadId === undefined || threadId.length > 200) return notFound;
+        const asked = yield* runtime.chatQuestion(project, ThreadId.make(threadId));
+        return asked === null ? notFound : json({ state: "ready", ...asked.question });
+      }),
     ),
     botClick("/api/peeps/bots/:projectId/confirm", ConfirmBody, (project, seen) =>
       runtime.confirmBot(project, seen).pipe(Effect.map(done)),
     ),
-    clickRoute("/api/peeps/chats/:threadId/cover", CoverBody, ({ digest }) =>
+    clickRoute("/api/peeps/bots/:projectId/chats/:threadId/cover", CoverBody, ({ digest }) =>
       Effect.gen(function* () {
         const { threadId } = yield* HttpRouter.params;
-        if (threadId === undefined || threadId.length > 200) return notFound;
-        return done(yield* runtime.coverChat(ThreadId.make(threadId), digest));
+        const project = yield* botOf(runtime);
+        if (project === null || threadId === undefined || threadId.length > 200) return notFound;
+        return done(yield* runtime.coverChat(project, ThreadId.make(threadId), digest));
       }),
     ),
     clickRoute("/api/peeps/schedules/:taskId/trust", TrustBody, ({ seen }) =>

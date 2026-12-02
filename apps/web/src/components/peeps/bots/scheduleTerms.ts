@@ -20,7 +20,7 @@ export const termsOfTask = (task: ScheduledTask): ScheduleTerms => ({
 });
 
 /** Key order is the writer's business. */
-const stable = (value: unknown): string =>
+export const stable = (value: unknown): string =>
   JSON.stringify(value, (_, inner: unknown) =>
     inner !== null && typeof inner === "object" && !Array.isArray(inner)
       ? Object.fromEntries(Object.entries(inner).toSorted(([a], [b]) => (a < b ? -1 : 1)))

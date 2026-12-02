@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -812,6 +813,33 @@ it.layer(layerTest)("schedules", (it) => {
         yield* remind();
         yield* expectRefused(projectId, threadId, "schedule-not-trusted");
       }),
+  );
+
+  it.effect("the owner rewording a schedule takes nothing from what it did before", () =>
+    Effect.gen(function* () {
+      const { projectId, threadId } = yield* ownerChat();
+      const id = next("scheduled-task:uuid");
+      tasks.set(id, task(projectId, { id: ScheduledTaskId.make(id) }));
+      assert.equal(yield* trust(id), "ok");
+      const own = yield* ran(projectId, id);
+      yield* finishAll(own);
+      // Its run reports to the main chat.
+      yield* send(threadId, {
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: own,
+        commandId: CommandId.make(next("command:mcp")),
+      });
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+      yield* TestClock.adjust("1 second");
+      tasks.set(id, { ...tasks.get(id)!, prompt: "check my mail" } as ScheduledTask);
+      assert.equal(yield* trust(id), "ok");
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+      // The old words again, from now on, are nobody's.
+      yield* TestClock.adjust("1 second");
+      const late = yield* ran(projectId, id);
+      yield* expectRefused(projectId, late, "schedule-not-trusted");
+    }),
   );
 
   it.effect("a trusted schedule of one bot is nothing in another bot's chat", () =>

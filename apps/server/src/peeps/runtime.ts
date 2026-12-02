@@ -19,7 +19,6 @@ import { makeIdentity, type BotStanding, type Refusal } from "./identity.ts";
 import {
   canBeTrusted,
   canonical,
-  runsInChat,
   sameTerms,
   sha,
   termsOf,
@@ -35,6 +34,7 @@ const MAX_BOTS = 100;
 const MAX_CHATS = 30;
 const MAX_FOREIGN = 50;
 const TICK = "15 seconds";
+const MAX_EARLIER = 50;
 
 export interface ListedBot {
   readonly id: string;
@@ -57,6 +57,8 @@ export interface BotIdentity {
   readonly why: Refusal | null;
   /** Where the bot's project points now, and where Peeps knows it from. The owner confirms these. */
   readonly folder: string;
+  /** The whole path of that folder, for the owner to look at. */
+  readonly path: string;
   readonly knownFolder: string | null;
   readonly chats: readonly BotChat[];
 }
@@ -68,6 +70,8 @@ export interface ChatQuestion {
     readonly why: Refusal;
     readonly at: string | null;
     readonly from: Foreign["from"]["kind"];
+    /** The bot whose chat it is, null for a chat that isn't a bot's. */
+    readonly bot: string | null;
     /** The chat's or the schedule's name, null when it is gone or there is none. */
     readonly name: string | null;
     readonly text: string | null;
@@ -136,6 +140,7 @@ const make = Effect.gen(function* () {
           for (const id of gone) {
             db.run("DELETE FROM bot WHERE project_id = ?", id);
             db.run("DELETE FROM confirmed_schedule WHERE project_id = ?", id);
+            db.run("DELETE FROM confirmed_before WHERE project_id = ?", id);
             db.run("DELETE FROM covered WHERE project_id = ?", id);
             limits.forget(db, id);
           }
@@ -195,9 +200,19 @@ const make = Effect.gen(function* () {
         "SELECT terms FROM confirmed_schedule WHERE task_id = ?",
         taskId,
       )[0];
-      return row === undefined
-        ? undefined
-        : { taskId, terms: JSON.parse(row.terms) as ScheduleTerms };
+      if (row === undefined) return undefined;
+      const earlier = db.all<{ terms: string; until: number }>(
+        "SELECT terms, until FROM confirmed_before WHERE task_id = ? ORDER BY id DESC",
+        taskId,
+      );
+      return {
+        taskId,
+        terms: JSON.parse(row.terms) as ScheduleTerms,
+        earlier: earlier.map((one) => ({
+          terms: JSON.parse(one.terms) as ScheduleTerms,
+          until: one.until,
+        })),
+      };
     });
 
   const folderOf = (projectId: string) =>
@@ -294,8 +309,10 @@ const make = Effect.gen(function* () {
     Effect.promise(() => readAbout(project.workspaceRoot));
 
   const listBots = Effect.fn("Peeps.listBots")(function* (self: Upstream.Project) {
-    const all = (yield* upstream.projects).filter((project) =>
-      isBotProject(project, upstream.baseDir),
+    const all = yield* Effect.filter(
+      (yield* upstream.projects).filter((project) => isBotProject(project, upstream.baseDir)),
+      (project) => Effect.map(identity.standing(project), (standing) => standing === "ok"),
+      { concurrency: 4 },
     );
     const awake = yield* upstream.awakeProjects(all.map((project) => project.id));
     return yield* Effect.forEach(
@@ -312,40 +329,46 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Agents choose titles, so a bot's name is only given for a chat in a bot's own project. */
   const sender = Effect.fn("Peeps.sender")(function* (from: Foreign["from"]) {
+    const nobody = { bot: null, name: null };
     switch (from.kind) {
       case "chat": {
         const thread = yield* upstream.thread(from.threadId);
-        if (thread === null || thread.deletedAt !== null) return null;
+        if (thread === null || thread.deletedAt !== null) return nobody;
         const project = yield* upstream.project(thread.projectId);
-        const isBot = project !== null && isBotProject(project, upstream.baseDir);
-        const title = oneLine(thread.title, 120);
-        return isBot ? `${oneLine(project.title, 60)}: ${title}` : title;
+        const isBot = project !== null && (yield* identity.standing(project)) === "ok";
+        return {
+          bot: isBot ? oneLine(project.title, 60) : null,
+          name: oneLine(thread.title, 120),
+        };
       }
       case "schedule": {
         const task = yield* upstream.task(from.taskId);
-        return task === null ? null : oneLine(task.title, 120);
+        return task === null ? nobody : { bot: null, name: oneLine(task.title, 120) };
       }
       default:
-        return null;
+        return nobody;
     }
   });
 
   /** Null when the thread isn't one this can be asked about. */
-  const chatQuestion = Effect.fn("Peeps.chatQuestion")(function* (threadId: ThreadId) {
+  const chatQuestion = Effect.fn("Peeps.chatQuestion")(function* (
+    project: Upstream.Project,
+    threadId: ThreadId,
+  ) {
     const thread = yield* upstream.thread(threadId);
-    if (thread === null) return null;
-    const project = yield* upstream.project(thread.projectId);
-    if (project === null || !isBotProject(project, upstream.baseDir)) return null;
+    // `bot.json` names a bot's main chat, and the bot can write that file.
+    if (thread === null || thread.projectId !== project.id) return null;
     const verdict = yield* identity.threadVerdict(threadId, { subagent: false });
     const found = verdict.ok ? yield* identity.foreign(thread) : [];
     const items = yield* Effect.forEach(found.slice(0, MAX_FOREIGN), (issue) =>
-      Effect.map(sender(issue.from), (name) => ({
+      Effect.map(sender(issue.from), (who) => ({
         key: issue.key,
         why: issue.why,
-        at: issue.at === 0 ? null : DateTime.formatIso(DateTime.makeUnsafe(issue.at)),
+        at: !(issue.at > 0) ? null : DateTime.formatIso(DateTime.makeUnsafe(issue.at)),
         from: issue.from.kind,
-        name,
+        ...who,
         text: issue.text,
       })),
     );
@@ -366,19 +389,7 @@ const make = Effect.gen(function* () {
               : null,
       why: verdict.ok ? null : verdict.why,
     };
-    return { project, question, found };
-  });
-
-  /**
-   * A schedule that runs in a chat is confirmed anew: what it already ran there stays the owner's, by
-   * content. Chats it started itself are done and are not looked at again.
-   */
-  const ranBefore = Effect.fn("Peeps.ranBefore")(function* (before: TrustedSchedule) {
-    const threadId = before.terms.threadId as ThreadId | null;
-    if (threadId === null || !runsInChat(before.terms)) return [];
-    const thread = yield* upstream.thread(threadId);
-    if (thread === null) return [];
-    return (yield* identity.ranAs(thread, before)).map((issue) => ({ threadId, issue }));
+    return { question, found };
   });
 
   return {
@@ -423,10 +434,10 @@ const make = Effect.gen(function* () {
      * The owner agrees to exactly what they were shown, by its content. Whatever comes later, or
      * changes, is foreign again.
      */
-    coverChat: (threadId: ThreadId, digest: string) =>
+    coverChat: (project: Upstream.Project, threadId: ThreadId, digest: string) =>
       clicks.withPermits(1)(
         Effect.gen(function* () {
-          const asked = yield* chatQuestion(threadId);
+          const asked = yield* chatQuestion(project, threadId);
           if (asked === null) return "not-the-bot" satisfies CoverResult;
           if (asked.question.blocked !== null) return "blocked" satisfies CoverResult;
           if (asked.question.digest !== digest || asked.found.length === 0) {
@@ -442,14 +453,14 @@ const make = Effect.gen(function* () {
                   threadId,
                   issue.key,
                   issue.sha,
-                  asked.project.id,
+                  project.id,
                   at,
                 );
               }
               Audit.record(
                 db,
                 {
-                  projectId: asked.project.id,
+                  projectId: project.id,
                   threadId,
                   kind: "chat.covered",
                   result: "ok",
@@ -478,17 +489,15 @@ const make = Effect.gen(function* () {
             return "changed" satisfies ConfirmResult;
           }
           const at = yield* now;
-          const live = new Set(
-            (yield* upstream.projects)
-              .filter((other) => isBotProject(other, upstream.baseDir))
-              .map((other): string => other.id),
+          const taken = (yield* upstream.projects).some(
+            (other) =>
+              other.id !== project.id &&
+              isBotProject(other, upstream.baseDir) &&
+              botFolderName(other.workspaceRoot, upstream.baseDir) === folder,
           );
+          if (taken) return "taken" satisfies ConfirmResult;
           return yield* query((db) =>
             db.together(() => {
-              const taken = db
-                .all<{ id: string }>("SELECT project_id AS id FROM bot WHERE folder = ?", folder)
-                .some((row) => row.id !== project.id && live.has(row.id));
-              if (taken) return "taken" satisfies ConfirmResult;
               db.run(
                 `INSERT INTO bot (project_id, folder, created_at) VALUES (?, ?, ?)
                  ON CONFLICT (project_id) DO UPDATE SET folder = excluded.folder`,
@@ -522,20 +531,26 @@ const make = Effect.gen(function* () {
           const terms = termsOf(task);
           if (!sameTerms(terms, seen)) return "changed" satisfies TrustResult;
           if (!canBeTrusted(terms)) return "cannot" satisfies TrustResult;
-          const at = yield* now;
+          const time = yield* DateTime.now;
+          const at = DateTime.formatIso(time);
           const before = yield* trusted(taskId);
-          const keep = before === undefined ? [] : yield* ranBefore(before);
           yield* query((db) =>
             db.together(() => {
-              for (const { threadId, issue } of keep) {
+              if (before !== undefined && !sameTerms(before.terms, terms)) {
                 db.run(
-                  `INSERT OR REPLACE INTO covered (thread_id, item, sha, project_id, at)
-                   VALUES (?, ?, ?, ?, ?)`,
-                  threadId,
-                  issue.key,
-                  issue.sha,
-                  task.projectId,
-                  at,
+                  `INSERT INTO confirmed_before (task_id, project_id, terms, until)
+                   VALUES (?, ?, ?, ?)`,
+                  taskId,
+                  before.terms.projectId,
+                  canonical(before.terms),
+                  DateTime.toEpochMillis(time),
+                );
+                db.run(
+                  `DELETE FROM confirmed_before WHERE task_id = ? AND id NOT IN
+                     (SELECT id FROM confirmed_before WHERE task_id = ? ORDER BY id DESC LIMIT ?)`,
+                  taskId,
+                  taskId,
+                  MAX_EARLIER,
                 );
               }
               db.run(
@@ -630,6 +645,7 @@ const make = Effect.gen(function* () {
         counts: standing === "ok",
         why: standing === "ok" ? null : standing,
         folder: botFolderName(project.workspaceRoot, upstream.baseDir) ?? "",
+        path: project.workspaceRoot,
         knownFolder: yield* folderOf(project.id),
         chats,
       } satisfies BotIdentity;

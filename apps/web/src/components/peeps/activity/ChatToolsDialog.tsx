@@ -33,7 +33,8 @@ const COPY = {
     "Something you didn't write came into this chat, so the bot can't use bot tools here. Chatting works as always.",
   ),
   list: msg("What came in"),
-  from: (name: string) => msg`From “${{ name }}”`,
+  fromBot: (name: string, bot: string) => msg`From your bot ${{ bot }}, chat “${{ name }}”`,
+  from: (name: string) => msg`From the chat “${{ name }}”`,
   fromSchedule: (name: string) => msg`From the schedule “${{ name }}”`,
   fromMachine: msg("From another machine"),
   fromPullRequest: msg("From a pull request"),
@@ -64,6 +65,7 @@ const COPY = {
   failed: msg("That didn't work. Try again."),
   isNew: msg("The list changed while this was open. Look at it again."),
   looked: msg("I've looked"),
+  unread: msg("Show all of the long ones first."),
   loading: msg("Loading…"),
   nothing: msg("Bot tools work in this chat."),
   denied: msg("Your sign-in on this machine can't change this."),
@@ -73,7 +75,9 @@ const fromWords = (item: ChatQuestion["items"][number]) =>
   item.from === "schedule" && item.name !== null
     ? COPY.fromSchedule(plainText(item.name))
     : item.name !== null
-      ? COPY.from(plainText(item.name))
+      ? item.bot !== null
+        ? COPY.fromBot(plainText(item.name), plainText(item.bot))
+        : COPY.from(plainText(item.name))
       : item.from === "machine"
         ? COPY.fromMachine
         : item.from === "pull-request"
@@ -82,12 +86,25 @@ const fromWords = (item: ChatQuestion["items"][number]) =>
 
 const LONG = 400;
 
-function ForeignItem({ item }: { readonly item: ChatQuestion["items"][number] }) {
+const isLong = (text: string | null) => {
+  if (text === null) return false;
+  const shown = plainText(text);
+  return shown.length > LONG || shown.split("\n").length > 6;
+};
+
+function ForeignItem({
+  item,
+  open,
+  onOpenChange,
+}: {
+  readonly item: ChatQuestion["items"][number];
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
   const m = useMessages();
   const nowMinute = useNowMinute();
-  const [open, setOpen] = useState(false);
   const text = item.text === null ? null : plainText(item.text);
-  const long = text !== null && (text.length > LONG || text.split("\n").length > 6);
+  const long = isLong(item.text);
   return (
     <li className="space-y-1 px-3 py-2">
       <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
@@ -112,7 +129,12 @@ function ForeignItem({ item }: { readonly item: ChatQuestion["items"][number] })
             {text}
           </p>
           {long ? (
-            <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-expanded={open}
+              onClick={() => onOpenChange(!open)}
+            >
               {m(open ? COPY.showLess : COPY.showAll)}
             </Button>
           ) : null}
@@ -128,11 +150,14 @@ export function ChatToolsDialog({
   threadId,
   open,
   onOpenChange,
+  onNewChat,
 }: {
   readonly bot: PeepsBot;
   readonly threadId: ThreadId;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** The bot has another main chat now. */
+  readonly onNewChat: () => void;
 }) {
   const m = useMessages();
   return (
@@ -143,7 +168,12 @@ export function ChatToolsDialog({
           <DialogDescription>{m(COPY.intro)}</DialogDescription>
         </DialogHeader>
         {open ? (
-          <Question bot={bot} threadId={threadId} onDone={() => onOpenChange(false)} />
+          <Question
+            bot={bot}
+            threadId={threadId}
+            onDone={() => onOpenChange(false)}
+            onNewChat={onNewChat}
+          />
         ) : null}
       </DialogPopup>
     </Dialog>
@@ -154,13 +184,18 @@ function Question({
   bot,
   threadId,
   onDone,
+  onNewChat,
 }: {
   readonly bot: PeepsBot;
   readonly threadId: ThreadId;
   readonly onDone: () => void;
+  readonly onNewChat: () => void;
 }) {
   const m = useMessages();
-  const query = chatForeignQuery({ environmentId: bot.environmentId, input: { threadId } });
+  const query = chatForeignQuery({
+    environmentId: bot.environmentId,
+    input: { projectId: bot.projectId, threadId },
+  });
   const answer = AsyncResult.getOrElse(useAtomValue(query), () => null);
   const refresh = useAtomRefresh(query);
   const cover = useAtomCommand(coverChatCommand, { reportFailure: false });
@@ -174,7 +209,10 @@ function Question({
     setBusy(true);
     setError(null);
     const result = clickResult(
-      await cover({ environmentId: bot.environmentId, input: { threadId, digest } }),
+      await cover({
+        environmentId: bot.environmentId,
+        input: { projectId: bot.projectId, threadId, digest },
+      }),
     );
     setBusy(false);
     refresh();
@@ -199,8 +237,10 @@ function Question({
       (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
     );
     setBusy(false);
-    if (problem === null) onDone();
-    else setError(problem);
+    if (problem === null) {
+      onNewChat();
+      onDone();
+    } else setError(problem);
   };
 
   const ready = answer?.state === "ready" ? answer : null;
@@ -209,7 +249,12 @@ function Question({
   const [seen, setSeen] = useState<string | null>(null);
   if (seen === null && ready !== null) setSeen(ready.digest);
   const isNew = ready !== null && seen !== null && seen !== ready.digest;
-  const mayAllow = ready !== null && ready.blocked === null && ready.items.length > 0 && !isNew;
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  // A cut text counts as seen once it was opened.
+  const unread = ready?.items.some((item) => isLong(item.text) && !opened.has(item.key)) === true;
+  const mayAllow =
+    ready !== null && ready.blocked === null && ready.items.length > 0 && !isNew && !unread;
   return (
     <>
       <DialogPanel>
@@ -228,7 +273,21 @@ function Question({
             <h3 className="text-sm font-medium">{m(COPY.list)}</h3>
             <ul className="divide-y rounded-lg border bg-card">
               {ready.items.map((item) => (
-                <ForeignItem key={item.key} item={item} />
+                <ForeignItem
+                  key={item.key}
+                  item={item}
+                  open={opened.has(item.key) && !folded.has(item.key)}
+                  onOpenChange={(open) => {
+                    setOpened(new Set([...opened, item.key]));
+                    setFolded(
+                      new Set(
+                        open
+                          ? [...folded].filter((key) => key !== item.key)
+                          : [...folded, item.key],
+                      ),
+                    );
+                  }}
+                />
               ))}
             </ul>
             <p className="text-xs text-warning-foreground">
@@ -240,6 +299,9 @@ function Question({
             </p>
           </div>
         )}
+        {unread && ready?.blocked === null ? (
+          <p className="pt-2 text-xs text-muted-foreground">{m(COPY.unread)}</p>
+        ) : null}
         {isNew ? (
           <div role="alert" className="flex items-center justify-between gap-2 pt-2">
             <p className="text-xs text-warning-foreground">{m(COPY.isNew)}</p>

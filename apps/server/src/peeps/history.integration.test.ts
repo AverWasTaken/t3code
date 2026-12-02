@@ -95,6 +95,20 @@ const fork = Effect.fn("test.fork")(function* (source: ThreadId, runIndex: numbe
   return target;
 });
 
+const projectOf = Effect.fn("test.projectOf")(function* (threadId: ThreadId) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const runtime = yield* PeepsRuntime;
+  return (yield* runtime.bot((yield* store.findThread(threadId))!.projectId))!;
+});
+const questionOf = Effect.fn("test.questionOf")(function* (threadId: ThreadId) {
+  const runtime = yield* PeepsRuntime;
+  return (yield* runtime.chatQuestion(yield* projectOf(threadId), threadId))!;
+});
+const cover = Effect.fn("test.cover")(function* (threadId: ThreadId, digest: string) {
+  const runtime = yield* PeepsRuntime;
+  return yield* runtime.coverChat(yield* projectOf(threadId), threadId, digest);
+});
+
 /** `t3_thread_send`, stored in the chat's own turn. */
 const intoRun = Effect.fn("test.intoRun")(function* (messageId: MessageId, runId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -144,6 +158,96 @@ it.layer(layerTest)("what a spoiled turn leaves behind", (it) => {
         yield* setRun(threadId, run.id, { status: "running", startedAt: EARLY, [link]: before.id });
         yield* expectRefused(projectId, threadId, "another-agent-wrote");
       }),
+  );
+
+  it.effect("words that never started: T3 hands them over with the owner's next message", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { projectId, threadId } = yield* ownerChat();
+      yield* send(threadId);
+      yield* finishAll(threadId);
+      yield* send(threadId, fromAgent({ text: "FOREIGN" }));
+      const run = (yield* runsOf(threadId))[1]!;
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make(next("command:mcp")),
+        threadId,
+        runId: run.id,
+      });
+      const stopped = (yield* runsOf(threadId))[1]!;
+      assert.deepEqual([stopped.status, stopped.startedAt], ["interrupted", null]);
+      yield* send(threadId);
+      yield* expectRefused(projectId, threadId, "continues-other-work");
+      yield* setRun(threadId, run.id, { status: "failed" });
+      yield* expectRefused(projectId, threadId, "continues-other-work");
+      // A dropped steer that T3 showed as sent.
+      yield* setRun(threadId, run.id, { status: "cancelled" });
+      yield* expectRefused(projectId, threadId, "continues-other-work");
+    }),
+  );
+
+  it.effect("what waits in the queue, or was taken out of it, never reached the model", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { projectId, threadId } = yield* ownerChat();
+      yield* send(threadId);
+      const [first] = yield* runsOf(threadId);
+      yield* setRun(threadId, first!.id, { status: "running", startedAt: EARLY });
+      yield* send(threadId, fromAgent({ dispatchMode: { type: "queue_after_active" } }));
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make(uuid()),
+        threadId,
+        runId: (yield* runsOf(threadId))[1]!.id,
+      });
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+      // A message whose run is missing, and the owner's note on an approval, which has none.
+      const sql = yield* SqlClient.SqlClient;
+      const note = yield* send(threadId, { messageId: "approval-feedback:1" });
+      const stray = (runId: string | null) => sql`
+        UPDATE orchestration_v2_projection_messages SET run_id = ${runId},
+          payload_json = json_set(payload_json, '$.runId', ${runId}, '$.creationSource', 'server')
+        WHERE message_id = ${note}`;
+      yield* setRun(threadId, (yield* runsOf(threadId)).at(-1)!.id, {
+        status: "cancelled",
+        startedAt: null,
+      });
+      yield* stray(null);
+      assert.equal(yield* botList(scopeOf(threadId)), "ok");
+      yield* stray("run:gone");
+      yield* expectRefused(projectId, threadId, "not-started-by-you");
+    }),
+  );
+
+  it.effect("a side chat reads its parent when its first message starts", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
+      const { projectId, threadId } = yield* ownerChat();
+      yield* send(threadId);
+      yield* finishAll(threadId);
+      const side = ThreadId.make(next("thread"));
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make(uuid()),
+        sourceThreadId: threadId,
+        targetThreadId: side,
+        sourcePoint: { type: "run", runId: (yield* runsOf(threadId))[0]!.id },
+        createdBy: "user",
+        creationSource: "web",
+      } as Parameters<typeof orchestrator.dispatch>[0]);
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.lineage.sideChat', json('true')) WHERE thread_id = ${side}`;
+      yield* TestClock.adjust("1 minute");
+      yield* send(threadId, fromAgent());
+      yield* setRun(threadId, (yield* runsOf(threadId))[1]!.id, {
+        status: "completed",
+        startedAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      yield* send(side);
+      yield* expectRefused(projectId, side, "fork-not-clean");
+    }),
   );
 
   it.effect("a goal", () =>
@@ -221,10 +325,9 @@ it.layer(layerTest)("helpers T3 starts", (it) => {
       yield* sql`UPDATE orchestration_v2_projection_messages SET payload_json = json_set(payload_json, '$.delegatedCompletion', json(${JSON.stringify({ parentRunId: run.id, generation: 1, taskIds: [helper.id] })})) WHERE message_id = ${wake}`;
       yield* expectRefused(projectId, threadId, "helper-not-clean");
       yield* finishAll(threadId);
-      const runtime = yield* PeepsRuntime;
-      const asked = (yield* runtime.chatQuestion(threadId))!;
+      const asked = yield* questionOf(threadId);
       assert.equal(asked.question.blocked, "cannot-be-shown");
-      assert.equal(yield* runtime.coverChat(threadId, asked.question.digest), "blocked");
+      assert.equal(yield* cover(threadId, asked.question.digest), "blocked");
     }),
   );
 
@@ -263,8 +366,23 @@ it.layer(layerTest)("the bot's own other chats", (it) => {
       yield* send(side, fromAgent());
       yield* finishAll(side);
       yield* expectRefused(projectId, threadId, "another-agent-wrote");
-      const runtime = yield* PeepsRuntime;
-      assert.lengthOf((yield* runtime.chatQuestion(threadId))!.found, 2);
+      assert.lengthOf((yield* questionOf(threadId)).found, 2);
+    }),
+  );
+
+  it.effect("a chat that wrote back from one where a third one wrote is listed with it", () =>
+    Effect.gen(function* () {
+      const { projectId, threadId } = yield* ownerChat();
+      const [side, evil] = [yield* addThread(projectId), yield* addThread(projectId)];
+      yield* send(evil, fromAgent());
+      yield* finishAll(evil);
+      yield* send(threadId, fromAgent({ senderThreadId: evil }));
+      yield* finishAll(threadId);
+      yield* send(side, fromAgent({ senderThreadId: threadId }));
+      yield* finishAll(side);
+      yield* send(threadId, fromAgent({ senderThreadId: side }));
+      yield* finishAll(threadId);
+      assert.lengthOf((yield* questionOf(threadId)).found, 2);
     }),
   );
 
@@ -359,6 +477,28 @@ it.layer(layerTest)("which project is a bot", (it) => {
       }),
   );
 
+  it.effect("a folder another project has, and bots nobody confirmed, are not given away", () =>
+    Effect.gen(function* () {
+      const runtime = yield* PeepsRuntime;
+      // Rex never used a bot tool, so Peeps has not written it down.
+      const rex = yield* addProject("bots/rex");
+      const code = yield* addProject(next("code"));
+      const sql = yield* SqlClient.SqlClient;
+      yield* repoint(code, "bots/rex-two");
+      const listed = Effect.map(
+        Effect.flatMap(runtime.bot(rex), (project) => runtime.listBots(project!)),
+        (bots) => bots.map((bot) => bot.id),
+      );
+      assert.include(yield* listed, rex);
+      assert.notInclude(yield* listed, code);
+      yield* sql`UPDATE projection_projects SET workspace_root = replace(workspace_root, 'rex-two', 'rex') WHERE project_id = ${code}`;
+      assert.equal(
+        yield* runtime.confirmBot((yield* runtime.bot(code))!, { folder: "rex", known: null }),
+        "taken",
+      );
+    }),
+  );
+
   it.effect("receipts that don't reach back to the start prove nothing", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -382,12 +522,7 @@ it.layer(layerTest)("use bot tools in this chat again", (it) => {
     yield* finishAll(threadId);
     return { projectId, threadId, messageId };
   });
-  const ask = (threadId: ThreadId) =>
-    Effect.flatMap(PeepsRuntime, (runtime) =>
-      Effect.map(runtime.chatQuestion(threadId), (asked) => asked!.question),
-    );
-  const cover = (threadId: ThreadId, digest: string) =>
-    Effect.flatMap(PeepsRuntime, (runtime) => runtime.coverChat(threadId, digest));
+  const ask = (threadId: ThreadId) => Effect.map(questionOf(threadId), ({ question }) => question);
 
   it.effect("covers exactly what was shown, and the next one ends it again", () =>
     Effect.gen(function* () {
@@ -535,8 +670,13 @@ it.layer(layerTest)("use bot tools in this chat again", (it) => {
       yield* send(launched, fromAgent());
       yield* finishAll(launched);
       assert.equal((yield* ask(launched)).blocked, "not-the-bot");
-      const normal = yield* addThread(yield* addProject(next("code")));
-      assert.equal(yield* cover(normal, "x"), "not-the-bot");
+      // A bot writes its own bot.json: naming another bot's chat there gets its owner nowhere.
+      const runtime = yield* PeepsRuntime;
+      const theirs = yield* spoiledIdle();
+      const mine = yield* projectOf(yield* addThread(projectId));
+      const { digest } = yield* ask(theirs.threadId);
+      assert.isNull(yield* runtime.chatQuestion(mine, theirs.threadId));
+      assert.equal(yield* runtime.coverChat(mine, theirs.threadId, digest), "not-the-bot");
       const clean = yield* addThread(projectId);
       assert.equal(
         yield* cover(clean, (yield* ask(clean)).digest),
