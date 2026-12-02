@@ -7,7 +7,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-const SOURCE_ROOTS = ["apps", "packages"];
+// what Peeps ships. the phone app and the website are T3's
+const SOURCE_ROOTS = ["apps/web", "apps/server", "apps/desktop", "packages"];
 const SKIP_FOLDERS = new Set(["node_modules", "Vendor", ".vite", ".expo"]);
 const TEXT = /\.([cm]?[jt]sx?|json|html|css|yml|toml)$/;
 

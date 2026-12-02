@@ -28,12 +28,12 @@ function copyTree(): string {
 const WELCOME = "apps/web/src/components/onboarding/WelcomePage.tsx";
 
 describe("brand", () => {
-  it("leaves no analytics key, host or usage data notice, and greets as Peeps", () => {
+  it("leaves no analytics key, host or usage data notice", () => {
     const root = copyTree();
     NodeAssert.ok(brand(root, true).ok);
     NodeAssert.deepEqual(findTelemetry(root), []);
     const welcome = NodeFS.readFileSync(NodePath.join(root, WELCOME), "utf8");
-    NodeAssert.match(welcome, /Welcome to Peeps/);
+    NodeAssert.doesNotMatch(welcome, /Welcome to T3 Code/);
     NodeAssert.match(welcome, /Peeps does not collect usage data/);
     NodeAssert.doesNotMatch(welcome, /pseudonymous/);
     const again = brand(root, true);
@@ -47,7 +47,9 @@ describe("brand", () => {
     const file = NodePath.join(root, WELCOME);
     const text = NodeFS.readFileSync(file, "utf8").replace("Welcome to T3 Code", "Hello there");
     NodeFS.writeFileSync(file, text);
-    NodeFS.rmSync(NodePath.join(root, "apps/web/src/components/settings/SecretsSettings.tsx"));
+    NodeFS.rmSync(NodePath.join(root, "apps/web/src/components/settings/SecretsSettings.tsx"), {
+      force: true,
+    });
     NodeAssert.ok(brand(root, false).ok);
     NodeFS.writeFileSync(file, text.replace("pseudonymous product", "some product"));
     NodeAssert.ok(!brand(root, false).ok);

@@ -382,6 +382,14 @@ export const EDITS: readonly Edit[] = [
     soft: true,
     why: "settings wording",
   },
+  {
+    // the form above looks its translation up by this exact text, so the two change together
+    file: "packages/provider-opencode/src/settings.ts",
+    find: "Leave blank to let T3 Code spawn the server when needed.",
+    replace: `Leave blank to let ${PEEPS.name} spawn the server when needed.`,
+    soft: true,
+    why: "settings wording",
+  },
   ...WORDING_FILES.map(
     (file): Edit => ({
       file,
