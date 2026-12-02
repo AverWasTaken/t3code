@@ -16,6 +16,7 @@ import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 import { AllBots } from "./permissions/AllBots";
 import { useBotPause } from "./permissions/botPause";
+import { PausedElsewhere } from "./permissions/PausedElsewhere";
 import { PERMISSION_COPY } from "./permissions/permissionCopy";
 
 const BOTS_PAGE_COPY = {
@@ -82,6 +83,7 @@ export function BotsPage() {
                     <BotCard key={bot.key} bot={bot} />
                   ))}
                 </ul>
+                <PausedElsewhere environmentId={group.identity.environmentId} />
               </section>
             ))}
           </div>

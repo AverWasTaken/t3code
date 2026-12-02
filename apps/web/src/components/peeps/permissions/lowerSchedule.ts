@@ -7,7 +7,7 @@ import {
 
 import { isModeAbove } from "./permissionCopy";
 
-/** Schedules whose runs would be stopped. One that runs in a chat has that chat's mode. */
+/** Schedules whose runs would be stopped. One that has a chat runs at that chat's mode. */
 export const schedulesAbove = (
   tasks: readonly ScheduledTask[],
   projectId: string,
@@ -15,9 +15,7 @@ export const schedulesAbove = (
 ): readonly ScheduledTask[] =>
   tasks.filter(
     (task) =>
-      task.projectId === projectId &&
-      scheduledTaskThreadMode(task) === "new_thread" &&
-      isModeAbove(task.runtimeMode, mode),
+      task.projectId === projectId && task.threadId === null && isModeAbove(task.runtimeMode, mode),
   );
 
 /** The same schedule with another mode, and nothing else changed. */

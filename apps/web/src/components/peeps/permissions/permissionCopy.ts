@@ -113,6 +113,8 @@ export const PERMISSION_COPY = {
   stillAnswers: msg("It still answers you."),
   most: (name: string, count: number) => msg`Most came from “${{ name }}” (${{ count }}).`,
   resume: msg("Resume"),
+  resumeNamed: (title: string) => msg`Resume “${{ title }}”`,
+  elsewhere: msg("Paused, and no longer in your bots folder"),
   off: (count: number) =>
     count === 1
       ? msg("1 schedule is off while it is paused")

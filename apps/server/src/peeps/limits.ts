@@ -1,4 +1,4 @@
-import type { ProjectId } from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -19,6 +19,7 @@ import {
 } from "./policy.ts";
 import { sameTerms, termsOf, type TrustedSchedule } from "./trustedSchedule.ts";
 import type {
+  NewMessage,
   PeepsUpstream,
   Project,
   Task,
@@ -71,6 +72,9 @@ export interface BotStanding {
 
 export interface BotSummary {
   readonly projectId: string;
+  readonly title: string;
+  /** Paused, but its folder is somewhere else now, so no page of its own shows it. */
+  readonly outside: boolean;
   readonly preset: Policy["preset"] | null;
   readonly mode: string | null;
   readonly paused: Pause | null;
@@ -133,7 +137,8 @@ const countSince = (db: PeepsDatabase, projectId: string, now: number) => {
     "SELECT at FROM counted_from WHERE project_id = ?",
     projectId,
   )[0]?.at;
-  return Math.max(now - DAY_MS, from ?? 0);
+  // A clock that was ahead at Resume must not stop the counting until then.
+  return Math.max(now - DAY_MS, from === undefined || from > now ? 0 : from);
 };
 
 const turnsToday = (db: PeepsDatabase, projectId: string, now: number) =>
@@ -145,13 +150,17 @@ const turnsToday = (db: PeepsDatabase, projectId: string, now: number) =>
 
 /** What the owner lets bots do by themselves, what they did, and stopping them. */
 export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore) {
-  const cause = makeCause(upstream);
+  // Anew for each step, so what it read is never older than that.
+  let cause = makeCause(upstream);
   const { query, look } = store;
   const clock = Effect.map(DateTime.now, (now) => ({
     now,
     ms: DateTime.toEpochMillis(now),
     iso: DateTime.formatIso(now),
   }));
+
+  const logged = (what: string) => (error: UpstreamReadError) =>
+    Effect.logWarning(`peeps could not ${what}`, { cause: error });
 
   let recorded = 0;
   const audit = (
@@ -166,6 +175,19 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
       at,
     );
   };
+
+  const summaryOf = (
+    bot: Project,
+    policy: PolicyRow | undefined,
+    pause: Pause | undefined,
+  ): BotSummary => ({
+    projectId: bot.id,
+    title: oneLine(bot.title, 60),
+    outside: !isBotProject(bot, upstream.baseDir),
+    preset: policy?.preset ?? null,
+    mode: policy?.mode ?? null,
+    paused: pause ?? null,
+  });
 
   /** One step at a time: the clock's, and the owner's clicks. */
   const turn = Semaphore.makeUnsafe(1);
@@ -199,7 +221,8 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
     const { ms } = yield* clock;
     const ids: ReadonlySet<string> = new Set(bots.map((bot) => bot.id));
     const since = DateTime.formatIso(
-      DateTime.makeUnsafe(readUntil === null ? ms - DAY_MS : readUntil - OVERLAP_MS),
+      // A clock that was put back would otherwise read nothing until it gets there again.
+      DateTime.makeUnsafe(readUntil === null ? ms - DAY_MS : Math.min(readUntil, ms) - OVERLAP_MS),
     );
     const threads = yield* upstream.threadsTouched(
       bots.map((bot) => bot.id),
@@ -224,9 +247,13 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
         (message) => message.threadId,
       );
       for (const id of stored) seen.set(id, ms);
-      for (const [threadId, messages] of byThread) {
+      const names = new Map((yield* upstream.tasks).map((task) => [task.id as string, task.title]));
+      const countThread = Effect.fn("Peeps.countThread")(function* (
+        threadId: ThreadId,
+        messages: readonly NewMessage[],
+      ) {
         const thread = yield* upstream.thread(threadId);
-        if (thread === null) continue;
+        if (thread === null) return;
         const dates = new Map(messages.map((message) => [message.id, message.at]));
         const rows = yield* upstream.messagesById(
           threadId,
@@ -234,30 +261,36 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
         );
         for (const message of rows) {
           const run =
-            message.runId === null ? undefined : yield* upstream.run(threadId, message.runId);
+            message.runId === null ? undefined : yield* cause.runOf(threadId, message.runId);
           if (run === undefined) continue;
-          seen.set(message.id, ms);
           const source = yield* cause.countsAs(thread, message, run);
-          if (source === null) continue;
-          const sender = yield* cause.sentBy(message, ids);
-          const projectId = sender ?? thread.projectId;
-          const name =
-            message.scheduledTaskId === undefined
-              ? null
-              : ((yield* upstream.task(message.scheduledTaskId))?.title ?? null);
-          yield* query((db) =>
-            db.run(
-              `INSERT INTO start (message_id, project_id, thread_id, source, source_name, at)
-               VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-              message.id,
-              projectId,
-              threadId,
-              source,
-              name === null ? null : oneLine(name, 120),
-              Math.min(dates.get(message.id) ?? ms, ms),
-            ),
-          );
+          if (source !== null) {
+            const sender = yield* cause.sentBy(message, ids);
+            const name =
+              message.scheduledTaskId === undefined
+                ? undefined
+                : names.get(message.scheduledTaskId);
+            yield* query((db) =>
+              db.run(
+                `INSERT INTO start (message_id, project_id, thread_id, source, source_name, at)
+                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+                message.id,
+                sender ?? thread.projectId,
+                threadId,
+                source,
+                name === undefined ? null : oneLine(name, 120),
+                Math.min(dates.get(message.id) ?? ms, ms),
+              ),
+            );
+          }
+          seen.set(message.id, ms);
         }
+      });
+      for (const [threadId, messages] of byThread) {
+        // One chat that can't be read must not turn the limits off for the others.
+        yield* countThread(threadId, messages).pipe(
+          Effect.catchTags({ PeepsUpstreamReadError: logged("count a chat") }),
+        );
       }
     }
     for (const [id, at] of seen) if (ms - at > 2 * OVERLAP_MS + DAY_MS) seen.delete(id);
@@ -297,7 +330,10 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
           turns,
           iso,
         );
-        // What an earlier Resume could not switch on stays listed, so the next one tries again.
+        // What an earlier Resume could not switch on is off by now because the owner left it so.
+        if (before === null) {
+          db.run("UPDATE paused_schedule SET was = 'left' WHERE project_id = ?", projectId);
+        }
         for (const task of on) {
           db.run(
             `INSERT INTO paused_schedule (project_id, task_id, title, was) VALUES (?, ?, ?, 'on')
@@ -349,19 +385,26 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
     }
   });
 
-  const isConfirmed = Effect.fn("Peeps.isConfirmed")(function* (task: Task) {
+  const isConfirmed = Effect.fn("Peeps.isConfirmed")(function* (task: Task, since: string) {
     const trusted = yield* store.trusted(task.id);
-    return trusted !== undefined && sameTerms(trusted.terms, termsOf(task));
+    return (
+      trusted !== undefined &&
+      sameTerms(trusted.terms, termsOf(task)) &&
+      Date.parse(trusted.confirmedAt) >= Date.parse(since)
+    );
   });
 
   /** Switches back on what the pause switched off, and only that. Goes on after a crash. */
   const finishResume = Effect.fn("Peeps.finishResume")(function* (projectId: ProjectId) {
     const tasks = new Map((yield* upstream.tasks).map((task) => [task.id as string, task]));
     const { ms, iso } = yield* clock;
+    const pause = yield* query((db) => pauseOf(db, projectId));
+    if (pause === null) return;
     for (const row of yield* query((db) => pausedSchedules(db, projectId))) {
       const task = tasks.get(row.taskId);
       const wanted =
-        row.was === "on" || (row.was === "new" && task !== undefined && (yield* isConfirmed(task)));
+        row.was === "on" || // Made or confirmed by the owner while it was paused.
+        (row.was === "new" && task !== undefined && (yield* isConfirmed(task, pause.at)));
       const back = task !== undefined && !task.enabled && wanted;
       const on = back
         ? yield* upstream
@@ -392,10 +435,13 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
   });
 
   const resumeNow = Effect.fn("Peeps.resumeNow")(function* (projectId: ProjectId) {
-    const changed = yield* query((db) =>
+    const pause = yield* look(null, (db) => pauseOf(db, projectId));
+    if (pause === null) return false;
+    // Whatever was switched on since the last step, so that only the list decides.
+    if (pause.state === "active") yield* switchOff(projectId);
+    yield* query((db) =>
       db.run("UPDATE bot_pause SET state = 'resuming' WHERE project_id = ?", projectId),
     );
-    if (changed === 0) return false;
     yield* finishResume(projectId);
     return true;
   });
@@ -471,8 +517,12 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
       );
       if (!mail) return null;
     }
-    let from: string | null = null;
-    for (const message of messages) from ??= yield* cause.sentBy(message, bots);
+    if (yield* cause.ownerBehind(thread, row)) return null;
+    // Who started it. Others may have steered a line in, which makes it none of theirs.
+    const first = messages.toSorted(
+      (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+    )[0]!;
+    const from = yield* cause.sentBy(first, bots);
     if (from !== null && from !== run.projectId && paused.has(from)) {
       const own = yield* upstream.userMessages(run.threadId);
       const since = DateTime.toEpochMillis(row.requestedAt);
@@ -482,10 +532,9 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
       }
       return "sender-paused" as const;
     }
-    if (yield* cause.ownerBehind(thread, row, 0)) return null;
     if (paused.has(run.projectId)) return "paused" as const;
     if (highest === null || run.queued) return null;
-    const started = yield* upstream.startedModes(run.threadId, run.id);
+    const started = yield* upstream.activeModes(run.threadId, row);
     const mode = started?.runtimeMode ?? thread.runtimeMode;
     return isAbove(mode, highest) ? ("above-highest" as const) : null;
   });
@@ -530,8 +579,10 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
       if (run.queued && paused.size === 0) continue;
       const mode = highest.get(run.projectId) ?? null;
       if (paused.size === 0 && (mode === null || mode === "full-access")) continue;
-      const why = yield* whyStop(run, paused, mode, ids);
-      if (why !== null) yield* stop(run, why, REASONS[why]);
+      yield* Effect.gen(function* () {
+        const why = yield* whyStop(run, paused, mode, ids);
+        if (why !== null) yield* stop(run, why, REASONS[why]);
+      }).pipe(Effect.catchTags({ PeepsUpstreamReadError: logged("judge a turn") }));
     }
   });
 
@@ -539,9 +590,16 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
     projectId: ProjectId,
   ) {
     for (const task of yield* tasksOf(projectId)) {
-      if (!task.enabled || (yield* isConfirmed(task))) continue;
+      if (!task.enabled || (yield* isConfirmed(task, "1970-01-01"))) continue;
       const { iso } = yield* clock;
-      yield* upstream.switchTask(task.id, false);
+      const off = yield* upstream.switchTask(task.id, false).pipe(
+        Effect.as(true),
+        Effect.catchTags({
+          PeepsUpstreamReadError: (error) =>
+            Effect.as(logged("switch a schedule off")(error), false),
+        }),
+      );
+      if (!off) continue;
       yield* query((db) =>
         audit(db, iso, {
           projectId,
@@ -556,6 +614,7 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
 
   /** Counts, pauses, then stops. A server without bots does one look for a folder and a file. */
   const tick = Effect.fn("Peeps.tick")(function* () {
+    cause = makeCause(upstream);
     if (!(yield* upstream.hasBotsFolder) && !(yield* look(false, () => true))) return;
     const bots = yield* watched();
     if (bots.length === 0) return;
@@ -643,6 +702,7 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
     /** Every bot of this machine, also ones it doesn't know yet. */
     pauseAll: turn.withPermits(1)(
       Effect.gen(function* () {
+        cause = makeCause(upstream);
         const bots = yield* watched();
         for (const bot of bots) yield* pauseNow(bot.id, "all", null);
         yield* enforce(bots);
@@ -683,6 +743,8 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
               ),
         ),
       ),
+
+    isPaused: (projectId: string) => look(false, (db) => pauseOf(db, projectId) !== null),
 
     policyOf: (projectId: string) => look(undefined, (db) => policyOf(db, projectId)),
 
@@ -731,19 +793,24 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
     }),
 
     summary: Effect.fn("Peeps.summary")(function* () {
-      const bots = (yield* watched()).filter((bot) => !bot.archived);
-      return yield* look<readonly BotSummary[]>(
-        bots.map((bot) => ({ projectId: bot.id, preset: null, mode: null, paused: null })),
+      const all = yield* watched();
+      const paused = yield* look<ReadonlyMap<string, Pause>>(
+        new Map(),
         (db) =>
-          bots.map((bot) => {
-            const policy = policyOf(db, bot.id);
-            return {
-              projectId: bot.id,
-              preset: policy?.preset ?? null,
-              mode: policy?.mode ?? null,
-              paused: pauseOf(db, bot.id),
-            };
-          }),
+          new Map(
+            all.flatMap((bot) => {
+              const pause = pauseOf(db, bot.id);
+              return pause === null ? [] : [[bot.id, pause]];
+            }),
+          ),
+      );
+      const bots = all.filter((bot) => isBotProject(bot, upstream.baseDir) || paused.has(bot.id));
+      return yield* look<readonly BotSummary[]>([], (db) =>
+        bots.map((bot) => summaryOf(bot, policyOf(db, bot.id), paused.get(bot.id))),
+      ).pipe(
+        Effect.map((found) =>
+          found.length > 0 ? found : bots.map((bot) => summaryOf(bot, undefined, undefined)),
+        ),
       );
     }),
 

@@ -26,13 +26,14 @@ it("finds the bot's own schedules that run above the highest", () => {
     task({ id: "full", runtimeMode: "full-access" }),
     task({ id: "asks", runtimeMode: "approval-required" }),
     task({ id: "chat", threadId: "main", threadMode: "continue", runtimeMode: "full-access" }),
+    task({ id: "chat-to-come", threadMode: "continue", runtimeMode: "full-access" }),
     task({ id: "other", projectId: "other", runtimeMode: "full-access" }),
     task({ id: "new", runtimeMode: "something-new" }),
   ];
   const above = (mode: Parameters<typeof schedulesAbove>[2]) =>
     schedulesAbove(tasks, "bot", mode).map((entry) => entry.id as string);
-  expect(above("approval-required")).toEqual(["auto", "full", "new"]);
-  expect(above("auto")).toEqual(["full", "new"]);
+  expect(above("approval-required")).toEqual(["auto", "full", "chat-to-come", "new"]);
+  expect(above("auto")).toEqual(["full", "chat-to-come", "new"]);
   expect(above("full-access")).toEqual(["new"]);
 });
 

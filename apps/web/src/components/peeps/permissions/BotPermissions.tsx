@@ -7,9 +7,14 @@ import { useId, useState } from "react";
 
 import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useQuietThreadShell } from "~/state/entities";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
-import { threadEnvironment } from "~/state/threads";
+import { environmentThreadShells, threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -39,8 +44,9 @@ import {
 import { plainText } from "../activity/plainText";
 import { BotAdvanced } from "../bots/BotPanelSection";
 import { useBotModeLabel } from "../bots/BotModeSelect";
-import { defaultBotModel } from "../bots/createBot";
+import { defaultBotModel, offeredMode } from "../bots/createBot";
 import type { PeepsBot } from "../bots/botState";
+import { stable, termsOfTask } from "../bots/scheduleTerms";
 import { useTrustSaved } from "../bots/ScheduleTrust";
 import { summaryOf } from "./botPause";
 import { schedulesAbove, withMode } from "./lowerSchedule";
@@ -326,6 +332,13 @@ function AsText({
   );
 }
 
+/** Waiting for the owner's answer counts: changing the mode would end that turn too. */
+const isBusy = (chat: EnvironmentThreadShell | null) =>
+  chat !== null &&
+  (threadRuntimeIsActive(chat.runtime) ||
+    (chat.runtime?.activeRunId ?? null) !== null ||
+    (chat.latestRun !== null && chat.latestRun.completedAt === null));
+
 /** Says what a preset changes besides, and lets the owner keep the chat and schedules as they are. */
 function AskPreset({
   bot,
@@ -342,9 +355,8 @@ function AskPreset({
   const modeLabel = useBotModeLabel();
   const mode: RuntimeMode = PRESET_MODE[preset];
   const mainThreadId = bot.file.mainThreadId as ThreadId | null;
-  const chat = useQuietThreadShell(
-    mainThreadId === null ? null : scopeThreadRef(bot.environmentId, mainThreadId),
-  );
+  const mainRef = mainThreadId === null ? null : scopeThreadRef(bot.environmentId, mainThreadId);
+  const chat = useQuietThreadShell(mainRef);
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId: bot.environmentId, input: {} }),
     m,
@@ -360,7 +372,7 @@ function AskPreset({
   );
   const above = schedulesAbove(tasks ?? [], bot.projectId, mode);
   const chatAbove = chat !== null && isModeAbove(chat.runtimeMode, mode);
-  const chatBusy = chat !== null && (chat.latestRun?.status ?? "completed") === "running";
+  const chatBusy = isBusy(chat);
   const click = useAtomCommand(botClickCommand, { reportFailure: false });
   const setRuntimeMode = useAtomCommand(threadEnvironment.setRuntimeMode, {
     reportFailure: false,
@@ -376,12 +388,18 @@ function AskPreset({
   const blocked = chatAbove && lowerChat && chatBusy;
 
   const lower = async (task: ScheduledTask) => {
-    const input = withMode(task, mode);
+    const input = withMode(task, offeredMode(bot.environmentId, task.modelSelection, mode));
     const saved = await upsert({ environmentId: bot.environmentId, input });
     if (saved._tag === "Failure") return false;
     const wasTrusted =
       trusted?.state === "ready" &&
-      trusted.schedules.some((entry) => entry.taskId === task.id && entry.state === "confirmed");
+      trusted.schedules.some(
+        (entry) =>
+          entry.taskId === task.id &&
+          entry.state === "confirmed" &&
+          // The very words that were confirmed, and not what an agent made of them since.
+          stable(entry.terms) === stable(termsOfTask(task)),
+      );
     if (wasTrusted) await trustSaved(input, saved.value.task);
     return true;
   };
@@ -402,10 +420,19 @@ function AskPreset({
     }
     setSaved(true);
     let all = true;
-    if (chatAbove && lowerChat && chat !== null) {
+    // As it is right now: it may have begun to work while the question was open.
+    const now =
+      mainRef === null
+        ? null
+        : appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(mainRef));
+    if (chatAbove && lowerChat && isBusy(now)) all = false;
+    else if (chatAbove && lowerChat && chat !== null) {
       const lowered = await setRuntimeMode({
         environmentId: bot.environmentId,
-        input: { threadId: chat.id, runtimeMode: mode },
+        input: {
+          threadId: chat.id,
+          runtimeMode: offeredMode(bot.environmentId, chat.modelSelection, mode),
+        },
       });
       all = lowered._tag !== "Failure";
     }

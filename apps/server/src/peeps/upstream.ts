@@ -294,6 +294,15 @@ const make = Effect.gen(function* () {
               ),
               wrap("what was sent"),
             ),
+    /** The modes of the turn the run is at now: a steer may have started it anew. */
+    activeModes: (threadId: ThreadId, run: Run) =>
+      projections.getThreadRecords(threadId, ["attempts"], { runIds: [run.id] }).pipe(
+        Effect.map(
+          ({ attempts }): StartedModes | undefined =>
+            attempts.find((attempt) => attempt.id === run.activeAttemptId)?.startedModes,
+        ),
+        wrap("how a run goes on"),
+      ),
     /** The modes the run's first turn had, undefined when T3 did not write them down. */
     startedModes: (threadId: ThreadId, runId: RunId) =>
       projections.getThreadRecords(threadId, ["attempts"], { runIds: [runId] }).pipe(

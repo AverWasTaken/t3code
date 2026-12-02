@@ -206,7 +206,7 @@ export async function writeBotFile(
 }
 
 /** The mode itself, or the nearest one below that the model offers. */
-function offeredMode(
+export function offeredMode(
   environmentId: EnvironmentId,
   model: ModelSelection,
   mode: RuntimeMode,

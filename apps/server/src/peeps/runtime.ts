@@ -1,4 +1,5 @@
 import type { ProjectId, ThreadId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -15,6 +16,7 @@ import { botFolderName, isBotProject } from "./botFolder.ts";
 import { openDatabase, PeepsDatabaseError, type PeepsDatabase } from "./database.ts";
 import type { Foreign } from "./history.ts";
 import { makeLimits } from "./limits.ts";
+import type { Preset } from "./policy.ts";
 import { makeIdentity, type BotStanding, type Refusal } from "./identity.ts";
 import {
   canBeTrusted,
@@ -196,8 +198,8 @@ const make = Effect.gen(function* () {
 
   const trusted = (taskId: string) =>
     look<TrustedSchedule | undefined>(undefined, (db) => {
-      const row = db.all<{ terms: string }>(
-        "SELECT terms FROM confirmed_schedule WHERE task_id = ?",
+      const row = db.all<{ terms: string; confirmedAt: string }>(
+        `SELECT terms, confirmed_at AS "confirmedAt" FROM confirmed_schedule WHERE task_id = ?`,
         taskId,
       )[0];
       if (row === undefined) return undefined;
@@ -208,6 +210,7 @@ const make = Effect.gen(function* () {
       return {
         taskId,
         terms: JSON.parse(row.terms) as ScheduleTerms,
+        confirmedAt: row.confirmedAt,
         earlier: earlier.map((one) => ({
           terms: JSON.parse(one.terms) as ScheduleTerms,
           until: one.until,
@@ -238,12 +241,19 @@ const make = Effect.gen(function* () {
 
   const limits = makeLimits(upstream, { query, look, trusted });
 
+  let lastProblem = "";
   // Not before T3 has put its own runs in order after a start.
   yield* upstream.ready.pipe(
     Effect.andThen(
       limits.tick.pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("peeps could not check its bots", { cause }),
+          // The same problem every 15 seconds would fill the log.
+          Effect.suspend(() => {
+            const words = String(Cause.squash(cause));
+            if (words === lastProblem) return Effect.void;
+            lastProblem = words;
+            return Effect.logWarning("peeps could not check its bots", { cause });
+          }),
         ),
         Effect.repeat(Schedule.spaced(TICK)),
       ),
@@ -600,6 +610,30 @@ const make = Effect.gen(function* () {
           };
         }),
       );
+    }),
+
+    /** Also one that is paused but left the bots folder: its owner must be able to resume it. */
+    botOrPaused: Effect.fn("Peeps.botOrPaused")(function* (projectId: string) {
+      const project = yield* upstream.project(projectId as ProjectId);
+      if (project === null || project.deleted) return null;
+      if (isBotProject(project, upstream.baseDir)) return project;
+      return (yield* limits.isPaused(project.id)) ? project : null;
+    }),
+
+    /** The owner's permissions for a bot. Its folder is written down with them if it is surely theirs. */
+    setPermissions: Effect.fn("Peeps.setPermissions")(function* (
+      project: Upstream.Project,
+      wanted: { readonly preset: Preset } | { readonly text: string },
+      seen: string | null,
+    ) {
+      const result =
+        "preset" in wanted
+          ? yield* limits.setPreset(project.id, wanted.preset, seen)
+          : yield* limits.setPolicyText(project.id, wanted.text, seen);
+      if (result.result === "ok" && (yield* identity.standing(project)) === "ok") {
+        yield* notice(project);
+      }
+      return result;
     }),
 
     /** Null when the project is not a bot here. Never writes. */

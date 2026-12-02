@@ -36,6 +36,7 @@ export interface ScheduleTerms {
 export interface TrustedSchedule {
   readonly taskId: string;
   readonly terms: ScheduleTerms;
+  readonly confirmedAt: string;
   /** What the owner had agreed to before, and until when. Runs of that time stay theirs. */
   readonly earlier: readonly { readonly terms: ScheduleTerms; readonly until: number }[];
 }

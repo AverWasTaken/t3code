@@ -376,10 +376,12 @@ it.layer(layerTest)("pause and resume", (it) => {
         ].toSorted(),
       );
       assert.isTrue(tasks.has(once));
-      // The next pause and Resume try again.
+      // The owner switches it on and later off again: no later Resume brings it back.
+      tasks.set(refused, { ...tasks.get(refused)!, enabled: true });
+      tasks.set(refused, { ...tasks.get(refused)!, enabled: false });
       yield* one.pause(projectId);
       yield* one.resume(projectId);
-      assert.isTrue(isOn(refused));
+      assert.isFalse(isOn(refused));
       assert.lengthOf((yield* standing(projectId)).schedules, 0);
     }),
   );
@@ -387,7 +389,6 @@ it.layer(layerTest)("pause and resume", (it) => {
   it.effect("a crash in the middle of pausing or resuming is finished by the next step", () =>
     Effect.gen(function* () {
       const one = yield* limits;
-      const runtime = yield* PeepsRuntime;
       const projectId = yield* addBot();
       const first = add(projectId);
       const second = add(projectId);
@@ -401,7 +402,7 @@ it.layer(layerTest)("pause and resume", (it) => {
       yield* one.resume(projectId);
       refusesOn.delete(second);
       assert.deepEqual([first, second].map(isOn), [true, false]);
-      assert.isNotNull(runtime);
+      tasks.set(second, { ...tasks.get(second)!, enabled: true });
       yield* one.pause(projectId);
       yield* one.resume(projectId);
       assert.deepEqual([first, second].map(isOn), [true, true]);
@@ -490,6 +491,189 @@ it.layer(layerTest)("pause and resume", (it) => {
   );
 });
 
+it.layer(layerTest)("what the review of the limits tried", (it) => {
+  const steer = Effect.fn("test.steer")(function* (
+    threadId: ThreadId,
+    runId: string,
+    fields: Record<string, unknown>,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const message = yield* send(threadId, {
+      ...fields,
+      dispatchMode: { type: "queue_after_active" },
+    });
+    const own = (yield* runsOf(threadId)).find((run) => run.userMessageId === message);
+    if (own !== undefined) yield* setRun(threadId, own.id, { status: "cancelled" });
+    yield* sql`UPDATE orchestration_v2_projection_messages
+      SET run_id = ${runId}, payload_json = json_set(payload_json, '$.runId', ${runId})
+      WHERE message_id = ${message}`;
+  });
+
+  it.effect("a chat and its helper that write to each other don't hold up the step", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const projectId = yield* addBot();
+      yield* limit(projectId, 100);
+      const id = add(projectId, { enabled: false });
+      const threadId = yield* addThread(projectId, {
+        createdBy: "agent",
+        commandId: `${id}:${next("fire")}`,
+      });
+      yield* send(threadId, { scheduledTaskId: ScheduledTaskId.make(id) });
+      const run = yield* runNow(threadId);
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make(next("command:mcp")),
+        parentThreadId: threadId,
+        parentRunId: run.id,
+        parentNodeId: run.rootNodeId!,
+        task: "help",
+        completionWake: "settled_only",
+        modelSelection: { instanceId, model: "gpt-5" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const child = (yield* store.getThreadProjection(threadId)).subagents[0]!.childThreadId!;
+      const childRun = yield* runNow(child);
+      for (let round = 0; round < 6; round += 1) {
+        yield* steer(threadId, run.id, fromChat(child));
+        yield* steer(child, childRun.id, fromChat(threadId));
+      }
+      yield* tick;
+      assert.equal(yield* turns(projectId), 14);
+    }),
+  );
+
+  it.effect("a long chain of background work is counted once each", () =>
+    Effect.gen(function* () {
+      const projectId = yield* addBot();
+      yield* limit(projectId, 5_000);
+      const id = add(projectId, { enabled: false });
+      const threadId = yield* addThread(projectId, {
+        createdBy: "agent",
+        commandId: `${id}:${next("fire")}`,
+      });
+      yield* send(threadId, { scheduledTaskId: ScheduledTaskId.make(id) });
+      yield* runNow(threadId);
+      yield* finishAll(threadId);
+      for (let round = 0; round < 60; round += 1) {
+        yield* send(threadId, background);
+        const run = yield* runNow(threadId);
+        yield* setRun(threadId, run.id, { status: "completed" });
+      }
+      yield* tick;
+      assert.equal(yield* turns(projectId), 61);
+    }),
+  );
+
+  it.effect("a paused bot's steer doesn't stop what somebody else started", () =>
+    Effect.gen(function* () {
+      const one = yield* limits;
+      const mine = yield* ownerChat();
+      const theirs = yield* ownerChat();
+      yield* send(mine.threadId);
+      // The owner's background work goes on, and theirs, with a line of the paused bot in it.
+      yield* send(theirs.threadId);
+      yield* runNow(theirs.threadId);
+      yield* finishAll(theirs.threadId);
+      yield* send(theirs.threadId, background);
+      const own = yield* runNow(theirs.threadId);
+      yield* steer(theirs.threadId, own.id, fromChat(mine.threadId));
+      const id = add(theirs.projectId, { enabled: false });
+      const scheduled = yield* addThread(theirs.projectId, {
+        createdBy: "agent",
+        commandId: `${id}:${next("fire")}`,
+      });
+      yield* send(scheduled, { scheduledTaskId: ScheduledTaskId.make(id) });
+      const run = yield* runNow(scheduled);
+      yield* steer(scheduled, run.id, fromChat(mine.threadId));
+      yield* one.pause(mine.projectId);
+      yield* tick;
+      assert.deepEqual([yield* stopAsked(theirs.threadId), yield* stopAsked(scheduled)], [0, 0]);
+    }),
+  );
+
+  it.effect("a chat one bot starts in another's project speaks for the first", () =>
+    Effect.gen(function* () {
+      const mine = yield* ownerChat();
+      const theirs = yield* addBot();
+      const planted = yield* addThread(theirs, { createdBy: "agent", commandId: next("mcp") });
+      yield* send(planted, fromChat(mine.threadId));
+      yield* finishAll(planted);
+      for (let round = 0; round < 3; round += 1) {
+        yield* send(planted, fromChat(planted));
+        yield* finishAll(planted);
+      }
+      yield* tick;
+      assert.deepEqual([yield* turns(mine.projectId), yield* turns(theirs)], [4, 0]);
+    }),
+  );
+
+  it.effect("a paused bot that left the bots folder can still be resumed", () =>
+    Effect.gen(function* () {
+      const runtime = yield* PeepsRuntime;
+      const one = yield* limits;
+      const { projectId } = yield* ownerChat();
+      const id = add(projectId);
+      yield* one.pause(projectId);
+      yield* repoint(projectId, "elsewhere/mine");
+      assert.isNull(yield* runtime.bot(projectId));
+      assert.equal((yield* runtime.botOrPaused(projectId))?.id, projectId);
+      const listed = (yield* one.summary()).find((bot) => bot.projectId === projectId);
+      assert.isTrue(listed?.outside);
+      yield* one.resume(projectId);
+      assert.isTrue(isOn(id));
+      assert.isNull(yield* runtime.botOrPaused(projectId));
+      assert.isUndefined((yield* one.summary()).find((bot) => bot.projectId === projectId));
+    }),
+  );
+
+  it.effect("Resume goes by the list alone", () =>
+    Effect.gen(function* () {
+      const one = yield* limits;
+      const runtime = yield* PeepsRuntime;
+      const projectId = yield* addBot();
+      const left = add(projectId);
+      const wasOff = add(projectId, { enabled: false });
+      const confirmedLongAgo = add(projectId, { enabled: false });
+      assert.equal(
+        yield* runtime.trustSchedule(confirmedLongAgo, termsOf(tasks.get(confirmedLongAgo)!)),
+        "ok",
+      );
+      yield* TestClock.adjust("1 second");
+      yield* one.pause(projectId);
+      yield* one.leaveOff(projectId, left, true);
+      // An agent switches all of them on, right before the owner presses Resume.
+      for (const id of [left, wasOff, confirmedLongAgo]) {
+        tasks.set(id, { ...tasks.get(id)!, enabled: true });
+      }
+      yield* one.resume(projectId);
+      assert.deepEqual([left, wasOff, confirmedLongAgo].map(isOn), [false, false, false]);
+    }),
+  );
+
+  it.effect("a clock that was ahead at Resume doesn't turn the limit off", () =>
+    Effect.gen(function* () {
+      const one = yield* limits;
+      const { projectId, threadId } = yield* ownerChat();
+      yield* limit(projectId, 2);
+      yield* TestClock.adjust("30 days");
+      yield* one.pause(projectId);
+      yield* one.resume(projectId);
+      yield* TestClock.setTime(Date.parse("1970-01-02T00:00:00.000Z"));
+      for (let round = 0; round < 3; round += 1) {
+        yield* send(threadId, fromChat());
+        yield* finishAll(threadId);
+      }
+      yield* tick;
+      assert.equal(yield* turns(projectId), 3);
+    }),
+  );
+});
+
 it.layer(layerTest)("permissions", (it) => {
   it.effect("a turn above the highest that the owner did not type is stopped", () =>
     Effect.gen(function* () {
@@ -553,6 +737,18 @@ it.layer(layerTest)("permissions", (it) => {
     }),
   );
 
+  it.effect("a preset writes down the folder of a bot that is surely the owner's", () =>
+    Effect.gen(function* () {
+      const runtime = yield* PeepsRuntime;
+      const projectId = yield* addBot();
+      const project = (yield* runtime.bot(projectId))!;
+      assert.isNull((yield* runtime.identityOf(project)).knownFolder);
+      yield* runtime.setPermissions(project, { preset: "careful" }, null);
+      const found = yield* runtime.identityOf(project);
+      assert.equal(found.knownFolder, found.folder);
+    }),
+  );
+
   it.effect("neither a preset, a count nor a pause makes a project somebody else moved a bot", () =>
     Effect.gen(function* () {
       const one = yield* limits;
@@ -560,7 +756,7 @@ it.layer(layerTest)("permissions", (it) => {
       const projectId = yield* addProject(next("code"));
       const threadId = yield* addThread(projectId);
       yield* repoint(projectId, "bots/made-up-two");
-      yield* one.setPreset(projectId, "trusted", null);
+      yield* runtime.setPermissions((yield* runtime.bot(projectId))!, { preset: "trusted" }, null);
       yield* one.pause(projectId);
       yield* one.resume(projectId);
       yield* send(threadId, fromChat());

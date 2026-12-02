@@ -40,8 +40,6 @@ const clicked = (what: string) =>
     return { result: "ok" } as const;
   });
 const limits = {
-  setPreset: (id: string, preset: string) => clicked(`preset ${id} ${preset}`),
-  setPolicyText: (id: string, text: string) => clicked(`policy ${id} ${text}`),
   pause: (id: string) => clicked(`pause ${id}`),
   resume: (id: string) => clicked(`resume ${id}`),
   leaveOff: (id: string, taskId: string) => clicked(`leave ${id} ${taskId}`),
@@ -52,6 +50,7 @@ const limits = {
 } as unknown as PeepsRuntime["Service"]["limits"];
 const layerRuntime = Layer.mock(PeepsRuntime)({
   limits,
+  botOrPaused: (id) => Effect.succeed(id === project.id ? project : null),
   bot: (id) => Effect.succeed(id === project.id ? project : null),
   activityOf: (_, options) =>
     Effect.suspend(() => {
@@ -73,6 +72,8 @@ const layerRuntime = Layer.mock(PeepsRuntime)({
 
 const layerClicks = Layer.mock(PeepsRuntime)({
   limits,
+  botOrPaused: (id) => Effect.succeed(id === project.id ? project : null),
+  setPermissions: (_, wanted) => clicked(`permissions ${JSON.stringify(wanted)}`),
   bot: (id) => Effect.succeed(id === project.id ? project : null),
   confirmBot: (_, seen) =>
     Effect.sync(() => {

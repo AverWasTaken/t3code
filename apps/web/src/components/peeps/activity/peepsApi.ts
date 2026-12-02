@@ -131,6 +131,8 @@ const BotsAnswer = Schema.Union([
     bots: Schema.Array(
       Schema.Struct({
         projectId: Schema.String,
+        title: Schema.String,
+        outside: Schema.Boolean,
         preset: Schema.NullOr(Schema.String),
         mode: Schema.NullOr(Schema.String),
         paused: Schema.NullOr(Pause),

@@ -69,9 +69,14 @@ const readBody = Effect.fn("Peeps.readBody")(function* <S extends Schema.Top>(bo
 type Runtime = PeepsRuntime["Service"];
 type Bot = Parameters<Runtime["identityOf"]>[0];
 
-const botOf = Effect.fn("Peeps.botOf")(function* (runtime: Runtime) {
+const botOf = Effect.fn("Peeps.botOf")(function* (
+  runtime: Runtime,
+  which: "bot" | "botOrPaused" = "bot",
+) {
   const { projectId } = yield* HttpRouter.params;
-  return projectId === undefined || projectId.length > 200 ? null : yield* runtime.bot(projectId);
+  return projectId === undefined || projectId.length > 200
+    ? null
+    : yield* runtime[which](projectId);
 });
 
 /** A bot's page. Reading it never writes, so it can't be used to make a project known to Peeps. */
@@ -82,6 +87,7 @@ const botRoute = <E>(
     project: Bot,
     query: URLSearchParams,
   ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, HttpRouter.RouteContext>,
+  which: "bot" | "botOrPaused" = "bot",
 ) =>
   HttpRouter.add(
     "GET",
@@ -89,7 +95,7 @@ const botRoute = <E>(
     signedIn(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const project = yield* botOf(runtime);
+        const project = yield* botOf(runtime, which);
         if (project === null) return notFound;
         return yield* handle(project, new URLSearchParams(request.url.split("?", 2)[1] ?? ""));
       }),
@@ -157,10 +163,11 @@ const routes = (runtime: Runtime) => {
       project: Bot,
       body: S["Type"],
     ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+    which: "bot" | "botOrPaused" = "bot",
   ) =>
     clickRoute(path, body, (sent) =>
       Effect.gen(function* () {
-        const project = yield* botOf(runtime);
+        const project = yield* botOf(runtime, which);
         return project === null ? notFound : yield* handle(project, sent);
       }),
     );
@@ -220,30 +227,41 @@ const routes = (runtime: Runtime) => {
         ),
       ),
     ),
-    botRoute(runtime, "/api/peeps/bots/:projectId/standing", (project) =>
-      runtime.limits.standing(project).pipe(
-        Effect.map((found) => json({ state: "ready", ...found })),
-        Effect.catchTags({ PeepsDatabaseError: unavailable }),
-      ),
+    botRoute(
+      runtime,
+      "/api/peeps/bots/:projectId/standing",
+      (project) =>
+        runtime.limits.standing(project).pipe(
+          Effect.map((found) => json({ state: "ready", ...found })),
+          Effect.catchTags({ PeepsDatabaseError: unavailable }),
+        ),
+      "botOrPaused",
     ),
     botClick("/api/peeps/bots/:projectId/preset", PresetBody, (project, sent) =>
-      runtime.limits
-        .setPreset(project.id, sent.preset, sent.seen)
+      runtime
+        .setPermissions(project, { preset: sent.preset }, sent.seen)
         .pipe(Effect.map((result) => json({ state: "ready", ...result }))),
     ),
     botClick("/api/peeps/bots/:projectId/policy", PolicyBody, (project, sent) =>
-      runtime.limits
-        .setPolicyText(project.id, sent.text, sent.seen)
+      runtime
+        .setPermissions(project, { text: sent.text }, sent.seen)
         .pipe(Effect.map((result) => json({ state: "ready", ...result }))),
     ),
     botClick("/api/peeps/bots/:projectId/pause", Nothing, (project) =>
       runtime.limits.pause(project.id).pipe(Effect.as(done("ok"))),
     ),
-    botClick("/api/peeps/bots/:projectId/resume", Nothing, (project) =>
-      runtime.limits.resume(project.id).pipe(Effect.as(done("ok"))),
+    botClick(
+      "/api/peeps/bots/:projectId/resume",
+      Nothing,
+      (project) => runtime.limits.resume(project.id).pipe(Effect.as(done("ok"))),
+      "botOrPaused",
     ),
-    botClick("/api/peeps/bots/:projectId/leave-off", LeaveOffBody, (project, { taskId, off }) =>
-      runtime.limits.leaveOff(project.id, taskId, off).pipe(Effect.as(done("ok"))),
+    botClick(
+      "/api/peeps/bots/:projectId/leave-off",
+      LeaveOffBody,
+      (project, { taskId, off }) =>
+        runtime.limits.leaveOff(project.id, taskId, off).pipe(Effect.as(done("ok"))),
+      "botOrPaused",
     ),
     clickRoute("/api/peeps/pause-all", Nothing, () =>
       runtime.limits.pauseAll.pipe(

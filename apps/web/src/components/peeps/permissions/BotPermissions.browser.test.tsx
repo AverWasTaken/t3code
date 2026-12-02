@@ -28,7 +28,7 @@ const command = (name: string) => ({
 });
 
 vi.mock("~/state/environments", () => ({
-  useConnectedEnvironmentIds: () => ["local", "one", "two", "three", "four", "five"],
+  useConnectedEnvironmentIds: () => ["local", "one", "two", "three", "four", "five", "six"],
   useEnvironmentIdentities: () => [{ environmentId: "local", label: "hp" }],
 }));
 vi.mock("~/state/entities", () => ({ useQuietThreadShell: () => stub.chat }));
@@ -45,7 +45,10 @@ vi.mock("~/state/server", () => ({
     setScheduledTaskEnabled: command("enable"),
   },
 }));
-vi.mock("~/state/threads", () => ({ threadEnvironment: { setRuntimeMode: { name: "mode" } } }));
+vi.mock("~/state/threads", () => ({
+  threadEnvironment: { setRuntimeMode: { name: "mode" } },
+  environmentThreadShells: { quietThreadShellAtom: () => "shell" },
+}));
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand:
     (one: { name: string }) =>
@@ -54,7 +57,14 @@ vi.mock("~/state/use-atom-command", () => ({
       return { _tag: "Success", value: one.name === "click" ? stub.result : { task: {} } };
     },
 }));
-vi.mock("../bots/createBot", () => ({ defaultBotModel: () => null }));
+vi.mock("../bots/createBot", () => ({
+  defaultBotModel: () => null,
+  offeredMode: (_: string, __: unknown, mode: string) => mode,
+}));
+vi.mock("~/rpc/atomRegistry", () => ({
+  appAtomRegistry: { get: () => stub.chat, refresh: () => {} },
+}));
+
 vi.mock("../bots/ScheduleTrust", () => ({
   useTrustSaved: () => async () => {
     stub.sent.push({ command: "trust", input: null });
@@ -80,6 +90,7 @@ vi.mock("../activity/peepsApi", () => ({
 const { BotPermissions } = await import("./BotPermissions");
 const { BotPausedNotice } = await import("./BotPausedNotice");
 const { AllBots } = await import("./AllBots");
+const { PausedElsewhere } = await import("./PausedElsewhere");
 
 const bot = {
   key: "local:p",
@@ -130,7 +141,7 @@ it("says a bot nobody set anything for works as before", async () => {
 
 it("asks what to do with the chat and the schedules, and does both", async () => {
   setup(standing());
-  stub.chat = { id: "main", runtimeMode: "full-access", latestRun: null };
+  stub.chat = { id: "main", runtimeMode: "full-access", latestRun: null, runtime: null };
   stub.tasks = [
     {
       id: "t1",
@@ -169,7 +180,12 @@ it("asks what to do with the chat and the schedules, and does both", async () =>
 
 it("leaves the chat alone when the owner says so, and never cuts a running turn", async () => {
   setup(standing());
-  stub.chat = { id: "main", runtimeMode: "full-access", latestRun: { status: "running" } };
+  stub.chat = {
+    id: "main",
+    runtimeMode: "full-access",
+    latestRun: null,
+    runtime: { status: "waiting", activeRunId: "r" },
+  };
   await using _screen = await render(<BotPermissions bot={bot} />);
   await userEvent.click(radio(/Normal/));
   await userEvent.click(page.getByRole("button", { name: "Set to Normal…" }));
@@ -293,4 +309,16 @@ it.each([
   expect(stub.sent).toEqual([
     { command: "all", input: name === "Pause all bots" ? "pause-all" : "resume-all" },
   ]);
+});
+
+it("offers Resume for a paused bot that left the bots folder", async () => {
+  setup(standing());
+  stub.summary = summary([
+    { projectId: "here", title: "Sunny", outside: false, paused: pause("limit") },
+    { projectId: "gone", title: "Moss", outside: true, paused: pause("limit") },
+  ]);
+  await using _screen = await render(<PausedElsewhere environmentId={EnvironmentId.make("six")} />);
+  await userEvent.click(page.getByRole("button", { name: "Resume “Moss”" }));
+  expect(page.getByText("Sunny").elements()).toHaveLength(0);
+  expect(stub.sent).toEqual([{ command: "click", input: { projectId: "gone", click: "resume" } }]);
 });
