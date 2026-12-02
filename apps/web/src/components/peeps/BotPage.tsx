@@ -212,7 +212,8 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
                   onOpen={openThread}
                 />
               ) : (
-                <BotSettingsPanel key={bot.file.id} bot={bot} />
+                // Starts over once the file is read, so a remembered one is never saved over it.
+                <BotSettingsPanel key={`${bot.file.id}:${bot.loaded}`} bot={bot} />
               )}
             </div>
           </aside>

@@ -17,6 +17,7 @@ const stub = await vi.hoisted(async () => {
     tasks: keep<readonly unknown[]>([]),
     config: keep<unknown>(null),
     runs: new Set<string>(),
+    file: keep<unknown>(AsyncResult.initial()),
   };
 });
 
@@ -36,13 +37,7 @@ vi.mock("../../../state/server", () => ({
 }));
 vi.mock("../../../state/environments", () => ({ useConnectedEnvironmentIds: () => [] }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({
-  createEnvironmentRpcQueryAtomFamily: () => () =>
-    stub.Atom.make(
-      stub.AsyncResult.success({
-        exists: true,
-        contents: JSON.stringify({ id: "bot", name: "Testbot", mainThreadId: "main-uuid" }),
-      }),
-    ),
+  createEnvironmentRpcQueryAtomFamily: () => () => stub.Atom.make((get) => get(stub.file)),
   createEnvironmentQueryAtomFamily: () => (target: { input: { threadId: string } }) =>
     stub.Atom.make(
       stub.AsyncResult.success(
@@ -77,6 +72,13 @@ function setup(projects: readonly unknown[], threads: readonly unknown[]) {
   appAtomRegistry.set(stub.threads, threads);
   appAtomRegistry.set(stub.tasks, [{ projectId: BOT, title: RUN.title }]);
   appAtomRegistry.set(stub.config, { newProjectsRoot: "/home/a/.peeps/projects" });
+  appAtomRegistry.set(
+    stub.file,
+    stub.AsyncResult.success({
+      exists: true,
+      contents: JSON.stringify({ id: "bot", name: "Testbot", mainThreadId: "main-uuid" }),
+    }),
+  );
   stub.runs.clear();
   stub.runs.add(RUN.id);
 }
@@ -109,6 +111,20 @@ it("keeps the owner's and the bot's threads listed when a bot is the only projec
     ),
   );
   await vi.waitFor(() => expect(screen.getByTestId("projects").element().textContent).toBe(""));
+});
+
+it("still knows a bot's chat while bot.json cannot be read again", async () => {
+  setup([botProject], [MAIN, BY_HAND]);
+  await using screen = await render(
+    <RegistryContext value={appAtomRegistry}>
+      <Lists />
+    </RegistryContext>,
+  );
+  const threads = () => screen.getByTestId("threads").element().textContent;
+  await vi.waitFor(() => expect(threads()).toBe("Made by hand"));
+  appAtomRegistry.set(stub.file, stub.AsyncResult.initial());
+  appAtomRegistry.set(stub.threads, [MAIN, BY_HAND, BY_BOT]);
+  await vi.waitFor(() => expect(threads()).toBe("Made by hand, Made by the bot"));
 });
 
 it("hides nothing when there are no bots", async () => {

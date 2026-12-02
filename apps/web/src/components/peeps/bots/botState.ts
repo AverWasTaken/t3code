@@ -30,6 +30,7 @@ import { serverEnvironment } from "../../../state/server";
 import { environmentThreadShells } from "../../../state/threads";
 import { randomFaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, parseBotFile, type BotFile } from "./botFile";
+import { recallBotFile, rememberBotFile } from "./botFileMemory";
 import { resolveBotMood, type BotMoodResult } from "./botMood";
 import { botKey, botProjectKeysAtom, botProjectsAtom } from "./botProjects";
 import {
@@ -47,7 +48,7 @@ export interface PeepsBot {
   readonly projectId: ProjectId;
   readonly workspaceRoot: string;
   readonly file: BotFile;
-  /** False while `bot.json` has not been read yet (for example, the machine is offline). */
+  /** False while `bot.json` has not been read yet; `file` is then the last one read here, if any. */
   readonly loaded: boolean;
   /** True when the machine answered but `bot.json` is missing or makes no sense. */
   readonly broken: boolean;
@@ -110,11 +111,22 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
         createdAt: project.createdAt,
       },
     });
-    if (read === null) return [{ ...placeholder(false), broken: machineRefused(result) }];
+    if (read === null) {
+      const broken = machineRefused(result);
+      const last = broken ? null : recallBotFile(base.key);
+      const file = last === null ? null : parseBotFile(last, randomFaceSpec);
+      return [
+        file === null
+          ? { ...placeholder(false), broken }
+          : { ...base, loaded: false, broken, file },
+      ];
+    }
     // A folder in the bots folder without bot.json is not a bot (yet).
     if (read.exists === false) return [];
     const file = parseBotFile(read.contents, randomFaceSpec);
-    return [file === null ? placeholder(true) : { ...base, loaded: true, broken: false, file }];
+    if (file === null) return [placeholder(true)];
+    rememberBotFile(base.key, read.contents);
+    return [{ ...base, loaded: true, broken: false, file }];
   }),
 ).pipe(Atom.withLabel("peeps:bots"));
 
