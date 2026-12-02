@@ -191,6 +191,10 @@ export class FaceMotion {
   }
 
   /** New mood, size or face. Returns the one-shot actions it started. */
+  get mood(): FaceMood | null {
+    return this.input?.mood ?? null;
+  }
+
   setPose(input: FacePoseInput, now: number, motion: boolean): FaceAction[] {
     const prev = this.input;
     if (
@@ -451,8 +455,10 @@ export class MotionBudget {
   private lastBurstMs = 0;
   private quietAt = -Infinity;
 
-  canStart(now: number, running: number): boolean {
+  /** `urgent` (a bot that needs you) still respects the cap but not the quiet window. */
+  canStart(now: number, running: number, urgent = false): boolean {
     if (running >= MOTION_CAP) return false;
+    if (urgent) return true;
     if (this.burstAt !== null) return now - this.burstAt <= JOIN_MS;
     return now - this.quietAt >= this.lastBurstMs * QUIET_RATIO;
   }

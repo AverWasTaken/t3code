@@ -225,6 +225,9 @@ describe("MotionBudget", () => {
     budget.burstEnded(1000);
     expect(budget.canStart(4900, 0)).toBe(false);
     expect(budget.canStart(5000, 0)).toBe(true);
+    // A bot that needs you may hop in the quiet window, but never past the cap.
+    expect(budget.canStart(4900, 0, true)).toBe(true);
+    expect(budget.canStart(4900, 2, true)).toBe(false);
   });
 
   it("skips and reschedules a cue the budget refuses", () => {

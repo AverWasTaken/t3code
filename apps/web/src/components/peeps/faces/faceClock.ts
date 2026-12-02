@@ -130,7 +130,8 @@ function onTimer() {
   for (const face of faces) {
     const at = face.motion.nextAt();
     if (at === null || at > t) continue;
-    const allowed = budget.canStart(t, runningCount()) || face.running;
+    const allowed =
+      budget.canStart(t, runningCount(), face.motion.mood === "needsYou") || face.running;
     if (face.motion.fire(t, allowed).length > 0) wake(face, t);
   }
   plan();
