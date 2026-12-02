@@ -2,7 +2,8 @@ name: Peeps push retry
 
 # One more try at pushing a tested upstream merge after peeps moved during the run: merges the new
 # peeps tip into it, runs the quick checks again, pushes. Called by peeps-upstream-merge.yml, twice
-# at most. The re-merge job runs repository code and has no push key; the push job has the key and
+# at most. The re-merge job runs repository code and has no push key, only the read token (checkout
+# with persist-credentials off fails on a stray submodule entry under .repos); the push job has the key and
 # runs no repository code besides peeps/scripts.
 
 on:
@@ -69,7 +70,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.branch }}
-          persist-credentials: false
           fetch-depth: 0
           filter: blob:none
           sparse-checkout: |
