@@ -345,6 +345,7 @@ jobs:
       PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
     outputs:
       sha: ${{ steps.push.outputs.sha }}
+      moved: ${{ steps.push.outputs.moved }}
     steps:
       - name: Checkout peeps (deploy key)
         if: env.PEEPS_PUSH_TOKEN == ''
@@ -372,32 +373,59 @@ jobs:
         name: Push peeps
         run: |
           set -euo pipefail
-          bash peeps/scripts/checkout-merge.sh "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
-          # not a force push: if peeps moved since the merge started, this fails and the run is reported
-          git push origin "${{ needs.merge.outputs.merged_sha }}:refs/heads/${PEEPS_BRANCH}"
-          echo "sha=${{ needs.merge.outputs.merged_sha }}" >> "$GITHUB_OUTPUT"
-          echo "Pushed ${{ needs.merge.outputs.merged_sha }} to ${PEEPS_BRANCH} (upstream ${{ needs.merge.outputs.upstream_sha }})." >> "$GITHUB_STEP_SUMMARY"
+          cp -r peeps/scripts "$RUNNER_TEMP/peeps-scripts"
+          bash "$RUNNER_TEMP/peeps-scripts/checkout-merge.sh" "${{ needs.merge.outputs.upstream_sha }}" "$RUNNER_TEMP/bundle/merge.bundle" "${{ needs.merge.outputs.merged_sha }}"
+          # never a force push: when peeps moved since the merge started, the retries below take over
+          bash "$RUNNER_TEMP/peeps-scripts/push-merge.sh" "${{ needs.merge.outputs.merged_sha }}"
+
+  push_retry_1:
+    name: Push retry 1
+    needs: [merge, push]
+    if: needs.push.outputs.moved == 'true'
+    uses: ./.github/workflows/peeps-push-retry.yml
+    with:
+      merged_sha: ${{ needs.merge.outputs.merged_sha }}
+      bundle: merge-bundle
+      upstream_sha: ${{ needs.merge.outputs.upstream_sha }}
+      attempt: "1"
+    secrets:
+      PEEPS_PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
+      PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
+
+  push_retry_2:
+    name: Push retry 2
+    needs: [merge, push_retry_1]
+    if: needs.push_retry_1.outputs.moved == 'true'
+    uses: ./.github/workflows/peeps-push-retry.yml
+    with:
+      merged_sha: ${{ needs.push_retry_1.outputs.merged_sha }}
+      bundle: ${{ needs.push_retry_1.outputs.bundle }}
+      upstream_sha: ${{ needs.merge.outputs.upstream_sha }}
+      attempt: "2"
+    secrets:
+      PEEPS_PUSH_KEY: ${{ secrets.PEEPS_PUSH_KEY }}
+      PEEPS_PUSH_TOKEN: ${{ secrets.PEEPS_PUSH_TOKEN }}
 
   nightly:
     name: Nightly build
-    needs: [merge, push]
+    needs: [merge, push, push_retry_1, push_retry_2]
     if: >-
       always() &&
       needs.merge.result == 'success' &&
       (github.event_name == 'schedule' || inputs.build) &&
-      ((needs.merge.outputs.status == 'merged' && needs.push.result == 'success') ||
+      ((needs.merge.outputs.status == 'merged' && (needs.push.outputs.sha || needs.push_retry_1.outputs.sha || needs.push_retry_2.outputs.sha) != '') ||
        (needs.merge.outputs.status == 'up-to-date' && inputs.force_build))
     permissions:
       contents: write
     uses: ./.github/workflows/peeps-release.yml
     with:
       channel: nightly
-      ref: ${{ needs.push.outputs.sha || needs.merge.outputs.base_sha }}
+      ref: ${{ needs.push.outputs.sha || needs.push_retry_1.outputs.sha || needs.push_retry_2.outputs.sha || needs.merge.outputs.base_sha }}
       upstream_sha: ${{ needs.merge.outputs.upstream_sha }}
 
   report:
     name: Report result
-    needs: [merge, test_server, test_web, push, nightly]
+    needs: [merge, test_server, test_web, push, push_retry_1, push_retry_2, nightly]
     if: always() && needs.merge.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -409,11 +437,14 @@ jobs:
       MERGE_RESULT: ${{ needs.merge.result }}
       TEST_SERVER_RESULT: ${{ needs.test_server.result }}
       TEST_WEB_RESULT: ${{ needs.test_web.result }}
-      PUSH_RESULT: ${{ needs.push.result }}
+      # The push job also succeeds when it finds that peeps moved, so what counts is a pushed commit.
+      PUSH_RESULT: ${{ needs.push.result == 'success' && (needs.push.outputs.sha || needs.push_retry_1.outputs.sha || needs.push_retry_2.outputs.sha) == '' && 'failure' || needs.push.result }}
       NIGHTLY_RESULT: ${{ needs.nightly.result }}
       STATUS: ${{ needs.merge.outputs.status }}
-      CONFLICTS: ${{ needs.merge.outputs.conflicts }}
+      CONFLICTS: ${{ needs.merge.outputs.conflicts || needs.push_retry_1.outputs.conflicts || needs.push_retry_2.outputs.conflicts }}
       FAILED_STEP: ${{ needs.merge.outputs.failed_step }}
+      RETRY_FAILED_STEP: ${{ needs.push_retry_1.outputs.failed_step || needs.push_retry_2.outputs.failed_step }}
+      PEEPS_MOVED: ${{ needs.push_retry_2.outputs.moved }}
       UPSTREAM_SHA: ${{ needs.merge.outputs.upstream_sha }}
       BASE_SHA: ${{ needs.merge.outputs.base_sha }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
