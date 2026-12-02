@@ -214,7 +214,7 @@ function ScheduleEditor({
       upsert({
         environmentId: bot.environmentId,
         input: botScheduleUpsert({
-          existingId: task?.id ?? null,
+          existing: task === null ? null : { id: task.id, title: task.title },
           botName: bot.file.name,
           projectId: bot.projectId,
           prompt,

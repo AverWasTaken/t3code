@@ -11,7 +11,8 @@ import { BOT_MOOD_COPY, BOT_OFFLINE, BOT_READY, BOTS_SECTION_COPY } from "./bots
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 
-export { usePeepsVisibleProjects, usePeepsVisibleThreadShells } from "./bots/botState";
+export { usePeepsVisibleProjects } from "./bots/botProjects";
+export { usePeepsVisibleThreadShells } from "./bots/botState";
 
 /** Bots listed before the rest fold under "Show all". */
 const FOLDED_COUNT = 6;

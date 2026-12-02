@@ -57,7 +57,7 @@ describe("bot schedules", () => {
 
   it("starts each run in a new thread in the bot's own folder", () => {
     const input = botScheduleUpsert({
-      existingId: null,
+      existing: null,
       botName: "Sunny",
       projectId: "p1" as ProjectId,
       prompt: "  Write today's summary.  ",
@@ -78,12 +78,13 @@ describe("bot schedules", () => {
     expect(
       botScheduleUpsert({
         ...input,
-        existingId: "s1" as ScheduledTaskId,
+        existing: { id: "s1" as ScheduledTaskId, title: "Sunny: First wording" },
+        prompt: "A new wording",
         botName: "Sunny",
         draft: { kind: "hours", everyHours: 3 },
         model: input.modelSelection,
       }),
-    ).toMatchObject({ id: "s1", requireExisting: true });
+    ).toMatchObject({ id: "s1", requireExisting: true, title: "Sunny: First wording" });
   });
 
   it("keeps run titles short", () => {

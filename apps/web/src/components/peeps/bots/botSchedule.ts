@@ -84,7 +84,7 @@ export function botScheduleTitle(botName: string, prompt: string): string {
 }
 
 export function botScheduleUpsert(input: {
-  readonly existingId: ScheduledTaskId | null;
+  readonly existing: { readonly id: ScheduledTaskId; readonly title: string } | null;
   readonly botName: string;
   readonly projectId: ProjectId;
   readonly prompt: string;
@@ -94,8 +94,9 @@ export function botScheduleUpsert(input: {
   readonly runtimeMode: RuntimeMode;
 }): ScheduledTaskUpsertInput {
   return {
-    ...(input.existingId === null ? {} : { id: input.existingId, requireExisting: true }),
-    title: botScheduleTitle(input.botName, input.prompt),
+    ...(input.existing === null ? {} : { id: input.existing.id, requireExisting: true }),
+    // Runs are told apart from the owner's threads by this title, so an edit keeps it.
+    title: input.existing?.title ?? botScheduleTitle(input.botName, input.prompt),
     prompt: input.prompt.trim(),
     enabled: input.enabled,
     schedule: scheduleFromDraft(input.draft),

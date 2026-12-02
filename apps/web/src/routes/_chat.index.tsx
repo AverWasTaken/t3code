@@ -21,6 +21,7 @@ import {
   useVisibleThreadShells,
 } from "../state/entities";
 import { useEnvironments } from "../state/environments";
+import { usePeepsVisibleProjects } from "../components/peeps/bots/botProjects";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
@@ -35,7 +36,7 @@ function ChatIndexRouteView() {
 }
 
 function IndexDraftLanding() {
-  const projects = useProjects();
+  const projects = usePeepsVisibleProjects(useProjects());
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const handleNewThread = useNewThreadHandler();
