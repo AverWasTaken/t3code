@@ -7,7 +7,7 @@ import type { Message, PeepsUpstream, Run, Thread } from "./upstream.ts";
 
 const millis = DateTime.toEpochMillis;
 const MAX_LINKS = 20;
-const MAX_SENDERS = 5;
+const MAX_SENDERS = 20;
 
 /** Where a turn the owner did not type came from. */
 export type StartSource = "schedule" | "chat" | "itself" | "background" | "helper" | "other";
@@ -88,9 +88,8 @@ export function makeCause(upstream: PeepsUpstream["Service"]) {
           const earlier = yield* beforeMessage(step.thread, message, step.run);
           if (earlier === null || visited.has(earlier.run.id)) continue;
           visited.add(earlier.run.id);
-          const known = answers.get(earlier.run.id);
-          if (known === undefined) next.push(earlier);
-          else found ||= known;
+          // Only a no is worth keeping on the way: a yes does not say how many links it took.
+          if (answers.get(earlier.run.id) !== false) next.push(earlier);
         }
       }
       layer = next;

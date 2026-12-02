@@ -143,9 +143,10 @@ const countSince = (db: PeepsDatabase, projectId: string, now: number) => {
 
 const turnsToday = (db: PeepsDatabase, projectId: string, now: number) =>
   db.all<{ n: number }>(
-    "SELECT count(*) AS n FROM start WHERE project_id = ? AND at > ?",
+    "SELECT count(*) AS n FROM start WHERE project_id = ? AND at > ? AND at <= ?",
     projectId,
     countSince(db, projectId, now),
+    now,
   )[0]?.n ?? 0;
 
 /** What the owner lets bots do by themselves, what they did, and stopping them. */
@@ -220,6 +221,7 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
   const count = Effect.fn("Peeps.count")(function* (bots: readonly Project[]) {
     const { ms } = yield* clock;
     const ids: ReadonlySet<string> = new Set(bots.map((bot) => bot.id));
+    let missed = false;
     const since = DateTime.formatIso(
       // A clock that was put back would otherwise read nothing until it gets there again.
       DateTime.makeUnsafe(readUntil === null ? ms - DAY_MS : Math.min(readUntil, ms) - OVERLAP_MS),
@@ -287,14 +289,20 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
         }
       });
       for (const [threadId, messages] of byThread) {
-        // One chat that can't be read must not turn the limits off for the others.
+        // One chat that can't be read must not turn the limits off for the others. It is tried again.
         yield* countThread(threadId, messages).pipe(
-          Effect.catchTags({ PeepsUpstreamReadError: logged("count a chat") }),
+          Effect.catchTags({
+            PeepsUpstreamReadError: (error) => {
+              missed = true;
+              return logged("count a chat")(error);
+            },
+          }),
         );
       }
     }
     for (const [id, at] of seen) if (ms - at > 2 * OVERLAP_MS + DAY_MS) seen.delete(id);
-    readUntil = ms;
+    if (!missed || readUntil === null) readUntil = missed ? ms - DAY_MS : ms;
+    readUntil = Math.max(readUntil, ms - DAY_MS);
     yield* look(0, (db) => db.run("DELETE FROM start WHERE at < ?", ms - KEEP_MS));
   });
 
@@ -304,7 +312,11 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
       const inBot =
         task.projectId === projectId ||
         (task.threadId !== null &&
-          (yield* upstream.thread(task.threadId))?.projectId === projectId);
+          (yield* upstream.thread(task.threadId).pipe(
+            Effect.catchTags({
+              PeepsUpstreamReadError: (error) => Effect.as(logged("read a chat")(error), null),
+            }),
+          ))?.projectId === projectId);
       if (inBot) own.push(task);
     }
     return own;
@@ -405,17 +417,19 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
       const wanted =
         row.was === "on" || // Made or confirmed by the owner while it was paused.
         (row.was === "new" && task !== undefined && (yield* isConfirmed(task, pause.at)));
-      const back = task !== undefined && !task.enabled && wanted;
-      const on = back
-        ? yield* upstream
-            .switchTask(row.taskId, true)
-            .pipe(
-              Effect.as(true),
-              Effect.catchTags({ PeepsUpstreamReadError: () => Effect.succeed(false) }),
-            )
-        : task?.enabled === true;
+      const switched = (to: boolean) =>
+        upstream
+          .switchTask(row.taskId, to)
+          .pipe(
+            Effect.as(true),
+            Effect.catchTags({ PeepsUpstreamReadError: () => Effect.succeed(false) }),
+          );
+      let done = task === undefined || row.was === "left";
+      if (task !== undefined && wanted) done = task.enabled || (yield* switched(true));
+      // Switching it off a moment ago failed. Not wanted on, so once more, and listed if it fails again.
+      if (task?.enabled === true && !wanted && !(yield* switched(false))) done = false;
       // What T3 refuses, such as a reminder whose time has passed, stays listed as still off.
-      if (on || task === undefined || row.was === "left") {
+      if (done) {
         yield* query((db) =>
           db.run(
             "DELETE FROM paused_schedule WHERE project_id = ? AND task_id = ?",
@@ -546,6 +560,9 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
   } as const;
 
   const enforce = Effect.fn("Peeps.enforce")(function* (bots: readonly Project[]) {
+    // What was read for counting misses the turn the owner typed since, and a helper of that turn
+    // would be stopped.
+    cause = makeCause(upstream);
     const { pauses, policies } = yield* look(
       {
         pauses: [] as readonly { id: string; state: string }[],
@@ -702,7 +719,6 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
     /** Every bot of this machine, also ones it doesn't know yet. */
     pauseAll: turn.withPermits(1)(
       Effect.gen(function* () {
-        cause = makeCause(upstream);
         const bots = yield* watched();
         for (const bot of bots) yield* pauseNow(bot.id, "all", null);
         yield* enforce(bots);
@@ -781,10 +797,11 @@ export function makeLimits(upstream: PeepsUpstream["Service"], store: LimitStore
               limit: policy?.turnsADay ?? DEFAULT_TURNS_A_DAY,
               from: db.all<{ source: StartSource; name: string | null; count: number }>(
                 `SELECT source, source_name AS name, count(*) AS count FROM start
-                 WHERE project_id = ? AND at > ?
+                 WHERE project_id = ? AND at > ? AND at <= ?
                  GROUP BY source, source_name ORDER BY count DESC LIMIT 10`,
                 project.id,
                 countSince(db, project.id, ms),
+                ms,
               ),
             },
           };

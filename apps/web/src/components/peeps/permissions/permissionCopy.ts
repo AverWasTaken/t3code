@@ -114,7 +114,7 @@ export const PERMISSION_COPY = {
   most: (name: string, count: number) => msg`Most came from “${{ name }}” (${{ count }}).`,
   resume: msg("Resume"),
   resumeNamed: (title: string) => msg`Resume “${{ title }}”`,
-  elsewhere: msg("Paused, and no longer in your bots folder"),
+  elsewhere: msg("Paused, but no longer a bot on this page"),
   off: (count: number) =>
     count === 1
       ? msg("1 schedule is off while it is paused")

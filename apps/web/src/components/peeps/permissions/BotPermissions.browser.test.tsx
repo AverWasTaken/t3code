@@ -316,8 +316,14 @@ it("offers Resume for a paused bot that left the bots folder", async () => {
   stub.summary = summary([
     { projectId: "here", title: "Sunny", outside: false, paused: pause("limit") },
     { projectId: "gone", title: "Moss", outside: true, paused: pause("limit") },
+    { projectId: "no-file", title: "Pip", outside: false, paused: pause("owner") },
+    { projectId: "fine", title: "Rex", outside: false, paused: null },
   ]);
-  await using _screen = await render(<PausedElsewhere environmentId={EnvironmentId.make("six")} />);
+  await using _screen = await render(
+    <PausedElsewhere environmentId={EnvironmentId.make("six")} shown={new Set(["here"])} />,
+  );
+  await expect.element(page.getByRole("button", { name: "Resume “Pip”" })).toBeVisible();
+  expect(page.getByRole("button").elements()).toHaveLength(2);
   await userEvent.click(page.getByRole("button", { name: "Resume “Moss”" }));
   expect(page.getByText("Sunny").elements()).toHaveLength(0);
   expect(stub.sent).toEqual([{ command: "click", input: { projectId: "gone", click: "resume" } }]);

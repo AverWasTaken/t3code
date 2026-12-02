@@ -38,6 +38,7 @@ export function BotsPage() {
   const m = useMessages();
   const bots = useBots();
   const identities = useEnvironmentIdentities();
+  const shown = new Set<string>(bots.map((bot) => bot.projectId));
   const groups = identities
     .map((identity) => ({
       identity,
@@ -57,6 +58,15 @@ export function BotsPage() {
         </Button>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
+        <div className="mx-auto max-w-4xl space-y-3 px-4 pt-6 empty:hidden">
+          {identities.map((identity) => (
+            <PausedElsewhere
+              key={identity.environmentId}
+              environmentId={identity.environmentId}
+              shown={shown}
+            />
+          ))}
+        </div>
         {bots.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-16 text-center">
             <div className="flex items-end gap-3">
@@ -83,7 +93,6 @@ export function BotsPage() {
                     <BotCard key={bot.key} bot={bot} />
                   ))}
                 </ul>
-                <PausedElsewhere environmentId={group.identity.environmentId} />
               </section>
             ))}
           </div>

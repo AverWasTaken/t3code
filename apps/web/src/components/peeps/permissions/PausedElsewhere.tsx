@@ -14,8 +14,15 @@ import { plainText } from "../activity/plainText";
 import { summaryOf } from "./botPause";
 import { PERMISSION_COPY as COPY } from "./permissionCopy";
 
-/** Paused bots whose folder is no longer in the bots folder: no page of their own has a Resume. */
-export function PausedElsewhere({ environmentId }: { readonly environmentId: EnvironmentId }) {
+/** Paused bots without a page here, moved or without their bot.json: nothing else has a Resume. */
+export function PausedElsewhere({
+  environmentId,
+  shown,
+}: {
+  readonly environmentId: EnvironmentId;
+  /** Projects of the bots that have a page. */
+  readonly shown: ReadonlySet<string>;
+}) {
   const m = useMessages();
   const connected = useConnectedEnvironmentIds().includes(environmentId);
   const query = summaryOf(environmentId);
@@ -28,7 +35,9 @@ export function PausedElsewhere({ environmentId }: { readonly environmentId: Env
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Msg | string | null>(null);
   const elsewhere =
-    connected && answer?.state === "ready" ? answer.bots.filter((bot) => bot.outside) : [];
+    connected && answer?.state === "ready"
+      ? answer.bots.filter((bot) => bot.paused !== null && !shown.has(bot.projectId))
+      : [];
   if (elsewhere.length === 0) return null;
 
   const resume = async (projectId: string) => {

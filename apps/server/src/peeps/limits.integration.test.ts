@@ -547,6 +547,60 @@ it.layer(layerTest)("what the review of the limits tried", (it) => {
     }),
   );
 
+  it.effect("Pause, right after the owner asked for a helper, leaves the helper alone", () =>
+    Effect.gen(function* () {
+      const one = yield* limits;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const { projectId, threadId } = yield* ownerChat();
+      yield* limit(projectId, 100);
+      yield* send(threadId, fromChat());
+      yield* runNow(threadId);
+      yield* tick;
+      yield* finishAll(threadId);
+      yield* TestClock.adjust("1 second");
+      yield* send(threadId);
+      const run = yield* runNow(threadId);
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make(next("command:mcp")),
+        parentThreadId: threadId,
+        parentRunId: run.id,
+        parentNodeId: run.rootNodeId!,
+        task: "help",
+        completionWake: "settled_only",
+        modelSelection: { instanceId, model: "gpt-5" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      yield* one.pause(projectId);
+      const child = (yield* store.getThreadProjection(threadId)).subagents[0]!.childThreadId!;
+      assert.equal(yield* stopAsked(child), 0);
+    }),
+  );
+
+  it.effect("a chat that can't be read for a while is counted when it can", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { projectId, threadId } = yield* ownerChat();
+      const other = yield* ownerChat();
+      yield* limit(projectId, 100);
+      yield* send(threadId, fromChat());
+      const [run] = yield* runsOf(threadId);
+      const [row] = yield* sql<{ payload_json: string }>`
+        SELECT payload_json FROM orchestration_v2_projection_runs WHERE run_id = ${run!.id}`;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = '{}' WHERE run_id = ${run!.id}`;
+      yield* send(other.threadId, fromChat());
+      for (let round = 0; round < 8; round += 1) yield* tick;
+      assert.deepEqual([yield* turns(projectId), yield* turns(other.projectId)], [0, 1]);
+      yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = ${row!.payload_json} WHERE run_id = ${run!.id}`;
+      yield* tick;
+      assert.equal(yield* turns(projectId), 1);
+    }),
+  );
+
   it.effect("a long chain of background work is counted once each", () =>
     Effect.gen(function* () {
       const projectId = yield* addBot();

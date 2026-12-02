@@ -138,7 +138,7 @@ or stopped, and a paused bot answers.
 
 - Counted: every message that starts or steers a turn in a bot's project and isn't the owner's, once, by message id, into `start` (so a deleted thread takes
   nothing back). Background work and T3's helpers count only when no owner message is behind them (`ownerBehind`, up to 20 links, each turn looked at once: a chat and its helper may write in a circle). A message from another bot
-  counts for the sender, also through chats in between and chats it started in the other's project, so one bot can't pause another with messages (background
+  counts for the sender, also through chats in between and chats it started in the other's project (20 in a row), so one bot can't pause another with messages (background
   work of such a chat has no sender and counts where it is). With schedules it can: T3 stores who first made a
   schedule and not whose project's agent did, so the notice names the schedule most runs came from.
 - Over the limit (a rolling day, from the last Resume) the bot is paused. The list of schedules that were on is fixed in the same transaction as the pause;
@@ -154,6 +154,8 @@ or stopped, and a paused bot answers.
   archived and deleted filter. Not covered: chats a bot starts in other projects, and its first turns until the next step.
 - A bot nobody set a preset for has no highest mode, as before, and Normal's daily limit. New bots get Normal, and their main chat starts at its mode.
 - `bot_policy` is read by project id and is no identity: a count or a pause never writes the `bot` row, a preset only for a bot that already counts.
+- Named: a chat that can't be read is tried again for a day and not judged meanwhile; a clock that jumps ahead by days forgets the counts of before; lowering a preset
+  confirms again a schedule that was confirmed, also one an agent had switched on.
 - Cost, memory database: a step without bots 0.07 ms, idle 1 ms, with one new message 5 ms, 1,400 new turns in their own chats 0.8 s once, 300 in one chain 0.14 s.
 
 **The database** is `<state>/peeps/peeps.sqlite`, its own file and connection (`SqlClient` always means upstream's). Migrations
