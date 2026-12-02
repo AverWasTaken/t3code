@@ -19,6 +19,7 @@ import { Textarea } from "~/components/ui/textarea";
 
 import { FacePicker } from "../faces/FacePicker";
 import type { FaceSpec } from "../faces/faceSpec";
+import { BotInstructionsUpdate } from "./BotInstructionsUpdate";
 import { BotModelPicker } from "./BotModelPicker";
 import { SOUL_FILE_NAME } from "./botFiles";
 import { botFileQuery, type PeepsBot } from "./botState";
@@ -144,6 +145,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
           {m(BOT_SETTINGS_COPY.openFolder)}
         </Button>
       </div>
+      <BotInstructionsUpdate bot={bot} />
       <RemoveBotSection bot={bot} />
       {error === null ? null : (
         <p role="alert" className="text-xs text-destructive-foreground">
