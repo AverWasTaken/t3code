@@ -10,6 +10,7 @@ import { AppRoot } from "~/AppRoot";
 import * as primaryAuth from "~/environments/primary/auth";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { installChatRouteCommands } from "~/shortcuts/chatRouteCommands";
 import { installFakeEnvironment, type FakeDriver } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 
@@ -58,6 +59,9 @@ it.each([
   });
   await page.viewport(1400, 900);
   const router = getRouter(createMemoryHistory({ initialEntries: ["/bots"] }));
+  // The app does this at startup, outside AppRoot.
+  using commands = new DisposableStack();
+  commands.defer(installChatRouteCommands(router));
   await router.load();
   // AppRoot owns the application router.
   await using screen = await render(<AppRoot router={router} />, { router: false });
