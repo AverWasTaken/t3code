@@ -48,13 +48,14 @@ def blob(size, top, bottom, pad=0.1):
     return out.resize((size, size), Image.LANCZOS)
 
 
-for name, (top, bottom) in VARIANTS.items():
-    base = blob(1024, top, bottom)
-    base.save(os.path.join(HERE, f"{name}-1024.png"))
-    for px in (16, 32, 180, 192, 512):
-        blob(px, top, bottom, pad=0.04 if px <= 32 else 0.1).save(
-            os.path.join(HERE, f"{name}-{px}.png")
-        )
-    ico_sizes = [(s, s) for s in (16, 24, 32, 48, 64, 128, 256)]
-    blob(256, top, bottom, pad=0.06).save(os.path.join(HERE, f"{name}.ico"), sizes=ico_sizes)
-print("ok")
+if __name__ == "__main__":
+    for name, (top, bottom) in VARIANTS.items():
+        base = blob(1024, top, bottom)
+        base.save(os.path.join(HERE, f"{name}-1024.png"))
+        for px in (16, 32, 180, 192, 512):
+            blob(px, top, bottom, pad=0.04 if px <= 32 else 0.1).save(
+                os.path.join(HERE, f"{name}-{px}.png")
+            )
+        ico_sizes = [(s, s) for s in (16, 24, 32, 48, 64, 128, 256)]
+        blob(256, top, bottom, pad=0.06).save(os.path.join(HERE, f"{name}.ico"), sizes=ico_sizes)
+    print("ok")

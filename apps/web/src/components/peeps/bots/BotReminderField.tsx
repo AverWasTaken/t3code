@@ -5,6 +5,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { RuntimeMode, ThreadId } from "@t3tools/contracts";
 import { msg, useLocale, useMessages, type Msg } from "gt-react";
 import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -53,6 +54,7 @@ const REMINDER_COPY = {
     msg`If Peeps on ${{ machine }} is closed then, it arrives when Peeps opens again.`,
   lateRepeat: (machine: string) => msg`Runs only while Peeps on ${{ machine }} is open.`,
   lateHint: msg("A time of day that is missed by more than 10 minutes is skipped."),
+  empty: msg("Say what to remind you of, and when."),
   save: msg("Save reminder"),
   saving: msg("Saving…"),
   changed: msg("The time changed while you typed. Check it, then save."),
@@ -109,6 +111,8 @@ const sameWhen = (a: When, b: When) =>
     ? // "in 20 minutes" moves with the clock.
       Math.abs(a.at - b.at) < 2 * 60_000
     : JSON.stringify(a) === JSON.stringify(b);
+
+const clockNow = () => Date.now();
 
 type Reading =
   | { readonly kind: "empty" }
@@ -192,12 +196,33 @@ export function BotReminderField({
   const timeZone = zoneOk ? zoneText.trim() : ownZone;
   const reading = readField(text, cron, timeZone, now);
   const startsThread = inThread || chatThreadId === null;
-  const canSave =
-    reading.kind === "ok" && zoneOk && connected && canOperate && model !== null && !busy;
+  const canSave = connected && canOperate && model !== null && !busy;
+  // Only after a try to save: an empty or half-typed field is not a mistake yet.
+  const [tried, setTried] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const problem =
+    !tried || reading.kind === "ok"
+      ? null
+      : reading.kind === "empty"
+        ? REMINDER_COPY.empty
+        : reading.text;
+  const inCron = reading.kind === "problem" && cron.trim() !== "";
+  const textProblem = inCron ? null : problem;
+  const cronProblem = inCron ? problem : null;
 
   const save = async () => {
     if (!canSave || model === null) return;
-    const savedAt = Date.now();
+    if (reading.kind !== "ok" || !zoneOk) {
+      setTried(reading.kind !== "ok");
+      const field = inCron ? "cron" : reading.kind === "ok" ? "zone" : "text";
+      // A field in a folded section cannot take the focus.
+      if (field !== "text") flushSync(() => setAdvancedOpen(true));
+      if (field === "zone") setError(m(REMINDER_COPY.badZone));
+      document.getElementById(`${ids}-${field}`)?.focus();
+      return;
+    }
+    setTried(false);
+    const savedAt = clockNow();
     const latest = readField(text, cron, timeZone, savedAt);
     // What was on screen is what gets saved.
     if (latest.kind !== "ok" || !sameWhen(latest.when, reading.when)) {
@@ -230,6 +255,7 @@ export function BotReminderField({
     }
     setText("");
     setCron("");
+    setError(null);
     setRequestId(randomUUID());
   };
 
@@ -243,9 +269,11 @@ export function BotReminderField({
           rows={2}
           value={text}
           placeholder={m(REMINDER_COPY.placeholder)}
+          aria-invalid={textProblem !== null}
           aria-describedby={`${ids}-reading`}
           onChange={(event) => {
             setText(event.target.value);
+            setTried(false);
             setError(null);
           }}
           onKeyDown={(event) => {
@@ -256,7 +284,9 @@ export function BotReminderField({
         />
       </div>
       <div id={`${ids}-reading`} aria-live="polite">
-        {reading.kind === "problem" ? (
+        {textProblem !== null ? (
+          <p className="text-xs text-destructive-foreground">{m(textProblem)}</p>
+        ) : cronProblem === null && reading.kind === "problem" ? (
           <p className="text-xs text-muted-foreground">{m(reading.text)}</p>
         ) : reading.kind === "ok" ? (
           <ReadingCard
@@ -284,7 +314,11 @@ export function BotReminderField({
       <Button size="sm" disabled={!canSave} onClick={() => void save()}>
         {busy ? m(REMINDER_COPY.saving) : m(REMINDER_COPY.save)}
       </Button>
-      <BotAdvanced label={m(REMINDER_COPY.advanced)}>
+      <BotAdvanced
+        label={m(REMINDER_COPY.advanced)}
+        open={advancedOpen}
+        onOpenChange={setAdvancedOpen}
+      >
         <div className="space-y-1.5">
           <Label htmlFor={`${ids}-zone`}>{m(REMINDER_COPY.zone)}</Label>
           <Input
@@ -293,7 +327,10 @@ export function BotReminderField({
             value={zoneText}
             spellCheck={false}
             aria-invalid={!zoneOk}
-            onChange={(event) => setZoneText(event.target.value)}
+            onChange={(event) => {
+              setZoneText(event.target.value);
+              setError(null);
+            }}
           />
           <p className="text-xs text-muted-foreground">
             {zoneOk ? (
@@ -311,8 +348,22 @@ export function BotReminderField({
             value={cron}
             spellCheck={false}
             placeholder="0 9 * * 1-5"
-            onChange={(event) => setCron(event.target.value)}
+            aria-invalid={cronProblem !== null}
+            aria-describedby={cronProblem === null ? undefined : `${ids}-cron-problem`}
+            onChange={(event) => {
+              setCron(event.target.value);
+              setTried(false);
+            }}
           />
+          {cronProblem === null ? null : (
+            <p
+              id={`${ids}-cron-problem`}
+              role="alert"
+              className="text-xs text-destructive-foreground"
+            >
+              {m(cronProblem)}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             {m(REMINDER_COPY.cronHint)} {m(REMINDER_COPY.lateHint)}
           </p>

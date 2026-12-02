@@ -79,6 +79,8 @@ No upstream file is edited. If one of these moves, Peeps Dev needs a change; the
   `orchestration_v2_projection_provider_threads`. If they move, Peeps Dev stops restarting by itself and only shows the bar.
 - The dev app exits with code 75 when a setting needs a restart (`DesktopLifecycle.ts`). The engine opens it again, once a
   minute at most.
+- Closing the last window quits the app. Peeps' own tray is for the packaged app only; set `PEEPS_BACKGROUND_TEST=1` to try it
+  here, and the launcher then sees no exit on close.
 - The server says "backend exited unexpectedly" in the desktop log when it crashes.
 - `project add --title --base-dir` registers a copied bot.
 

@@ -471,7 +471,7 @@ export function FoldedMessageHeader(props: {
       <Icon className="size-4 shrink-0 stroke-2 text-muted-foreground" />
       <span
         className={cn(
-          "shrink-0 text-muted-foreground empty:hidden",
+          "shrink-0 text-muted-foreground",
           props.fitLabel !== true && "max-w-1/2 truncate",
         )}
       >
@@ -1024,7 +1024,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
-            label={from ? "" : senderLabel}
+            label={senderLabel}
             fitLabel={!senderTitle}
             summary={foldSummary}
             expanded={expanded}

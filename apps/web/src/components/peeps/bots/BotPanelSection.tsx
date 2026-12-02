@@ -49,12 +49,15 @@ export function BotPanelSection({
 export function BotAdvanced({
   label,
   children,
+  ...state
 }: {
   readonly label: string;
   readonly children: ReactNode;
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }) {
   return (
-    <Collapsible>
+    <Collapsible {...state}>
       <CollapsibleTrigger
         className={`group flex min-h-7 items-center gap-1 rounded-md text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-11 ${FOCUS_RING}`}
       >

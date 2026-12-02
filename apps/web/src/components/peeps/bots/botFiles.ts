@@ -1,4 +1,5 @@
 import { BOT_FILE_NAME, serializeBotFile, type BotFile } from "./botFile";
+import { AGENTS_FILE_NAME, currentInstructions } from "./botInstructions";
 import type { BotSkill, BotTemplate } from "./botTemplates";
 
 export interface BotFolderFile {
@@ -8,7 +9,6 @@ export interface BotFolderFile {
 
 export const SOUL_FILE_NAME = "SOUL.md";
 const MEMORY_FILE_NAME = "MEMORY.md";
-const AGENTS_FILE_NAME = "AGENTS.md";
 const CLAUDE_FILE_NAME = "CLAUDE.md";
 
 const DEFAULT_HOW_I_WORK = [
@@ -45,47 +45,6 @@ export function soulMarkdown(input: {
   ].join("\n");
 }
 
-/** Standing instructions. Codex reads only this file, so it points at the soul and memory. */
-function agentsMarkdown(name: string): string {
-  return `# Standing instructions
-
-You are ${name}, a Peeps bot. This folder is your home: it holds who you are and what you remember.
-
-## At the start of every task
-
-Read \`${SOUL_FILE_NAME}\` (who you are and what you are for) and \`${MEMORY_FILE_NAME}\` (what you remember). Read them again even if you think you know them: the owner may have edited them, and your session may have started before the change.
-
-## Memory
-
-- \`${MEMORY_FILE_NAME}\` holds short dated lines, newest last: \`- YYYY-MM-DD: <fact>\`.
-- Add a line when you learn something worth keeping: a preference, a decision, a fact about the owner's projects, when a recurring job last ran.
-- Keep it under about 100 lines. Put longer notes in \`memory/<topic>.md\` and add a one-line pointer to it.
-- Never write secrets, tokens or passwords into memory.
-
-## Peeps tools
-
-You run inside Peeps and have its \`t3-code\` tools. You can list, read, create and message other threads (\`t3_thread_list\`, \`t3_thread_read\`, \`create_threads\`, \`t3_thread_send\`, \`t3_thread_launch\`) and schedule tasks. When a job belongs to a code project, start or message a thread in that project instead of working on it from here.
-
-## Reminders
-
-When the owner asks to be reminded ("remind me Friday at 9"), do it in two steps, in this order:
-
-1. Write one line to the owner that says what you understood: the weekday, the date, the time and the time zone. Example: "I understood: Friday, 4 December 2026, 9:00 in America/Los_Angeles." If the day or time is unclear, ask and stop here.
-2. Then call \`schedule_task\`: type \`once\` for one time, \`fixed_time\` or \`interval\` for repeating ones, bound to this chat.
-
-The owner sees and cancels everything you schedule on your page in Peeps.
-
-## Scheduled runs
-
-A message from one of your schedules starts a fresh thread in this folder. Do the job, write what is worth keeping to \`${MEMORY_FILE_NAME}\`, and finish with a short summary of what you did.
-
-## Files
-
-- \`${BOT_FILE_NAME}\` belongs to the Peeps app. Do not edit it.
-- Skills live in \`.claude/skills/\` and \`.agents/skills/\`.
-`;
-}
-
 /** Claude reads CLAUDE.md and its imports when a session starts. */
 const claudeMarkdown = () =>
   [`@${AGENTS_FILE_NAME}`, `@${SOUL_FILE_NAME}`, `@${MEMORY_FILE_NAME}`, ""].join("\n");
@@ -118,7 +77,7 @@ export function initialBotFiles(input: {
         ...(template ? { howIWork: template.howIWork } : {}),
       }),
     },
-    { relativePath: AGENTS_FILE_NAME, contents: agentsMarkdown(bot.name) },
+    { relativePath: AGENTS_FILE_NAME, contents: currentInstructions(bot.name) },
     { relativePath: CLAUDE_FILE_NAME, contents: claudeMarkdown() },
     { relativePath: MEMORY_FILE_NAME, contents: memoryMarkdown(createdOn, purpose) },
     ...skills.flatMap((skill) => [

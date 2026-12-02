@@ -155,6 +155,26 @@ export const HOOKS: readonly Hook[] = [
     why: "New thread waits for projects to load, nothing else disables it",
   },
   {
+    file: "apps/desktop/src/app/DesktopLifecycle.ts",
+    line: 'import * as PeepsBackground from "../peeps/background.ts";',
+    why: "loads the tray (file 3 days, import lines 0)",
+  },
+  {
+    file: "apps/desktop/src/app/DesktopLifecycle.ts",
+    line: "if (yield* PeepsBackground.keepRunning) return;",
+    why: "keeps Peeps on when the last window closes (line 0)",
+  },
+  {
+    file: "apps/web/src/components/settings/SettingsPanels.tsx",
+    line: 'import { PeepsSettings } from "../peeps/settings/PeepsSettings";',
+    why: "Peeps' part of Settings > General (file 14 days, import lines 0)",
+  },
+  {
+    file: "apps/web/src/components/settings/SettingsPanels.tsx",
+    line: "<PeepsSettings />",
+    why: "renders it above Notifications (line 0)",
+  },
+  {
     file: "apps/web/src/components/chat/TimelineWorkEntryRow.tsx",
     line: 'import * as peeps from "../peeps/messages/threadSend";',
     why: 'imports the names for "send to a thread" rows (file 12 days in Nov)',
@@ -193,16 +213,6 @@ export const HOOKS: readonly Hook[] = [
     file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
     line: "<BotSenderLine from={from} />",
     why: '"<thread> sent a message" above the message',
-  },
-  {
-    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
-    line: 'label={from ? "" : senderLabel}',
-    why: "the folded message does not repeat the sender",
-  },
-  {
-    file: "apps/web/src/components/chat/TimelineUserMessageRow.tsx",
-    line: '"shrink-0 text-muted-foreground empty:hidden",',
-    why: "an empty label takes no room in the folded message",
   },
 ];
 

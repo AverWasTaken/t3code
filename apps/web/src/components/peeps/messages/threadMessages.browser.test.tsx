@@ -251,6 +251,23 @@ describe("a tool row that sends a message", () => {
   });
 });
 
+/** One heading, one link at most, and a fold button that reads as the message alone. */
+async function namesSenderOnce(
+  screen: Awaited<ReturnType<typeof receivedIn>>,
+  sender: string,
+): Promise<void> {
+  await expect
+    .element(screen.getByRole("button", { name: "Delivery test.", exact: true }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: sender, exact: true })).toBeVisible();
+  expect(screen.getByRole("heading").elements()).toHaveLength(1);
+  const row = screen.container.querySelector("[data-user-message-attribution='agent']")!;
+  const shown = [...row.querySelectorAll("h3, button > span")].filter(
+    (element) => getComputedStyle(element).display !== "none",
+  );
+  expect(shown.map((element) => element.textContent)).toEqual([sender, "Delivery test."]);
+}
+
 describe("a message another thread sent", () => {
   it("says which thread sent it, above the folded text", async () => {
     await using screen = await receivedIn("main-sunny", {
@@ -260,6 +277,7 @@ describe("a message another thread sent", () => {
       .element(screen.getByRole("link", { name: "Test Request" }))
       .toHaveAttribute("href", `/${ENV}/plain`);
     expect(text(screen)).toContain("Test Request sent a message");
+    await namesSenderOnce(screen, "Test Request sent a message");
     // The pill holds the message alone, and still opens.
     const fold = screen.getByRole("button", { name: "Delivery test." });
     await expect.element(fold).toHaveAttribute("aria-expanded", "false");
@@ -273,7 +291,8 @@ describe("a message another thread sent", () => {
       const link = screen.getByRole("link", { name: "wren" });
       await expect.element(link).toHaveAttribute("href", `/bots/${ENV}/p-wren`);
       expect(text(screen)).toContain("wren sent a message");
-      expect(link.element().closest("p")!.querySelector("svg")).not.toBeNull();
+      await namesSenderOnce(screen, "wren sent a message");
+      expect(link.element().closest("h3")!.querySelector("svg")).not.toBeNull();
     }
   });
 
@@ -288,6 +307,7 @@ describe("a message another thread sent", () => {
     await using screen = await receivedIn("main-sunny", { senderThreadId: ThreadId.make("gone") });
     await vi.waitFor(() => expect(text(screen)).toContain("Another thread sent a message"));
     expect(screen.container.querySelectorAll("a")).toHaveLength(0);
+    await namesSenderOnce(screen, "Another thread sent a message");
   });
 
   it("names a thread on a linked machine without a link it could not follow", async () => {
@@ -303,6 +323,7 @@ describe("a message another thread sent", () => {
     await expect
       .element(screen.getByRole("button", { name: "Fix login Delivery test." }))
       .toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Fix login" })).toBeInTheDocument();
     expect(text(screen)).not.toContain("sent a message");
   });
 

@@ -124,6 +124,27 @@ export const EDITS: readonly Edit[] = [
     replace: `      \${If} $1 == "${PEEPS.name}"\n      \${OrIf} $1 == "${PEEPS.nightlyName}"`,
     why: "installer's running-app check looks for these exe names",
   },
+  {
+    // electron-builder runs the old uninstaller with --updated on every update and reinstall, so the
+    // guard keeps the owner's choice there. The entry name is SIGN_IN_ENTRY in
+    // apps/desktop/src/peeps/signIn.ts.
+    file: "apps/desktop/resources/installer.nsh",
+    find: "!macro customInstall\n  !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT",
+    replace: [
+      "!macro customUnInstall",
+      "  ${ifNot} ${isUpdated}",
+      `    DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${PEEPS.appId}"`,
+      `    DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run" "${PEEPS.appId}"`,
+      "    ClearErrors",
+      "  ${endIf}",
+      "!macroend",
+      "",
+      "!macro customInstall",
+      "  # Peeps build",
+      "  !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT",
+    ].join("\n"),
+    why: "uninstalling removes the sign-in entry",
+  },
 
   // Desktop runtime: names, data folders, protocol.
   {
@@ -266,6 +287,18 @@ export const EDITS: readonly Edit[] = [
     find: 'path.join(localAppData, "t3code", BOOT_SERVICE_TASK_FILE)',
     replace: `path.join(localAppData, "${PEEPS.serviceName}", BOOT_SERVICE_TASK_FILE)`,
     why: "background service task file on Windows",
+  },
+  {
+    file: "apps/server/src/serviceLauncher.ts",
+    find: "=> `t3code-${domain}-${userName}`;",
+    replace: `=> \`${PEEPS.serviceName}-\${domain}-\${userName}\`;`,
+    why: "background task name on Windows, so it never takes over T3 Code's task",
+  },
+  {
+    file: "apps/server/src/serviceLauncher.ts",
+    find: 'NodePath.win32.join(localAppData, "t3code", unitName)',
+    replace: `NodePath.win32.join(localAppData, "${PEEPS.serviceName}", unitName)`,
+    why: "background task file on Windows (same folder as bootService.ts)",
   },
   {
     file: "apps/server/src/cloud/bootService.ts",
