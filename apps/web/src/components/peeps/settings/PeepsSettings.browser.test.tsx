@@ -1,5 +1,5 @@
 import { userEvent } from "vite-plus/test/browser";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import "../../../index.css";
 import { render } from "../../../../test/render";
@@ -26,10 +26,14 @@ vi.mock("~/components/settings/settingsLayout", () => ({
 
 const { PeepsSettings } = await import("./PeepsSettings");
 
-const expose = (bridge: PeepsDesktopBridge | undefined) =>
+function expose(bridge: PeepsDesktopBridge): Disposable {
   Object.defineProperty(window, "peepsDesktop", { value: bridge, configurable: true });
-
-afterEach(() => expose(undefined));
+  return {
+    [Symbol.dispose]: () => {
+      Reflect.deleteProperty(window, "peepsDesktop");
+    },
+  };
+}
 
 function fakeBridge(start: PeepsBackgroundState) {
   let state = start;
@@ -54,7 +58,7 @@ it("shows nothing outside the Windows app", async () => {
 
 it("switches both choices and says what each means", async () => {
   const fake = fakeBridge({ close: "ask", startAtSignIn: false });
-  expose(fake.bridge);
+  using _bridge = expose(fake.bridge);
   await using screen = await render(<PeepsSettings />);
   const keep = screen.getByRole("switch", { name: "Keep running when I close the window" });
   await expect.element(keep).not.toBeChecked();
@@ -70,7 +74,7 @@ it("switches both choices and says what each means", async () => {
 
 it("follows the tray when the window comes back to the front", async () => {
   const fake = fakeBridge({ close: "keep", startAtSignIn: true });
-  expose(fake.bridge);
+  using _bridge = expose(fake.bridge);
   await using screen = await render(<PeepsSettings />);
   const keep = screen.getByRole("switch", { name: "Keep running when I close the window" });
   await expect.element(keep).toBeChecked();
@@ -81,7 +85,7 @@ it("follows the tray when the window comes back to the front", async () => {
 
 it("offers no sign-in start where Peeps does not write one, and says when a change fails", async () => {
   const fake = fakeBridge({ close: "keep", startAtSignIn: null });
-  expose({ ...fake.bridge, setKeepRunning: () => Promise.reject(new Error("no")) });
+  using _bridge = expose({ ...fake.bridge, setKeepRunning: () => Promise.reject(new Error("no")) });
   await using screen = await render(<PeepsSettings />);
   await expect.element(screen.getByRole("switch")).toBeVisible();
   expect(screen.getByRole("switch").elements()).toHaveLength(1);

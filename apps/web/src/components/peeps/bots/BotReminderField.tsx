@@ -111,6 +111,8 @@ const sameWhen = (a: When, b: When) =>
       Math.abs(a.at - b.at) < 2 * 60_000
     : JSON.stringify(a) === JSON.stringify(b);
 
+const clockNow = () => Date.now();
+
 type Reading =
   | { readonly kind: "empty" }
   | { readonly kind: "problem"; readonly text: string | Msg }
@@ -218,7 +220,7 @@ export function BotReminderField({
       return;
     }
     setTried(false);
-    const savedAt = Date.now();
+    const savedAt = clockNow();
     const latest = readField(text, cron, timeZone, savedAt);
     // What was on screen is what gets saved.
     if (latest.kind !== "ok" || !sameWhen(latest.when, reading.when)) {

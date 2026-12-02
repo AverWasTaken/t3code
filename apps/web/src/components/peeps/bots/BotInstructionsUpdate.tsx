@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
-import { msg, useMessages } from "gt-react";
+import { msg, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -44,8 +44,38 @@ const COPY = {
   update: msg("Update instructions"),
   updating: msg("Updating…"),
   cancel: msg("Cancel"),
+  unread: msg("Couldn't read the file. Is the bot's machine connected?"),
   moved: msg("The file changed while this was open. Check the changes again before you update."),
 } as const;
+
+/** Writes the update over exactly the file the owner was shown. Null when it worked. */
+async function saveInstructions(
+  bot: PeepsBot,
+  shown: string,
+  contents: string,
+): Promise<string | Msg | null> {
+  const file = instructionsFile(bot);
+  const fresh = await executeAtomQuery(appAtomRegistry, file, {
+    label: "Read bot instructions",
+    reportFailure: false,
+    refresh: true,
+  });
+  if (fresh._tag === "Failure") return COPY.unread;
+  if (fresh.value.truncated || fresh.value.contents !== shown) return COPY.moved;
+  return writeBotFile(bot.environmentId, bot.workspaceRoot, AGENTS_FILE_NAME, contents).then(
+    () => {
+      appAtomRegistry.refresh(file);
+      return null;
+    },
+    (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+  );
+}
+
+const instructionsFile = (bot: PeepsBot) =>
+  botFileQuery({
+    environmentId: bot.environmentId,
+    input: { cwd: bot.workspaceRoot, relativePath: AGENTS_FILE_NAME },
+  });
 
 /** Offers an older bot the current instructions. Shows nothing when there is nothing to update. */
 export function BotInstructionsUpdate({ bot }: { readonly bot: PeepsBot }) {
@@ -53,11 +83,7 @@ export function BotInstructionsUpdate({ bot }: { readonly bot: PeepsBot }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fileAtom = botFileQuery({
-    environmentId: bot.environmentId,
-    input: { cwd: bot.workspaceRoot, relativePath: AGENTS_FILE_NAME },
-  });
-  const read = AsyncResult.getOrElse(useAtomValue(fileAtom), () => null);
+  const read = AsyncResult.getOrElse(useAtomValue(instructionsFile(bot)), () => null);
   // A file that was not read whole must never be written back.
   const update = read === null || read.truncated ? null : planInstructionsUpdate(read.contents);
   if (read === null || update === null) return null;
@@ -65,24 +91,10 @@ export function BotInstructionsUpdate({ bot }: { readonly bot: PeepsBot }) {
   const save = async () => {
     setBusy(true);
     setError(null);
-    try {
-      const fresh = await executeAtomQuery(appAtomRegistry, fileAtom, {
-        label: "Read bot instructions",
-        reportFailure: false,
-        refresh: true,
-      });
-      if (fresh._tag === "Failure" || fresh.value.contents !== read.contents) {
-        setError(m(COPY.moved));
-        return;
-      }
-      await writeBotFile(bot.environmentId, bot.workspaceRoot, AGENTS_FILE_NAME, update.contents);
-      setOpen(false);
-      appAtomRegistry.refresh(fileAtom);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
+    const problem = await saveInstructions(bot, read.contents, update.contents);
+    setBusy(false);
+    if (problem === null) setOpen(false);
+    else setError(m(problem));
   };
 
   return (

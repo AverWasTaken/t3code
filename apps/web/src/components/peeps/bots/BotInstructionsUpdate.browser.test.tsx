@@ -1,6 +1,6 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { page, userEvent } from "vite-plus/test/browser";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import "../../../index.css";
 import { render } from "../../../../test/render";
@@ -30,6 +30,7 @@ const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { RegistryContext } = await import("@effect/atom-react");
 
 const show = (contents: string, truncated = false) => {
+  stub.written.length = 0;
   stub.disk.contents = contents;
   stub.disk.truncated = truncated;
   appAtomRegistry.refresh(stub.file);
@@ -48,10 +49,6 @@ const show = (contents: string, truncated = false) => {
     </RegistryContext>,
   );
 };
-
-beforeEach(() => {
-  stub.written.length = 0;
-});
 
 it.each([
   ["a bot that is up to date", currentInstructions("Sunny"), false],
