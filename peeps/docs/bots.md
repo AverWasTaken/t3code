@@ -185,11 +185,14 @@ merge gate and the PR check if one is missing. They do seven things:
   upstream's tests keep testing upstream's components and no chat file is edited. Each version in `ai-elements/t3/`
   re-exports the original and takes its props from it: a prop upstream adds is ignored, a renamed or deleted file just
   ends that swap (T3's own part shows again, with a warning in the build). Swapped: the work log (React Bits ThoughtLine
-  for "Working for", "Thinking" and a group's summary, its steps for the calls inside), the work log rows (Trace), approvals
+  for "Working for", "Thinking…" and a group's summary, its steps for the calls inside), the model's reasoning (its own
+  ThoughtLine with the text under it, never a step: `TimelineWorkEntryRow`), the work log rows (Trace), approvals
   (Confirmation), system dividers (Marker), code fences (Code Block) and the copy button. The shadcn parts sit in
-  `ai-elements/ui/`, not `components/ui/`, so an upstream file of the same name can't clash. Not swapped, because they are
-  local functions of hot files: the "Worked for" fold of a turn and the user's bubble (`MessagesTimeline.tsx`,
-  `TimelineUserMessageRow.tsx`); the composer stays T3's.
+  `ai-elements/ui/`, not `components/ui/`, so an upstream file of the same name can't clash. The "Worked for" fold is a
+  local function of `MessagesTimeline.tsx`, so it has a hook instead: one import and one early return in
+  `TurnFoldTimelineRow` that hands upstream's loading state to `ai-elements/TurnFoldLine.tsx` (null in tests, so tests
+  still see upstream's fold). The user's bubble and the composer stay T3's. ThoughtLine.tsx turns off
+  `t3code/no-sparkles-icon` for itself: the sparkle is React Bits' glyph and the owner wants it.
 
 Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.

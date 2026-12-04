@@ -42,7 +42,9 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         doneLabel={label}
         glyph={compacting ? <Minimize2Icon /> : "sparkle"}
         timer={
-          !isPreparingWorktree && row.createdAt ? <ThoughtLineTimer startIso={row.createdAt} /> : null
+          !isPreparingWorktree && row.createdAt ? (
+            <ThoughtLineTimer startIso={row.createdAt} />
+          ) : null
         }
       />
     </div>
@@ -113,9 +115,7 @@ export function WorkGroupToggleTimelineRow({
       working={false}
       label={summary}
       doneLabel={summary}
-      accessibleLabel={
-        row.hasFailure ? gt`${{ label: summary }}, tool call failed` : summary
-      }
+      accessibleLabel={row.hasFailure ? gt`${{ label: summary }}, tool call failed` : summary}
       tone={row.hasFailure ? "destructive" : "default"}
       open={row.expanded}
       onOpenChange={() => ctx.onToggleWorkGroup(row.groupId, row.id)}

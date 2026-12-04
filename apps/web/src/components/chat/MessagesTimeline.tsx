@@ -1895,7 +1895,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleTurnFold(row.runId),
   );
-  if (PeepsTurnFold) return <PeepsTurnFold row={row} loading={loading} error={error} toggle={toggle} skeleton={<WorkHistorySkeleton />} />;
+  if (PeepsTurnFold) return <PeepsTurnFold row={row} fold={{ loading, error, toggle }} />;
 
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">

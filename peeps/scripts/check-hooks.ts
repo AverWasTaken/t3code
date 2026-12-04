@@ -225,6 +225,16 @@ export const HOOKS: readonly Hook[] = [
     why: "loads the AI Elements versions of chat parts in dev and builds, not tests (next line 1 day)",
   },
   {
+    file: "apps/web/src/components/chat/MessagesTimeline.tsx",
+    line: 'import { PeepsTurnFold } from "../ai-elements/TurnFoldLine";',
+    why: "imports the ThoughtLine fold (after the last import; file 22 of 30 days)",
+  },
+  {
+    file: "apps/web/src/components/chat/MessagesTimeline.tsx",
+    line: "  if (PeepsTurnFold) return <PeepsTurnFold row={row} fold={{ loading, error, toggle }} />;",
+    why: 'draws "Worked for" as a ThoughtLine; first line after useDeferredWorkLoading in TurnFoldTimelineRow',
+  },
+  {
     file: "apps/server/src/server.ts",
     line: 'import * as Peeps from "./peeps/Peeps.ts";',
     why: "imports the Peeps server part (import lines 0 days in Nov)",

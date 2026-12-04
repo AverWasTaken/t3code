@@ -2,18 +2,11 @@
 // CSS animations that pause off screen instead of motion, lucide instead of hugeicons, and a timer slot
 // so the clock is T3's (from the turn's real start, on the server's clock). T3 virtualizes the line and
 // each step as separate rows, so the head and the steps are separate parts.
+/* oxlint-disable t3code/no-sparkles-icon -- React Bits' own glyph, kept on purpose */
 import "./thought-line.css";
 
-import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
-// oxlint-disable-next-line t3code/no-sparkles-icon -- React Bits' own glyph; the owner wants it here.
-import { SparklesIcon } from "lucide-react";
-import {
-  createContext,
-  use,
-  type ComponentProps,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
+import { CheckIcon, ChevronDownIcon, SparklesIcon, XIcon } from "lucide-react";
+import { createContext, use, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
