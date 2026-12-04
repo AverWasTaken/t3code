@@ -215,6 +215,16 @@ export const HOOKS: readonly Hook[] = [
     why: '"<thread> sent a message" above the message',
   },
   {
+    file: "apps/web/vite.config.ts",
+    line: 'import { aiElementsSwapPlugin } from "./src/components/ai-elements/swap.vite";',
+    why: "imports the AI Elements swap (file 16 of 30 days, these lines 0)",
+  },
+  {
+    file: "apps/web/vite.config.ts",
+    line: "      aiElementsSwapPlugin(),",
+    why: "loads the AI Elements versions of chat parts in dev and builds, not tests (next line 1 day)",
+  },
+  {
     file: "apps/server/src/server.ts",
     line: 'import * as Peeps from "./peeps/Peeps.ts";',
     why: "imports the Peeps server part (import lines 0 days in Nov)",

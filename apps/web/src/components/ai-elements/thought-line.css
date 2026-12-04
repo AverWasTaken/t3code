@@ -1,0 +1,16 @@
+/* React Bits ThoughtLine's animations, without motion. ThoughtLine.tsx applies them. */
+@keyframes thought-line-breath {
+  0%,
+  100% {
+    opacity: var(--tl-trough, 0.55);
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes thought-line-shimmer {
+  to {
+    background-position: -125% 0;
+  }
+}
