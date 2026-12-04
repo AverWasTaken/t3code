@@ -1,7 +1,6 @@
-// One live line per running turn: MessagesTimeline's rows pass through peepsLiveLine (a one-line
-// hook), which folds upstream's "Thinking" row or the streaming thought right under "Working for"
-// into that row, so one ThoughtLine crossfades between the two instead of stacking them.
-// Tests keep upstream's rows, like the swaps in swap.vite.ts.
+// One live line per running turn: the live row right under "Working for" (upstream's "Thinking"
+// row, the streaming thought, or the running calls) is folded into that row, so one ThoughtLine
+// crossfades between them instead of stacking two lines. Used by ./RowMotion.tsx.
 import type { MessagesTimelineRow } from "../chat/MessagesTimeline.logic";
 
 type WorkingRow = Extract<MessagesTimelineRow, { kind: "working" }>;
@@ -12,10 +11,17 @@ export type PeepsWorkingRow = WorkingRow & { readonly peepsThought?: LiveThought
 
 function foldsIntoWorkingLine(row: MessagesTimelineRow | undefined): row is LiveThoughtRow {
   if (row?.kind === "thinking") return row.groupId === undefined;
-  return row?.kind === "work-live" && row.active && row.entry.itemType === "reasoning";
+  if (row?.kind !== "work-live" || !row.active) return false;
+  // An approval or a failed call keeps its own row: those ask for the user.
+  const { itemType, toolLifecycleStatus } = row.entry;
+  return (
+    itemType !== "approval_request" &&
+    itemType !== "user_input_request" &&
+    toolLifecycleStatus !== "failed"
+  );
 }
 
-function foldLiveThought(rows: MessagesTimelineRow[]): MessagesTimelineRow[] {
+export function foldLiveThought(rows: MessagesTimelineRow[]): MessagesTimelineRow[] {
   const index = rows.findIndex((row) => row.kind === "working");
   const working = rows[index];
   const thought = rows[index + 1];
@@ -23,7 +29,3 @@ function foldLiveThought(rows: MessagesTimelineRow[]): MessagesTimelineRow[] {
   const row: PeepsWorkingRow = { ...working, peepsThought: thought };
   return rows.toSpliced(index, 2, row);
 }
-
-const passThrough = (rows: MessagesTimelineRow[]) => rows;
-
-export const peepsLiveLine = import.meta.env.MODE === "test" ? passThrough : foldLiveThought;

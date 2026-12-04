@@ -4,7 +4,7 @@
 // TimelineWorkGroupRows, which the app loads this file in place of (see ../swap.vite.ts).
 import { T, useGT, useMessages } from "gt-react";
 import { Minimize2Icon } from "lucide-react";
-import { use } from "react";
+import { use, type ReactNode } from "react";
 
 import { ProviderStartingIcon } from "../../chat/ProviderStartingIcon";
 import { TimelineRowTimestamp } from "../../chat/TimelineRowParts";
@@ -15,6 +15,8 @@ import {
   type TimelineRow,
 } from "../../chat/timelineRowContext";
 import type { LiveThoughtRow, PeepsWorkingRow } from "../LiveLine";
+import { countlessKey, liveToolLabel } from "../liveTools";
+import { workEntryDisplayIndicatesToolFailure } from "../../../session-logic";
 import {
   ReasoningHead,
   reasoningTiming,
@@ -25,45 +27,66 @@ import { ThoughtLineHead, ThoughtLineStep, ThoughtLineSteps } from "../ThoughtLi
 
 export * from "../../chat/TimelineWorkGroupRows";
 
-/** What the turn's line says while the model thinks, or null when it is not thinking. */
-function useThinkingPhase(thought: LiveThoughtRow | undefined, fallbackStartIso: string | null) {
+type LivePhase = {
+  readonly key: string;
+  readonly label: ReactNode;
+  readonly startIso: string | null;
+  readonly groupId: string | undefined;
+  readonly expanded: boolean;
+};
+
+/** What the turn's line says for the live row folded into it, or null when nothing is live. */
+function useLivePhase(thought: LiveThoughtRow | undefined, turnStartIso: string | null) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
   const { liveAnswerPreview, providerStartingLabel } = use(TimelineRowActivityCtx);
   if (thought === undefined) return null;
   if (thought.kind === "work-live") {
+    if (thought.entry.itemType === "reasoning") {
+      return {
+        key: "thinking",
+        label: gt`Thinking…`,
+        startIso: reasoningTiming(thought.entry).startIso,
+        groupId: thought.groupId,
+        expanded: thought.expanded,
+      } satisfies LivePhase;
+    }
+    const label = liveToolLabel(thought, ctx.workspaceRoot, m);
     return {
-      label: gt`Thinking…`,
-      startIso: reasoningTiming(thought.entry).startIso,
+      key: `tools:${countlessKey(label)}`,
+      label,
+      startIso: turnStartIso,
       groupId: thought.groupId,
       expanded: thought.expanded,
-    };
+    } satisfies LivePhase;
   }
   // An approval waiting means nothing is thinking.
   if (ctx.pendingApprovals.size > 0) return null;
+  const label =
+    (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
+    thought.label ??
+    liveAnswerPreview ??
+    gt`Thinking…`;
   return {
-    label:
-      (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-      thought.label ??
-      liveAnswerPreview ??
-      gt`Thinking…`,
-    startIso: thought.createdAt ?? fallbackStartIso,
+    key: `thinking:${label}`,
+    label,
+    startIso: thought.createdAt ?? turnStartIso,
     groupId: undefined,
     expanded: false,
-  };
+  } satisfies LivePhase;
 }
 
 /**
- * The running turn's one line: "Thinking… 3s" while the model thinks, else "Working for 12s",
- * crossfading in place. The thinking row under it is folded in by ../LiveLine.ts.
+ * The running turn's one line: "Thinking… 3s", the calls it runs ("Reading 3 files…") or
+ * "Working for 12s", crossfading in place. ../LiveLine.ts folds the live row under it into it.
  */
 export function WorkingTimelineRow({ row }: { row: PeepsWorkingRow }) {
   const ctx = use(TimelineRowCtx);
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup, providerStarting } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
-  const thinking = useThinkingPhase(
+  const live = useLivePhase(
     isPreparingWorktree || compacting ? undefined : row.peepsThought,
     row.createdAt,
   );
@@ -78,27 +101,23 @@ export function WorkingTimelineRow({ row }: { row: PeepsWorkingRow }) {
   ) : (
     <T>Working…</T>
   );
-  const workingTimer =
-    !isPreparingWorktree && row.createdAt ? <ThoughtLineTimer startIso={row.createdAt} /> : null;
-  const thinkingGroupId = thinking?.groupId;
+  const startIso = live ? live.startIso : isPreparingWorktree ? null : row.createdAt;
+  const liveGroupId = live?.groupId;
   return (
     <div className="border-b border-border/60 pb-2 pt-1">
       <ThoughtLineHead
         working
         label={null}
         doneLabel={null}
-        phase={thinking ? "thinking" : "working"}
-        phases={{
-          working: { label: workingLabel, timer: workingTimer },
-          thinking: {
-            label: thinking?.label ?? <T>Thinking…</T>,
-            timer: thinking?.startIso ? <ThoughtLineTimer startIso={thinking.startIso} /> : null,
-          },
+        phase={{
+          key: live?.key ?? (compacting ? "compacting" : "working"),
+          label: live?.label ?? workingLabel,
+          timer: startIso ? <ThoughtLineTimer startIso={startIso} /> : null,
         }}
         glyph={
           compacting ? (
             <Minimize2Icon />
-          ) : thinking && providerStarting !== null ? (
+          ) : live?.key.startsWith("thinking") && providerStarting !== null ? (
             <ProviderStartingIcon
               environmentId={ctx.activeThreadEnvironmentId ?? null}
               instanceId={providerStarting.instanceId}
@@ -106,11 +125,11 @@ export function WorkingTimelineRow({ row }: { row: PeepsWorkingRow }) {
             />
           ) : undefined
         }
-        {...(thinkingGroupId === undefined
+        {...(liveGroupId === undefined
           ? {}
           : {
-              open: thinking?.expanded === true,
-              onOpenChange: () => ctx.onToggleWorkGroup(thinkingGroupId, row.id),
+              open: live?.expanded === true,
+              onOpenChange: () => ctx.onToggleWorkGroup(liveGroupId, row.id),
             })}
       />
     </div>
@@ -213,14 +232,30 @@ export function LiveWorkEntryTimelineRow({
   row: Extract<TimelineRow, { kind: "work-live" }>;
 }) {
   if (row.entry.itemType === "reasoning") return <LiveReasoningRow row={row} />;
-  // Upstream puts the latest thought above the running call; here thinking is never a step.
-  const { thought: _thought, ...call } = row;
+  // An approval or a question still draws upstream's card.
+  const item = row.entry.projectedItem?.item;
+  if (item?.type === "approval_request" || row.entry.itemType === "user_input_request") {
+    return <Upstream.LiveWorkEntryTimelineRow row={row} />;
+  }
+  return <LiveToolsRow row={row} />;
+}
+
+/** A run of calls below the turn's line (after text the model wrote): its own live line. */
+function LiveToolsRow({ row }: { row: Extract<TimelineRow, { kind: "work-live" }> }) {
+  const ctx = use(TimelineRowCtx);
+  const m = useMessages();
+  const label = liveToolLabel(row, ctx.workspaceRoot, m);
   return (
-    <ThoughtLineSteps>
-      <ThoughtLineStep state={row.active ? "current" : "done"}>
-        <Upstream.LiveWorkEntryTimelineRow row={call} />
-      </ThoughtLineStep>
-    </ThoughtLineSteps>
+    <ThoughtLineHead
+      working={row.active}
+      label={null}
+      doneLabel={label}
+      phase={{ key: countlessKey(label), label }}
+      accessibleLabel={label}
+      tone={workEntryDisplayIndicatesToolFailure(row.entry) ? "destructive" : "default"}
+      open={row.expanded}
+      onOpenChange={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
+    />
   );
 }
 

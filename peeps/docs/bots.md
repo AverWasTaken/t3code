@@ -191,10 +191,12 @@ merge gate and the PR check if one is missing. They do seven things:
   `ai-elements/ui/`, not `components/ui/`, so an upstream file of the same name can't clash. The "Worked for" fold is a
   local function of `MessagesTimeline.tsx`, so it has a hook instead: one import and one early return in
   `TurnFoldTimelineRow` that hands upstream's loading state to `ai-elements/TurnFoldLine.tsx` (null in tests, so tests
-  still see upstream's fold). A running turn has one live line: `peepsLiveLine` (one import and one wrapped line in
-  `MessagesTimeline.tsx`, after `useStableRows`) folds upstream's "Thinking" row, or the streaming thought, right under
-  "Working for" into that row, so the line crossfades between the two instead of stacking two lines. It works on the
-  stable rows because their cache compares only upstream's fields. Background work the thread waits on is a turning
+  still see upstream's fold). A running turn has one live line: `usePeepsRows` (one import and one wrapped line in
+  `MessagesTimeline.tsx`, after `useStableRows`) folds the live row right under "Working for" (upstream's "Thinking", the
+  streaming thought, or the running calls as "Reading 3 files…") into that row, so the line crossfades instead of
+  stacking. It works on the stable rows because their cache compares only upstream's fields. The same hook gives rows
+  their motion with `PeepsRowMotion` in `renderItem`: rows new while the chat is open grow in, and when a turn ends the
+  rows upstream drops into the "Worked for" fold stay about 400ms to fold shut where they stood. Background work the thread waits on is a turning
   clock (`ThreadActivityBanners`). The glyph is a brain, not React Bits' sparkle (owner, 4 Dec), so T3's
   `t3code/no-sparkles-icon` applies to our files too. The user's bubble and the composer stay T3's.
 

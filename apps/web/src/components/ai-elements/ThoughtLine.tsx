@@ -9,6 +9,7 @@ import {
   createContext,
   use,
   useId,
+  useState,
   type ComponentProps,
   type CSSProperties,
   type ReactNode,
@@ -67,42 +68,67 @@ function Glyph({ glyph, working }: { glyph: ThoughtLineGlyph; working: boolean }
 const stackItemClassName =
   "w-max [grid-area:1/1] opacity-0 blur-(--tl-blur) transition-[opacity,filter] duration-(--tl-settle) ease-out data-active:opacity-100 data-active:filter-none motion-reduce:filter-none";
 
-/** One of the labels a working line moves between, each with its own clock. */
-export type ThoughtLinePhase = { readonly label: ReactNode; readonly timer?: ReactNode };
+/** What a working line says now. A new key crossfades from the old label; the same key updates in place. */
+export type ThoughtLinePhase = {
+  readonly key: string;
+  readonly label: ReactNode;
+  readonly timer?: ReactNode;
+};
 
-/** Labels in one cell: the active one shows, the others fade and blur out where they stand. */
+/**
+ * The label in one cell. When the key changes the old label stays where it stood, fading and
+ * blurring out while the new one fades in, and leaves once its fade ends.
+ */
 function LabelStack({
   id,
-  active,
-  phases,
+  current,
   shimmer,
 }: {
   id: string;
-  active: string | null;
-  phases: Readonly<Record<string, ThoughtLinePhase>>;
+  current: ThoughtLinePhase;
   shimmer: boolean;
 }) {
+  const [shown, setShown] = useState<{
+    key: string;
+    label: ReactNode;
+    leaving: { key: string; label: ReactNode } | null;
+  }>({ key: current.key, label: current.label, leaving: null });
+  if (shown.key !== current.key) {
+    setShown({
+      key: current.key,
+      label: current.label,
+      leaving: { key: shown.key, label: shown.label },
+    });
+  }
+  const { leaving } = shown;
   return (
     <span id={id} className="inline-grid min-w-0">
-      {Object.entries(phases).map(([key, phase]) => {
-        const isActive = key === active;
-        return (
-          <span
-            key={key}
-            aria-hidden={isActive ? undefined : true}
-            data-active={isActive ? "" : undefined}
-            className={cn(stackItemClassName, "inline-flex items-baseline gap-1")}
-          >
-            <span className="inline-block" style={isActive && shimmer ? sheen : undefined}>
-              {phase.label}
-            </span>
-            {/* Only the shown clock ticks; a settled line keeps no hidden timer running. */}
-            {isActive && phase.timer ? (
-              <span className="tabular-nums opacity-80">{phase.timer}</span>
-            ) : null}
-          </span>
-        );
-      })}
+      {leaving && leaving.key !== current.key ? (
+        <span
+          key={leaving.key}
+          aria-hidden
+          className={stackItemClassName}
+          onTransitionEnd={() =>
+            setShown((state) => (state.leaving === leaving ? { ...state, leaving: null } : state))
+          }
+        >
+          {leaving.label}
+        </span>
+      ) : null}
+      <span
+        key={current.key}
+        data-active=""
+        className={cn(
+          stackItemClassName,
+          "inline-flex items-baseline gap-1",
+          leaving && "starting:opacity-0 starting:blur-(--tl-blur)",
+        )}
+      >
+        <span className="inline-block" style={shimmer ? sheen : undefined}>
+          {current.label}
+        </span>
+        {current.timer ? <span className="tabular-nums opacity-80">{current.timer}</span> : null}
+      </span>
     </span>
   );
 }
@@ -112,7 +138,6 @@ export function ThoughtLineHead({
   label,
   doneLabel,
   timer,
-  phases,
   phase,
   glyph = "brain",
   tone = "default",
@@ -129,10 +154,8 @@ export function ThoughtLineHead({
   doneLabel: ReactNode;
   /** The live clock while working, e.g. T3's tickTextContent span. */
   timer?: ReactNode;
-  /** In place of label and timer: the working labels this line crossfades between. */
-  phases?: Readonly<Record<string, ThoughtLinePhase>>;
-  /** The key of the phase that shows while working. */
-  phase?: string;
+  /** In place of label and timer while working, for a line whose words change as it works. */
+  phase?: ThoughtLinePhase;
   glyph?: ThoughtLineGlyph;
   tone?: "default" | "destructive";
   shimmer?: boolean;
@@ -149,11 +172,9 @@ export function ThoughtLineHead({
 }) {
   const labelId = useId();
   const toggles = onOpenChange !== undefined;
-  const allPhases = {
-    ...(phases ?? { working: { label, timer } }),
-    done: { label: doneLabel },
-  };
-  const activePhase = working ? (phases ? (phase ?? null) : "working") : "done";
+  const current: ThoughtLinePhase = working
+    ? (phase ?? { key: "working", label, timer })
+    : { key: "done", label: doneLabel };
   return (
     <div
       ref={working ? observeVisibleAnimation : undefined}
@@ -182,12 +203,7 @@ export function ThoughtLineHead({
         )}
       >
         <Glyph glyph={glyph} working={working} />
-        <LabelStack
-          id={labelId}
-          active={activePhase}
-          phases={allPhases}
-          shimmer={working && shimmer}
-        />
+        <LabelStack id={labelId} current={current} shimmer={working && shimmer} />
         {toggles ? (
           <>
             <ChevronDownIcon
