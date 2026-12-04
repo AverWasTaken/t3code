@@ -2,15 +2,16 @@
 // CSS animations that pause off screen instead of motion, lucide instead of hugeicons, and a timer slot
 // so the clock is T3's (from the turn's real start, on the server's clock). T3 virtualizes the line and
 // each step as separate rows, so the head and the steps are separate parts.
+/* oxlint-disable t3code/no-sparkles-icon -- React Bits' own glyph, kept on purpose */
 import "./thought-line.css";
 
-import { BrainIcon, CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
-import { createContext, use, type CSSProperties, type ReactNode } from "react";
+import { CheckIcon, ChevronDownIcon, SparklesIcon, XIcon } from "lucide-react";
+import { createContext, use, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
-export type ThoughtLineGlyph = "brain" | "dot" | "none" | ReactNode;
+export type ThoughtLineGlyph = "sparkle" | "dot" | "none" | ReactNode;
 export type ThoughtLineStepState = "done" | "current" | "failed";
 
 const BLUR_PX = 2;
@@ -42,8 +43,8 @@ function Glyph({ glyph, working }: { glyph: ThoughtLineGlyph; working: boolean }
         !working && "opacity-55",
       )}
     >
-      {glyph === "brain" ? (
-        <BrainIcon strokeWidth={2} />
+      {glyph === "sparkle" ? (
+        <SparklesIcon strokeWidth={2} />
       ) : glyph === "dot" ? (
         <span className="size-[0.5em] rounded-full bg-current" />
       ) : (
@@ -61,13 +62,14 @@ export function ThoughtLineHead({
   label,
   doneLabel,
   timer,
-  glyph = "brain",
+  glyph = "sparkle",
   tone = "default",
   shimmer = true,
   open,
   onOpenChange,
   trailing,
   accessibleLabel,
+  toggleProps,
   className,
 }: {
   working: boolean;
@@ -83,6 +85,10 @@ export function ThoughtLineHead({
   onOpenChange?: (open: boolean) => void;
   trailing?: ReactNode;
   accessibleLabel?: string | undefined;
+  /** Extra attributes for the toggle button, e.g. a scroll-anchor opt-out. */
+  toggleProps?: Omit<ComponentProps<"button">, "type" | "onClick" | "className" | "children"> & {
+    [data: `data-${string}`]: string | boolean | undefined;
+  };
   className?: string;
 }) {
   const toggles = onOpenChange !== undefined;
@@ -140,6 +146,7 @@ export function ThoughtLineHead({
     >
       {toggles ? (
         <button
+          {...toggleProps}
           type="button"
           aria-label={accessibleLabel}
           aria-expanded={open === true}

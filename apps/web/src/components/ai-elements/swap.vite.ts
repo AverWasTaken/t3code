@@ -8,6 +8,7 @@ import type * as MarkdownCodeBlock from "./t3/MarkdownCodeBlock";
 import type * as MessageCopyButton from "./t3/MessageCopyButton";
 import type * as TimelinePendingApprovalRow from "./t3/TimelinePendingApprovalRow";
 import type * as TimelineSystemDivider from "./t3/TimelineSystemDivider";
+import type * as TimelineWorkEntryRow from "./t3/TimelineWorkEntryRow";
 import type * as TimelineWorkGroupRows from "./t3/TimelineWorkGroupRows";
 import type * as WorkLog from "./t3/WorkLog";
 
@@ -21,6 +22,7 @@ const AI_ELEMENTS_SWAPS = [
   swap<typeof MessageCopyButton>("MessageCopyButton"),
   swap<typeof WorkLog>("WorkLog"),
   swap<typeof TimelineWorkGroupRows>("TimelineWorkGroupRows"),
+  swap<typeof TimelineWorkEntryRow>("TimelineWorkEntryRow"),
   swap<typeof MarkdownCodeBlock>("MarkdownCodeBlock"),
 ];
 
