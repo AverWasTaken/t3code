@@ -62,8 +62,9 @@ async function openJobStep({ machines = [DESK], hasEffort = true } = {}) {
       <CreateBotDialogHost />
     </RegistryContext>,
   );
-  expect(page.getByText("Advanced").elements()).toHaveLength(0);
-  await userEvent.click(page.getByRole("button", { name: "Next" }));
+  // Two steps, name and job; no face.
+  expect(page.getByText("Face", { exact: true }).elements()).toHaveLength(0);
+  await expect.element(page.getByRole("button", { name: "Next" })).toBeDisabled();
   await userEvent.type(page.getByLabelText("What should we call it?"), "Wren{Enter}");
   await expect.element(page.getByLabelText("What is it for?")).toHaveFocus();
   return screen;

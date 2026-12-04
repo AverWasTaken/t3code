@@ -28,7 +28,8 @@ const bot = (id: string): PeepsBot => ({
   },
 });
 
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   Link: ({ children }: { children: ReactNode }) => <a href="/bots">{children}</a>,
   useNavigate: () => () => {},
 }));

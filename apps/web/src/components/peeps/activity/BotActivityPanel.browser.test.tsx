@@ -125,7 +125,7 @@ it.each([
   [
     "damaged data",
     AsyncResult.success({ peeps: 1, state: "unavailable", reason: "damaged" }),
-    /left it as it is/,
+    /was left as it is/,
   ],
   ["nothing yet", ready([]), /Nothing yet/],
   ["a failed request", AsyncResult.fail("x"), /Could not load/],
