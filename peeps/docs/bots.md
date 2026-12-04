@@ -155,7 +155,7 @@ What it leans on upstream: `DesktopWindow.revealOrCreateMain`, `DesktopState.pri
 ## Hooks in upstream files (merge risk)
 
 The lines are listed with their reason and November churn in `peeps/scripts/check-hooks.ts`, which fails the daily
-merge gate and the PR check if one is missing. They do six things:
+merge gate and the PR check if one is missing. They do seven things:
 
 - **Section and lists.** `Sidebar.tsx` and `useSidebarProjectGroups.ts` render the Bots section, keep bot folders out of
   the project list, and keep a bot's own chat and its scheduled runs out of the thread list. Only those are hidden: the
@@ -179,6 +179,17 @@ merge gate and the PR check if one is missing. They do six things:
   since the pipe of the routes is one short of the 20 the types allow). `McpHttpServer.ts`: one import, and the tools as the
   first entry of `layerTools` (as the last one it conflicted on 3 and 12 Nov). Without the runtime the entry adds nothing,
   so upstream's context budget test measures only upstream's tools.
+
+- **AI Elements.** `vite.config.ts`: one import, one plugin. The plugin (`components/ai-elements/swap.vite.ts`) makes the
+  app load our versions of a few upstream chat files instead of the originals, in dev and in builds, never in tests, so
+  upstream's tests keep testing upstream's components and no chat file is edited. Each version in `ai-elements/t3/`
+  re-exports the original and takes its props from it: a prop upstream adds is ignored, a renamed or deleted file just
+  ends that swap (T3's own part shows again, with a warning in the build). Swapped: the work log (React Bits ThoughtLine
+  for "Working for", "Thinking" and a group's summary, its steps for the calls inside), the work log rows (Trace), approvals
+  (Confirmation), system dividers (Marker), code fences (Code Block) and the copy button. The shadcn parts sit in
+  `ai-elements/ui/`, not `components/ui/`, so an upstream file of the same name can't clash. Not swapped, because they are
+  local functions of hot files: the "Worked for" fold of a turn and the user's bubble (`MessagesTimeline.tsx`,
+  `TimelineUserMessageRow.tsx`); the composer stays T3's.
 
 Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.
