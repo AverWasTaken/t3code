@@ -40,7 +40,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         working
         label={label}
         doneLabel={label}
-        glyph={compacting ? <Minimize2Icon /> : "sparkle"}
+        glyph={compacting ? <Minimize2Icon /> : undefined}
         timer={
           !isPreparingWorktree && row.createdAt ? (
             <ThoughtLineTimer startIso={row.createdAt} />
@@ -78,9 +78,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       doneLabel={label}
       accessibleLabel={typeof label === "string" ? label : undefined}
       glyph={
-        providerStarting === null ? (
-          "sparkle"
-        ) : (
+        providerStarting === null ? undefined : (
           <ProviderStartingIcon
             environmentId={ctx.activeThreadEnvironmentId ?? null}
             instanceId={providerStarting.instanceId}
