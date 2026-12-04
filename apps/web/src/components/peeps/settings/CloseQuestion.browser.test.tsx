@@ -36,7 +36,7 @@ function desktop() {
 }
 
 const keep = () => page.getByRole("button", { name: "Keep bots running" });
-const tick = () => page.getByRole("checkbox", { name: "Start Peeps when I sign in to Windows" });
+const tick = () => page.getByRole("checkbox", { name: "Start T3 Code when I sign in to Windows" });
 
 it("shows nothing in a browser or before it is asked", async () => {
   await using screen = await render(<CloseQuestion />);

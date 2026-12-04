@@ -4,7 +4,6 @@ import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../../test/render";
-import { specFromName } from "../faces/faceSpec";
 import type { PeepsBot } from "../bots/botState";
 
 const state = vi.hoisted(() => ({
@@ -44,7 +43,6 @@ const bot: PeepsBot = {
     version: 1,
     id: "b",
     name: "Sunny",
-    face: specFromName("Sunny", "mochi"),
     model: null,
     mainThreadId: "main",
     template: null,
@@ -122,7 +120,7 @@ it.each([
   [
     "newer data",
     AsyncResult.success({ peeps: 1, state: "unavailable", reason: "newer" }),
-    /Update Peeps/,
+    /Update it on this machine/,
   ],
   [
     "damaged data",

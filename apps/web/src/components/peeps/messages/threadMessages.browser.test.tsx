@@ -10,7 +10,6 @@ import { render } from "../../../../test/render";
 import { deriveTimelineEntriesFromVisibleTurnItems } from "../../../session-logic";
 import { MessagesTimeline } from "../../chat/MessagesTimeline";
 import type { PeepsBot } from "../bots/botState";
-import { specFromName } from "../faces/faceSpec";
 
 const state = vi.hoisted(() => ({
   bots: [] as unknown[],
@@ -44,7 +43,6 @@ const bot = (name: string, environmentId = ENV): PeepsBot => ({
     version: 1,
     id: name,
     name,
-    face: specFromName(name, "mochi"),
     model: null,
     mainThreadId: `main-${name}`,
     template: null,
@@ -285,14 +283,14 @@ describe("a message another thread sent", () => {
     await expect.element(screen.getByText("Please reply with received.")).toBeVisible();
   });
 
-  it("uses the bot's name and face when a bot sent it, in any chat", async () => {
+  it("uses the bot's name when a bot sent it, in any chat", async () => {
     for (const chat of ["main-sunny", "plain"]) {
       await using screen = await receivedIn(chat, { senderThreadId: ThreadId.make("main-wren") });
       const link = screen.getByRole("link", { name: "wren" });
       await expect.element(link).toHaveAttribute("href", `/bots/${ENV}/p-wren`);
       expect(text(screen)).toContain("wren sent a message");
       await namesSenderOnce(screen, "wren sent a message");
-      expect(link.element().closest("h3")!.querySelector("svg")).not.toBeNull();
+      expect(link.element().closest("h3")!.querySelector("svg")).toBeNull();
     }
   });
 

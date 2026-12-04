@@ -8,7 +8,7 @@ export const REFUSAL_WORDS = {
   subagent: msg("this is a helper's chat, not the bot's own"),
   "not-started-by-you": msg("it's not one of the bot's own chats"),
   "from-another-machine": msg("the chat was started from another machine"),
-  unreadable: msg("Peeps could not check the chat"),
+  unreadable: msg("The app could not check the chat"),
 } as const;
 
 export const refusalWords = (why: string) =>
@@ -27,7 +27,7 @@ export const activityLine = (item: { readonly kind: string; readonly result: str
     case "bot.refused":
       return msg("Could not use bot tools");
     default:
-      return msg("Something from another version of Peeps");
+      return msg("Something from another version of the app");
   }
 };
 
@@ -46,10 +46,10 @@ export const ACTIVITY_COPY = {
   notABot: msg("This machine doesn't count this folder as a bot, so it keeps no activity for it."),
   denied: msg("Your sign-in on this machine can't view activity."),
   newer: msg(
-    "This activity was written by a newer version of Peeps. Update Peeps on this machine to see it. Nothing was changed.",
+    "This activity was written by a newer version of the app. Update it on this machine to see it. Nothing was changed.",
   ),
   damaged: msg(
-    "Peeps' data file on this machine can't be read. Peeps left it as it is, and bots can't use bot tools until it's fixed.",
+    "The bots data file on this machine can't be read. It was left as it is, and bots can't use bot tools until it's fixed.",
   ),
   failed: msg("Could not load activity."),
   tryAgain: msg("Try again"),
@@ -60,9 +60,9 @@ export const ACTIVITY_COPY = {
   advanced: msg("Advanced"),
   check: msg("Check this bot"),
   unconfirmed: msg(
-    "Peeps isn't sure this is your bot, so bot tools don't work in any of its chats.",
+    "The app isn't sure this is your bot, so bot tools don't work in any of its chats.",
   ),
   moved: msg(
-    "This bot's folder is not the one Peeps first saw, so bot tools don't work in any of its chats.",
+    "This bot's folder is not the one the app first saw, so bot tools don't work in any of its chats.",
   ),
 } as const;

@@ -46,7 +46,7 @@ export class UpstreamReadError extends Schema.TaggedError<UpstreamReadError>()(
   { read: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return `Peeps could not read ${this.read}.`;
+    return `T3 Code could not read ${this.read}.`;
   }
 }
 

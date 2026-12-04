@@ -1,7 +1,6 @@
 import type { ModelSelection } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { specFromName } from "../faces/faceSpec";
 import { parseBotFile } from "./botFile";
 import { BotCreationError, runBotCreation, type BotCreationPorts } from "./createBotFlow";
 
@@ -40,7 +39,6 @@ function fakeMachine(existing: readonly string[] = [], overrides: Partial<BotCre
 const request = {
   name: " Leo ",
   purpose: "Watch my PRs.",
-  face: specFromName("Leo", "jelly"),
   model: null,
   effectiveModel: model,
   template: null,
@@ -60,7 +58,7 @@ describe("creating a bot", () => {
       "write bot.json",
     ]);
     expect(created).toMatchObject({ projectId: "p1", threadId: "t1" });
-    expect(parseBotFile(files.get("bot.json") ?? "", () => request.face)).toMatchObject({
+    expect(parseBotFile(files.get("bot.json") ?? "")).toMatchObject({
       id: "b1",
       name: "Leo",
       mainThreadId: "t1",
@@ -68,10 +66,10 @@ describe("creating a bot", () => {
     });
   });
 
-  it("keeps the face picker's seed as the bot id", async () => {
+  it("keeps the given id as the bot id", async () => {
     const { ports, files } = fakeMachine();
     await runBotCreation({ ...request, id: "seed-1" }, ports);
-    expect(parseBotFile(files.get("bot.json") ?? "", () => request.face)?.id).toBe("seed-1");
+    expect(parseBotFile(files.get("bot.json") ?? "")?.id).toBe("seed-1");
   });
 
   it("skips folders that already exist on disk or belong to another bot", async () => {

@@ -117,7 +117,7 @@ export async function callWebAddress(
     method: "POST",
     // Plain text needs no extra permission from the browser for another machine's address.
     headers: { "content-type": "text/plain" },
-    body: "Test call from Peeps.",
+    body: "Test call from T3 Code.",
     credentials: "omit",
     referrerPolicy: "no-referrer",
     redirect: "error",

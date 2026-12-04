@@ -57,7 +57,7 @@ const BOT_SCHEDULE_COPY = {
   hours: msg({ context: "schedule: every N hours" })`hours`,
   clock: (machine: string, zone: string) => msg`Times use ${{ machine }}'s clock (${{ zone }}).`,
   clockNoZone: (machine: string) => msg`Times use ${{ machine }}'s clock.`,
-  whileOpen: msg("Runs while Peeps is open on this computer, or any time on a server."),
+  whileOpen: msg("Runs while T3 Code is open on this computer, or any time on a server."),
   autoMode: msg("When it runs on its own, it decides what is safe and asks only when unsure."),
   downgraded: msg(
     "This model can't decide on its own, so scheduled runs may stop and wait for you to approve changes.",

@@ -4,7 +4,6 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
-import { specFromName } from "./faces/faceSpec";
 import type { BotMoodResult } from "./bots/botMood";
 import type { PeepsBot } from "./bots/botState";
 
@@ -36,7 +35,6 @@ function setup(names: readonly string[]) {
         version: 1,
         id: `b${index}`,
         name,
-        face: specFromName(name, "mochi"),
         model: null,
         mainThreadId: null,
         template: null,

@@ -7,7 +7,6 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import type { PeepsBot } from "../bots/botState";
-import { specFromName } from "../faces/faceSpec";
 import { botNameFor, botOfThread, threadSendTarget, type PlacedThread } from "./threadBots";
 
 const LOCAL = EnvironmentId.make("local");
@@ -24,7 +23,6 @@ const bot = (name: string, environmentId = LOCAL): PeepsBot => ({
     version: 1,
     id: name,
     name,
-    face: specFromName(name, "mochi"),
     model: null,
     mainThreadId: `main-${name}`,
     template: null,

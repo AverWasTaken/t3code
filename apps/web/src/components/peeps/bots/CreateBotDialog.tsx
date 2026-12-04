@@ -32,9 +32,6 @@ import {
   WizardSteps,
 } from "~/components/ui/wizard";
 
-import { BotFace } from "../faces/BotFace";
-import { FacePicker } from "../faces/FacePicker";
-import { randomFaceSpec, type FaceSpec } from "../faces/faceSpec";
 import { BotEffortField, BotModelPicker } from "./BotModelPicker";
 import { BOT_TEMPLATES, type BotTemplate } from "./botTemplates";
 import { createBot, defaultBotModel } from "./createBot";
@@ -42,11 +39,9 @@ import { createBot, defaultBotModel } from "./createBot";
 const CREATE_BOT_COPY = {
   title: msg("New bot"),
   steps: [
-    msg({ context: "create-bot step: pick the bot's face" })`Face`,
     msg({ context: "create-bot step: name the bot" })`Name`,
     msg({ context: "create-bot step: say what the bot is for" })`Job`,
   ],
-  faceHint: msg("Keep this face, pick another, or shuffle for new ones."),
   nameLabel: msg("What should we call it?"),
   nameHint: msg("You can change it later."),
   purposeLabel: msg("What is it for?"),
@@ -103,7 +98,7 @@ export function CreateBotDialogHost() {
   return <CreateBotDialog requested={request.environmentId} />;
 }
 
-type Step = 0 | 1 | 2;
+type Step = 0 | 1;
 
 function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const m = useMessages();
@@ -114,9 +109,8 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
   const identities = useEnvironmentIdentities();
   const primary = usePrimaryEnvironmentId();
   const machines = identities.filter((identity) => connected.includes(identity.environmentId));
-  const [seedText] = useState(() => randomUUID());
+  const [botId] = useState(() => randomUUID());
   const [step, setStep] = useState<Step>(0);
-  const [face, setFace] = useState<FaceSpec>(() => randomFaceSpec(seedText));
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [template, setTemplate] = useState<BotTemplate | null>(null);
@@ -146,11 +140,10 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
     setError(null);
     try {
       const created = await createBot({
-        id: seedText,
+        id: botId,
         environmentId: machine,
         name: trimmedName,
         purpose: purpose.trim(),
-        face,
         model,
         template,
       });
@@ -176,7 +169,7 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
           <WizardSteps
             steps={steps}
             currentStep={step}
-            summaries={[null, trimmedName || null, null]}
+            summaries={[trimmedName || null, null]}
             isStepDisabled={(index) => index > step || creating}
             onStepChange={(index) => setStep(index as Step)}
           />
@@ -185,40 +178,24 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
           {machine === null ? (
             <p className="text-sm text-muted-foreground">{m(CREATE_BOT_COPY.noMachine)}</p>
           ) : step === 0 ? (
-            <section className="space-y-3">
-              <p className="text-sm text-muted-foreground">{m(CREATE_BOT_COPY.faceHint)}</p>
-              <FacePicker
-                value={face}
-                onChange={setFace}
-                nameHint={name}
-                seedText={seedText}
-                simple
+            <section className="space-y-1.5">
+              <Label htmlFor={`${ids}-name`}>{m(CREATE_BOT_COPY.nameLabel)}</Label>
+              <Input
+                id={`${ids}-name`}
+                value={name}
+                maxLength={80}
+                autoFocus
+                placeholder={template?.suggestedName ?? gt({ context: "example bot name" })`Sunny`}
+                onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                  if (trimmedName.length === 0) return;
+                  // Otherwise the same key press types a blank line into the next step's field.
+                  event.preventDefault();
+                  setStep(1);
+                }}
               />
-            </section>
-          ) : step === 1 ? (
-            <section className="flex items-center gap-4">
-              <BotFace spec={face} size={72} />
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <Label htmlFor={`${ids}-name`}>{m(CREATE_BOT_COPY.nameLabel)}</Label>
-                <Input
-                  id={`${ids}-name`}
-                  value={name}
-                  maxLength={80}
-                  autoFocus
-                  placeholder={
-                    template?.suggestedName ?? gt({ context: "example bot name" })`Sunny`
-                  }
-                  onChange={(event) => setName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-                    if (trimmedName.length === 0) return;
-                    // Otherwise the same key press types a blank line into the next step's field.
-                    event.preventDefault();
-                    setStep(2);
-                  }}
-                />
-                <p className="text-xs text-muted-foreground">{m(CREATE_BOT_COPY.nameHint)}</p>
-              </div>
+              <p className="text-xs text-muted-foreground">{m(CREATE_BOT_COPY.nameHint)}</p>
             </section>
           ) : (
             <section className="space-y-4">
@@ -293,9 +270,9 @@ function CreateBotDialog({ requested }: { readonly requested: EnvironmentId | nu
               {m(CREATE_BOT_COPY.back)}
             </Button>
           ) : null}
-          {step < 2 ? (
+          {step < 1 ? (
             <Button
-              disabled={machine === null || (step === 1 && trimmedName.length === 0)}
+              disabled={machine === null || trimmedName.length === 0}
               onClick={() => setStep((step + 1) as Step)}
             >
               {m(CREATE_BOT_COPY.next)}

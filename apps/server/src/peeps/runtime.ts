@@ -64,7 +64,7 @@ const make = Effect.gen(function* () {
       ? cause
       : new PeepsDatabaseError({
           problem: "busy",
-          detail: "Peeps' database did not answer.",
+          detail: "The bots database did not answer.",
           cause,
         });
   /** Only for projects T3 itself marks as deleted: an archived bot can come back. */

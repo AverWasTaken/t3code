@@ -24,13 +24,13 @@ import { plainText } from "./plainText";
 const COPY = {
   newTitle: msg("Is this your bot?"),
   newIntro: msg(
-    "Something other than your app made or changed this bot's project, so Peeps can't tell. Until you say yes, it can't use bot tools.",
+    "Something other than your app made or changed this bot's project, so the app can't tell. Until you say yes, it can't use bot tools.",
   ),
   movedTitle: msg("Did you move this bot?"),
   movedIntro: msg(
-    "This bot's folder is not the one Peeps knows. Until you say yes, it can't use bot tools. If you didn't change it, remove the bot here and ask the chat that did.",
+    "This bot's folder is not the one the app knows. Until you say yes, it can't use bot tools. If you didn't change it, remove the bot here and ask the chat that did.",
   ),
-  before: msg({ context: "a bot's folder as Peeps knows it" })`Before`,
+  before: msg({ context: "a bot's folder as the app knows it" })`Before`,
   now: msg({ context: "a bot's folder as it is now" })`Now`,
   folder: msg("Folder"),
   yes: msg("Yes, this is my bot"),

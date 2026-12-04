@@ -9,13 +9,13 @@ import type { PeepsBackgroundState, PeepsDesktopBridge } from "./peepsDesktop";
 const COPY = {
   section: msg("Bots in the background"),
   keep: msg("Keep running when I close the window"),
-  keepAsk: msg("Not chosen yet. Peeps asks when you close the window."),
+  keepAsk: msg("Not chosen yet. T3 Code asks when you close the window."),
   keepOn: msg(
-    "Your bots keep working while this computer is on. Find Peeps next to the clock, maybe under the ^ arrow.",
+    "Your bots keep working while this computer is on. Find T3 Code next to the clock, maybe under the ^ arrow.",
   ),
-  keepOff: msg("Closing the window closes Peeps and stops your bots."),
-  signIn: msg("Start Peeps when I sign in to Windows"),
-  signInHint: msg("Opens the Peeps window after you sign in."),
+  keepOff: msg("Closing the window closes T3 Code and stops your bots."),
+  signIn: msg("Start T3 Code when I sign in to Windows"),
+  signInHint: msg("Opens the T3 Code window after you sign in."),
   failed: msg("Couldn't change this setting."),
 } as const;
 

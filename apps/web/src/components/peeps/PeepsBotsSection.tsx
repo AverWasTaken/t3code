@@ -7,8 +7,7 @@ import { cn } from "~/lib/utils";
 import { useEnvironmentIdentities } from "~/state/environments";
 import { SidebarHeaderIconButton } from "~/components/sidebar/SidebarThreadHeader";
 
-import { BotFace } from "./faces/BotFace";
-import { BOT_OFFLINE, BOT_READY, BOTS_SECTION_COPY, botStatusLine } from "./bots/botCopy";
+import { BOT_MOOD_WORD, BOTS_SECTION_COPY, botStatusLine } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
 import { CloseQuestion } from "./settings/CloseQuestion";
@@ -38,7 +37,7 @@ export function PeepsBotsSection() {
     // Above the header's artwork, which fades out over the first rows, like T3's own groups.
     <section
       aria-label={m(BOTS_SECTION_COPY.heading)}
-      className="relative z-[1] flex shrink-0 flex-col gap-0.5 p-(--sidebar-content-inset) pb-0 [--bot-face-ring:var(--sidebar)]"
+      className="relative z-[1] flex shrink-0 flex-col gap-0.5 p-(--sidebar-content-inset) pb-0"
     >
       <div className="flex h-8 items-center gap-1 ps-(--sidebar-row-content-inset)">
         <Link
@@ -106,34 +105,30 @@ function BotRow({
 }) {
   const m = useMessages();
   const { mood, thread } = useBotMood(bot);
-  const line = m(
-    botStatusLine(mood, thread, bot.file.mainThreadId) ??
-      (mood === "offline"
-        ? BOT_OFFLINE
-        : machineLabel !== null
-          ? BOTS_SECTION_COPY.onMachine(machineLabel)
-          : BOT_READY),
-  );
+  // One line, like a thread row: the name, and on the right a word only when there is news.
+  const quiet = mood === "idle";
+  const word = quiet ? machineLabel : m(BOT_MOOD_WORD[mood]);
+  const line = botStatusLine(mood, thread, bot.file.mainThreadId);
   return (
     <li>
       <Link
         to="/bots/$environmentId/$projectId"
         params={{ environmentId: bot.environmentId, projectId: bot.projectId }}
         aria-current={active ? "page" : undefined}
+        title={line === null ? undefined : m(line)}
         className={cn(
-          "flex h-11 w-full select-none items-center gap-2.5 rounded-md px-(--sidebar-row-content-inset) text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "flex h-8 w-full select-none items-center gap-2 rounded-md px-(--sidebar-row-content-inset) text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           active
             ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
             : "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover",
           mood === "offline" && "opacity-70",
         )}
       >
-        <BotFace spec={bot.file.face} size={34} mood={mood} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm leading-5">{bot.file.name}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{bot.file.name}</span>
+        {word === null ? null : (
           <span
             className={cn(
-              "truncate text-xs leading-4",
+              "max-w-1/2 shrink-0 truncate text-xs",
               mood === "needsYou"
                 ? "text-warning-foreground"
                 : mood === "stuck"
@@ -141,9 +136,9 @@ function BotRow({
                   : "text-sidebar-muted-foreground",
             )}
           >
-            {line}
+            {word}
           </span>
-        </span>
+        )}
       </Link>
     </li>
   );

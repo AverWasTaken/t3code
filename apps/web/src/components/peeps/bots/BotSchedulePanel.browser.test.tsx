@@ -3,7 +3,6 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../../test/render";
-import { specFromName } from "../faces/faceSpec";
 import type { PeepsBot } from "./botState";
 
 const BOT = "bot-project";
@@ -105,7 +104,6 @@ const bot = {
     version: 1,
     id: "b",
     name: "Sunny",
-    face: specFromName("Sunny", "mochi"),
     model: null,
     mainThreadId: "chat",
     template: null,

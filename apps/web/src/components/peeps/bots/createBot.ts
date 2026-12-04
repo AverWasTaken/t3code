@@ -22,7 +22,6 @@ import { filesystemEnvironment } from "../../../state/filesystem";
 import { projectEnvironment } from "../../../state/projects";
 import { serverEnvironment } from "../../../state/server";
 import { threadEnvironment } from "../../../state/threads";
-import type { FaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, serializeBotFile, type BotFile } from "./botFile";
 import { folderNameOf } from "./botFolder";
 import { botProjectsAtom } from "./botProjects";
@@ -37,7 +36,6 @@ export interface CreateBotInput {
   readonly environmentId: EnvironmentId;
   readonly name: string;
   readonly purpose: string;
-  readonly face: FaceSpec;
   /** Null picks the machine's default model. */
   readonly model: ModelSelection | null;
   readonly template: BotTemplate | null;
@@ -79,7 +77,7 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
   const { environmentId } = input;
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
   if (config === null) {
-    throw new Error(m(msg("This machine isn't connected, or Peeps on it needs an update.")));
+    throw new Error(m(msg("This machine isn't connected, or T3 Code on it needs an update.")));
   }
   const effectiveModel = input.model ?? defaultBotModel(environmentId);
   if (effectiveModel === null) {
@@ -91,7 +89,6 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
         id: input.id,
         name: input.name,
         purpose: input.purpose,
-        face: input.face,
         model: input.model,
         effectiveModel,
         template: input.template,
@@ -163,7 +160,7 @@ export async function createBot(input: CreateBotInput): Promise<CreatedBot> {
     if (isBotCreationError(cause)) {
       throw new Error(
         cause.reason === "no-bots-folder"
-          ? m(msg("This machine isn't connected, or Peeps on it needs an update."))
+          ? m(msg("This machine isn't connected, or T3 Code on it needs an update."))
           : m(msg("Could not find an available folder for this bot.")),
         { cause },
       );
@@ -192,7 +189,7 @@ export async function startBotChat(bot: PeepsBot): Promise<void> {
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(bot.environmentId));
   const model = bot.file.model ?? defaultBotModel(bot.environmentId);
   if (config === null || model === null) {
-    throw new Error(m(msg("This machine isn't connected, or Peeps on it needs an update.")));
+    throw new Error(m(msg("This machine isn't connected, or T3 Code on it needs an update.")));
   }
   const threadId = newThreadId();
   const created = await runAtomCommand(

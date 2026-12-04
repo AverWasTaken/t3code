@@ -62,7 +62,7 @@ describe("Peeps' database", () => {
     const before = NodeFS.readFileSync(file);
     const problem = problemOf();
     assert.equal(problem?.problem, "newer");
-    assert.include(problem!.message, "newer Peeps");
+    assert.include(problem!.message, "newer version");
     assert.isTrue(before.equals(NodeFS.readFileSync(file)));
     // sqlite makes an empty log next to the file even for a reader; nothing may be in it.
     const log = `${file}-wal`;

@@ -1,10 +1,10 @@
 # Peeps
 
-This folder holds what makes Peeps different from T3 Code. The main readme is [../.github/README.md](../.github/README.md).
+This folder holds what makes this build (T3 Code with bots) different from T3 Code. Peeps was its first name; the folder and Peeps Dev keep it. The main readme is [../.github/README.md](../.github/README.md).
 
 ## Try the latest Peeps
 
-Peeps Dev runs the newest version of Peeps straight from the code and updates itself while it is open, with no installers to download. It keeps its own data, so it never touches your installed Peeps or T3 Code.
+Peeps Dev runs the newest version of T3 Code with bots straight from the code and updates itself while it is open, with no installers to download. It keeps its own data, so it never touches an installed copy or T3 Code.
 
 It works on 64-bit Windows 10 and 11 (x64) only. Plan on about 4 GB of free disk space for its folder and about 3 GB of memory while it is open.
 
@@ -36,11 +36,11 @@ If an update does not work, Peeps Dev stays on the last version that did and tel
 
 ### Try a fix
 
-To test a fix, open the "Peeps Dev launcher" window from the taskbar and press "Try a fix...". Pick a version from the list and press "Switch to this". Press "Back to latest" when you want to return to the newest Peeps.
+To test a fix, open the "Peeps Dev launcher" window from the taskbar and press "Try a fix...". Pick a version from the list and press "Switch to this". Press "Back to latest" when you want to return to the newest version.
 
 ### Copy your bots in
 
-Peeps Dev does not copy anything from your installed Peeps unless you press "Copy my bots into Peeps Dev" in the launcher window.
+Peeps Dev does not copy anything from an installed copy (`~/.peeps`) unless you press "Copy my bots into Peeps Dev" in the launcher window.
 
 When you press it, Peeps Dev makes a one-way copy of each bot's personality, memory, and skills. It does not copy chats or keys, and it leaves bots already in Peeps Dev alone. After copying, each bot starts with a fresh chat.
 

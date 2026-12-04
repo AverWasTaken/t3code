@@ -1,7 +1,9 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 import { resolveSidebarThreadStatus } from "../../Sidebar.logic";
-import type { FaceMood } from "../faces/faceSpec";
+
+/** What a bot is up to, from its threads and its machine connection. */
+export type BotMood = "idle" | "thinking" | "working" | "needsYou" | "done" | "stuck" | "offline";
 
 export type BotMoodThread = Pick<
   EnvironmentThreadShell,
@@ -21,7 +23,7 @@ export type BotMoodThread = Pick<
 >;
 
 export interface BotMoodResult {
-  readonly mood: FaceMood;
+  readonly mood: BotMood;
   /** The thread the mood comes from, for the line under the bot's name. */
   readonly thread: BotMoodThread | null;
 }
@@ -29,7 +31,7 @@ export interface BotMoodResult {
 /** How long a finished run shows as "done" before the bot goes back to idle. */
 export const BOT_DONE_WINDOW_MS = 10 * 60 * 1000;
 
-const PRIORITY: Record<FaceMood, number> = {
+const PRIORITY: Record<BotMood, number> = {
   needsYou: 6,
   stuck: 5,
   working: 4,
@@ -39,7 +41,7 @@ const PRIORITY: Record<FaceMood, number> = {
   offline: 0,
 };
 
-function threadMood(thread: BotMoodThread, isNewest: boolean, nowMs: number): FaceMood {
+function threadMood(thread: BotMoodThread, isNewest: boolean, nowMs: number): BotMood {
   const status = resolveSidebarThreadStatus({
     ...thread,
     pendingBackgroundTasks: [],

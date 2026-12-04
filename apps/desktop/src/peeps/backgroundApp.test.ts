@@ -527,7 +527,7 @@ describe("the native question on the first close", () => {
 });
 
 describe("the tray", () => {
-  it("opens the window on a click, a second start and Open Peeps", () => {
+  it("opens the window on a click, a second start and Open T3 Code", () => {
     const t = setUp({ saved: { close: "keep" } });
     const openMain = vi.fn(async () => undefined);
     const activated = vi.fn();
@@ -535,7 +535,7 @@ describe("the tray", () => {
     t.hide({ openMain });
     t.tray.emit("click");
     t.app.emit("second-instance", {}, ["Peeps.exe"]);
-    t.item("Open Peeps").click();
+    t.item("Open T3 Code").click();
     expect(openMain).toHaveBeenCalledTimes(3);
     expect(activated).toHaveBeenCalledTimes(3);
     const window = t.openWindow();
@@ -602,12 +602,12 @@ describe("the bundled server while hidden", () => {
     const t = setUp({ saved: { close: "keep" } });
     t.hide();
     t.advance(HIDDEN_TICK_MS);
-    expect(t.tray.tooltip).toBe("Peeps");
+    expect(t.tray.tooltip).toBe("T3 Code");
     t.server.pid = null;
     t.advance(HIDDEN_TICK_MS);
     expect(t.tray.tooltip).toMatch(/Your bots stopped at/);
     expect(t.tray.menu[0]).toMatchObject({ enabled: false });
-    expect(t.item("Open Peeps")).toBeDefined();
+    expect(t.item("Open T3 Code")).toBeDefined();
     expect(t.tray.balloons).toEqual([]);
     t.advance(20_000);
     t.advance(HIDDEN_TICK_MS);
@@ -636,7 +636,7 @@ describe("the bundled server while hidden", () => {
     window.emit("ready-to-show");
     expect(window.destroyed).toBe(false);
     window.emit("show");
-    expect(t.tray.tooltip).toBe("Peeps");
+    expect(t.tray.tooltip).toBe("T3 Code");
     expect(t.ticks.size).toBe(0);
   });
 
@@ -697,7 +697,7 @@ describe("the bundled server while hidden", () => {
     t.server.pid = null;
     t.hide();
     t.advance(60_000);
-    expect(t.tray.tooltip).toBe("Peeps");
+    expect(t.tray.tooltip).toBe("T3 Code");
     expect(t.tray.balloons).toEqual([]);
     const window = t.openWindow();
     window.emit("ready-to-show");
@@ -723,13 +723,13 @@ describe("the update reminder", () => {
     expect(t.tray.balloons).toEqual([]);
     t.advance(60_000);
     expect(t.tray.balloons).toHaveLength(1);
-    expect(t.item("Open Peeps to update")).toBeDefined();
+    expect(t.item("Open T3 Code to update")).toBeDefined();
     t.advance(HIDDEN_TICK_MS);
     expect(t.tray.balloons).toHaveLength(1);
     t.advance(UPDATE_REMINDER_MS);
     expect(t.tray.balloons).toHaveLength(2);
     t.openWindow().emit("show");
-    expect(t.item("Open Peeps")).toBeDefined();
+    expect(t.item("Open T3 Code")).toBeDefined();
   });
 
   it("says nothing when the build is current", () => {

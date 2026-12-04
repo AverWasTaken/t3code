@@ -2,8 +2,6 @@ import { ModelSelection } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { normalizeFaceSpec, type FaceSpec } from "../faces/faceSpec";
-
 export const BOT_FILE_NAME = "bot.json";
 export const BOT_FILE_VERSION = 1;
 
@@ -15,7 +13,6 @@ export interface BotFile {
   readonly version: typeof BOT_FILE_VERSION;
   readonly id: string;
   readonly name: string;
-  readonly face: FaceSpec;
   /** Model for the bot's chat and its scheduled runs; null means the machine's default. */
   readonly model: ModelSelection | null;
   /** The bot's main chat thread; null until the first thread exists. */
@@ -36,13 +33,10 @@ const parseModel = (value: unknown): ModelSelection | null =>
 
 /**
  * Reads `bot.json` text. People edit this file by hand, so anything unreadable is tolerated
- * where possible: a broken face gets a fresh one from the bot id, a broken model falls back
- * to the default. Only a missing name or id makes the folder "not a bot".
+ * where possible: a broken model falls back to the default. A `face` key from older versions is
+ * ignored (and dropped on the next save). Only a missing name or id makes the folder "not a bot".
  */
-export function parseBotFile(
-  text: string,
-  fallbackFace: (seedText: string) => FaceSpec,
-): BotFile | null {
+export function parseBotFile(text: string): BotFile | null {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -57,7 +51,6 @@ export function parseBotFile(
     version: BOT_FILE_VERSION,
     id,
     name: name.slice(0, 80),
-    face: normalizeFaceSpec(raw.face) ?? fallbackFace(id),
     model: parseModel(raw.model),
     mainThreadId: nonEmptyString(raw.mainThreadId),
     template: nonEmptyString(raw.template),

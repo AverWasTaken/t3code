@@ -19,12 +19,12 @@ import type { PeepsDesktopBridge } from "./peepsDesktop";
 const COPY = {
   title: msg("Keep your bots running after you close this window?"),
   keeps: msg(
-    "If you keep them running, they go on with their schedules and messages. You'll find Peeps next to the clock, maybe under the small ^ arrow.",
+    "If you keep them running, they go on with their schedules and messages. You'll find T3 Code next to the clock, maybe under the small ^ arrow.",
   ),
   needs: msg(
-    "The computer must stay on and you signed in. Peeps does not wake a sleeping computer. You can change this later in Settings.",
+    "The computer must stay on and you signed in. T3 Code does not wake a sleeping computer. You can change this later in Settings.",
   ),
-  signIn: msg("Start Peeps when I sign in to Windows"),
+  signIn: msg("Start T3 Code when I sign in to Windows"),
   keep: msg("Keep bots running"),
   close: msg("Close and stop bots"),
 } as const;

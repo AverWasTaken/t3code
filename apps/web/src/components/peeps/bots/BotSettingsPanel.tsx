@@ -17,8 +17,6 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 
-import { FacePicker } from "../faces/FacePicker";
-import type { FaceSpec } from "../faces/faceSpec";
 import { BotInstructionsUpdate } from "./BotInstructionsUpdate";
 import { BotModelOptions, BotModelPicker } from "./BotModelPicker";
 import { SOUL_FILE_NAME } from "./botFiles";
@@ -26,7 +24,6 @@ import { botFileQuery, type PeepsBot } from "./botState";
 import { defaultBotModel, removeBotProject, saveBotFile, writeBotFile } from "./createBot";
 
 const BOT_SETTINGS_COPY = {
-  face: msg("Face"),
   name: msg("Name"),
   soul: msg("Personality and job"),
   soulHint: msg(
@@ -44,7 +41,7 @@ const BOT_SETTINGS_COPY = {
   saved: msg("Saved"),
   remove: msg("Remove bot"),
   removeHint: (name: string) =>
-    msg`Removes ${{ name }} from Peeps, with its chats and schedule. Its folder and files stay on disk.`,
+    msg`Removes ${{ name }} from the app, with its chats and schedule. Its folder and files stay on disk.`,
   removeConfirm: (name: string) => msg`Remove ${{ name }}`,
   cancel: msg("Cancel"),
   removing: msg("Removing…"),
@@ -60,7 +57,6 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
   });
   const soulRead = AsyncResult.getOrElse(useAtomValue(soulAtom), () => null);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: true });
-  const [face, setFace] = useState<FaceSpec>(bot.file.face);
   const [name, setName] = useState(bot.file.name);
   const [model, setModel] = useState<ModelSelection | null>(bot.file.model);
   const [soul, setSoul] = useState<string | null>(null);
@@ -69,7 +65,6 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
 
   const shownSoul = soul ?? soulRead?.contents ?? "";
   const dirty =
-    face !== bot.file.face ||
     name.trim() !== bot.file.name ||
     model !== bot.file.model ||
     (soul !== null && soul !== soulRead?.contents);
@@ -94,7 +89,7 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
         appAtomRegistry.refresh(soulAtom);
         setSoul(null);
       }
-      await saveBotFile(bot, { ...bot.file, face, name: name.trim(), model });
+      await saveBotFile(bot, { ...bot.file, name: name.trim(), model });
       setState("saved");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -104,10 +99,6 @@ export function BotSettingsPanel({ bot }: { readonly bot: PeepsBot }) {
 
   return (
     <section className="space-y-5">
-      <div className="space-y-2">
-        <Label>{m(BOT_SETTINGS_COPY.face)}</Label>
-        <FacePicker value={face} onChange={setFace} nameHint={name} seedText={bot.file.id} />
-      </div>
       <div className="space-y-1.5">
         <Label htmlFor={`${ids}-name`}>{m(BOT_SETTINGS_COPY.name)}</Label>
         <Input

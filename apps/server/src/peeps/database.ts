@@ -58,7 +58,7 @@ const asProblem = (file: string, cause: unknown) =>
     : isDamage(cause)
       ? problem(
           "damaged",
-          `${file} is damaged or is not a Peeps database. Peeps left it as it is. To start over, stop Peeps and move the file away.`,
+          `${file} is damaged or is not a bots database. It was left as it is. To start over, quit T3 Code and move the file away.`,
           cause,
         )
       : problem("busy", `${file} could not be opened.`, cause);
@@ -73,12 +73,12 @@ function assertOurs(file: string) {
     );
     const fresh = version === 0 && tables === 0;
     if (!fresh && pragma(db, "application_id") !== APPLICATION_ID) {
-      throw problem("damaged", `${file} is not a Peeps database. Peeps left it as it is.`);
+      throw problem("damaged", `${file} is not a bots database. It was left as it is.`);
     }
     if (version > newest) {
       throw problem(
         "newer",
-        `${file} was written by a newer Peeps (${version}, this one knows ${newest}). Update Peeps. The file was not changed.`,
+        `${file} was written by a newer version (${version}, this one knows ${newest}). Update T3 Code. The file was not changed.`,
       );
     }
   } finally {

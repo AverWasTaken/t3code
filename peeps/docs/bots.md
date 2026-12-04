@@ -1,7 +1,7 @@
 # Bots: how they are built and where they touch upstream
 
 A bot is a T3 project whose folder sits in the machine's bots folder, next to its managed projects folder:
-`dirname(newProjectsRoot)/bots/<slug>` (`~/.peeps/bots/sunny` on a Peeps machine, `~/.t3/bots/sunny` on a plain T3
+`dirname(newProjectsRoot)/bots/<slug>` (`~/.peeps/bots/sunny` on this build, `~/.t3/bots/sunny` on a plain T3
 server). `newProjectsRoot` comes from the server config, so the client builds the path without a probe.
 
 Bots are client code in `apps/web/src/components/peeps/`. The server part, which decides who a bot is, is in
@@ -12,7 +12,7 @@ Bots are client code in `apps/web/src/components/peeps/`. The server part, which
 
 | file                                 | written by                                      | read by                                                                                                                 |
 | ------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `bot.json`                           | the app (name, face, model, main thread id)     | the app; written last, so a half-made folder is not a bot                                                               |
+| `bot.json`                           | the app (name, model, main thread id)           | the app; written last, so a half-made folder is not a bot                                                               |
 | `SOUL.md`                            | create flow, the bot page's Settings, the owner | the bot, every task (first paragraph = what it is for)                                                                  |
 | `AGENTS.md`                          | create flow                                     | Codex directly; Claude through `CLAUDE.md`                                                                              |
 | `CLAUDE.md`                          | create flow (`@AGENTS.md @SOUL.md @MEMORY.md`)  | Claude, when a session starts                                                                                           |
@@ -20,8 +20,8 @@ Bots are client code in `apps/web/src/components/peeps/`. The server part, which
 | `.claude/skills/`, `.agents/skills/` | templates                                       | Claude / Codex                                                                                                          |
 
 The app re-reads `bot.json` when a bot page opens, and keeps asking every 10 seconds while a folder in the bots
-folder has none yet (another client may be creating that bot). Editing the files by hand is supported: a broken face falls back
-to one made from the bot id, a broken model falls back to the machine's default.
+folder has none yet (another client may be creating that bot). Editing the files by hand is supported: a broken model falls back to
+the machine's default. A `face` key from older versions is ignored and dropped on the next save.
 
 ## What reuses T3
 
@@ -29,7 +29,7 @@ to one made from the bot id, a broken model falls back to the machine's default.
   `orchestration.dispatchCommand` `thread.create`. Folder clashes are checked with `filesystem.getMetadata`, and a
   folder that already exists is never reused, so an old bot's memory is never overwritten.
 - Removing: the bot page's Settings deletes its scheduled tasks and unregisters its project (`project.delete`,
-  `force`), which drops its threads from Peeps. The folder stays on disk. A create that fails after the project exists
+  `force`), which drops its threads from the app. The folder stays on disk. A create that fails after the project exists
   unregisters it again, so no hidden half-made bot is left behind.
 - Chat: the bot's main thread, shown with T3's own `ChatView` in embedded mode (the pattern workflow panes use). The
   bot has T3's `t3-code` MCP tools like any thread.
@@ -57,16 +57,13 @@ to one made from the bot id, a broken model falls back to the machine's default.
   you, running turn = working, failed newest run = stuck, finished in the last 10 minutes = done) and the machine's
   connection (disconnected = offline).
 
-## Faces that move
+## Names, not faces
 
-Faces animate by mood (`faces/faceMotion.ts`, `faces/faceClock.ts`), but upstream's rule is no continuously repainting
-animations. So motion is event driven: a blink, glance, scan or hop runs as a short tween, then nothing paints until the
-next cue. One shared clock runs a single frame loop only while a face is mid-tween, skips faces that are off screen,
-`still` or in a hidden tab, and keeps a page-wide budget: at most two faces move at once and the page rests for four
-times the length of each burst (a bot that needs you may hop during the rest). Small faces paint every other frame and
-do not glance. Measured: three working faces at 48 px plus three at 34 px use about 19% of frames, eight idle sidebar
-faces about 15%. Reduced motion turns all of it off; moods still change the pose. The preview's breathing and sway
-loops are left out for the same reason.
+The app says "T3 Code" like upstream; bots have no faces (removed 2026-12-04 at the owner's request). A bot is its
+name: one line in the sidebar like a thread row, with a short word on the right only when there is news (needs you,
+working, stuck, offline). The code, the folders and Peeps Dev keep the old name Peeps; see `peeps/brand/brand.ts` for
+what an installed copy still depends on. The instructions written into each bot's `AGENTS.md` still say "a Peeps bot":
+changing them would ask every existing bot to take new instructions.
 
 ## Instructions of older bots
 
@@ -142,7 +139,7 @@ Not a service. The app stays, hidden, with the same bundled server, so there is 
   before it shows unless the owner asked (tray, second start); the tray says what happened instead. Only one window per
   stop or restart, so the rare window that a shortcut or `peeps <folder>` asks for in those seconds may be the one taken
   away, and the next one stays. It sees a crash by the process in `<state>/server-runtime.json`, so servers in WSL are not watched.
-- Upstream installs nothing by itself, so after 3 days hidden with a newer build known the tray says "Open Peeps to update".
+- Upstream installs nothing by itself, so after 3 days hidden with a newer build known the tray says "Open T3 Code to update".
 - The sign-in entry is `io.github.averwastaken.peeps` under HKCU Run, written and read through Electron, so switching it off
   in Task Manager counts. The uninstaller clears it, updates don't (a macro `brand.ts` adds to `installer.nsh`).
 - Settings > General shows the rows of `PeepsSettings`, the one place for Peeps settings (later slices add rows there, not

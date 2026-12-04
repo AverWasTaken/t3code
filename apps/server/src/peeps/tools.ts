@@ -48,14 +48,14 @@ const refusalText: Record<Refusal, string> = {
   unconfirmed:
     "The owner has not confirmed yet that this is their bot, so bot tools are off. They can do that on the bot's page.",
   moved:
-    "This bot's folder changed since Peeps first saw it, so it doesn't count as this bot. The owner needs to check it.",
+    "This bot's folder changed since the app first saw it, so it doesn't count as this bot. The owner needs to check it.",
   "thread-gone": "This chat is archived or deleted.",
   subagent: "A helper's chat can't use bot tools. Do it from the bot's own chat.",
   "not-started-by-you":
     "Bot tools only work in the bot's own chats and scheduled runs. This is another one.",
   "from-another-machine":
     "This chat was started from another machine, so bot tools don't work in it.",
-  unreadable: "Peeps can't check this chat right now, so bot tools are off.",
+  unreadable: "The app can't check this chat right now, so bot tools are off.",
 };
 
 const refuse = (why: Refusal) =>

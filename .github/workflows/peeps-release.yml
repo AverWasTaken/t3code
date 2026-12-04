@@ -553,7 +553,8 @@ jobs:
   publish:
     name: Publish release
     needs: [prepare, server_linux, desktop_win, desktop_win_verify]
-    if: inputs.publish != false
+    # The one switch for every release: the repository variable PEEPS_PUBLISH must be "true".
+    if: inputs.publish != false && vars.PEEPS_PUBLISH == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

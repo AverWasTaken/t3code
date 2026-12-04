@@ -8,7 +8,6 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { specFromName } from "./faces/faceSpec";
 import type { PeepsBot } from "./bots/botState";
 
 const bot = (id: string): PeepsBot => ({
@@ -22,7 +21,6 @@ const bot = (id: string): PeepsBot => ({
     version: 1,
     id,
     name: id,
-    face: specFromName(id, "mochi"),
     model: null,
     mainThreadId: "thread:main",
     template: null,

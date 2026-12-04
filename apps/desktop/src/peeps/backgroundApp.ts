@@ -116,7 +116,7 @@ export function startBackground(options: BackgroundOptions) {
     }
   };
 
-  const face = (alert: boolean) => {
+  const trayImage = (alert: boolean) => {
     const key = options.nightly
       ? alert
         ? "nightlyAlert"
@@ -134,7 +134,7 @@ export function startBackground(options: BackgroundOptions) {
     return image;
   };
 
-  const tray = new electron.Tray(face(false));
+  const tray = new electron.Tray(trayImage(false));
 
   const open = () => {
     if (closing) return;
@@ -165,7 +165,7 @@ export function startBackground(options: BackgroundOptions) {
         : trouble.kind === "stopped"
           ? copy.serverStopped(timeOfDay(trouble.at))
           : copy.serverRestarted(timeOfDay(trouble.at));
-    tray.setImage(face(troubleText !== null || updateDue));
+    tray.setImage(trayImage(troubleText !== null || updateDue));
     tray.setToolTip(
       [copy.tooltip(), troubleText ?? (updateDue ? copy.openToUpdate() : null)]
         .filter((line) => line !== null)
@@ -248,7 +248,7 @@ export function startBackground(options: BackgroundOptions) {
 
   const balloon = (title: string, content: string) => {
     if (!tray.isDestroyed()) {
-      tray.displayBalloon({ title, content, icon: face(true), iconType: "custom" });
+      tray.displayBalloon({ title, content, icon: trayImage(true), iconType: "custom" });
     }
   };
 

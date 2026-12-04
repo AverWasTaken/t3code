@@ -1,7 +1,7 @@
 name: Peeps daily upstream merge
 
 # Merges pingdotgg/t3code main into the peeps branch once a day, checks the result, pushes it,
-# and builds a nightly. On a conflict or a failed check, peeps is left as it was, one issue
+# and builds a nightly (only when the repository variable PEEPS_PUBLISH is "true"). On a conflict or a failed check, peeps is left as it was, one issue
 # labelled "upstream-conflict" is opened or updated, and a repository_dispatch event
 # "peeps-upstream-conflict" is sent for an automatic fixer (see peeps/docs/upstream-merge.md).
 
@@ -391,8 +391,10 @@ jobs:
   nightly:
     name: Nightly build
     needs: [merge, push, push_retry_1, push_retry_2]
+    # Publishing is off unless the repository variable PEEPS_PUBLISH is "true".
     if: >-
       always() &&
+      vars.PEEPS_PUBLISH == 'true' &&
       needs.merge.result == 'success' &&
       (github.event_name == 'schedule' || inputs.build) &&
       ((needs.merge.outputs.status == 'merged' && (needs.push.outputs.sha || needs.push_retry_1.outputs.sha || needs.push_retry_2.outputs.sha) != '') ||

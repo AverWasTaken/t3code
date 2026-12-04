@@ -25,7 +25,6 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
 import { SidebarInset } from "~/components/ui/sidebar";
@@ -33,11 +32,9 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 
 import { BotActivityPanel } from "./activity/BotActivityPanel";
-import { BotFace } from "./faces/BotFace";
-import type { FaceMood } from "./faces/faceSpec";
 import { BOT_MOOD_WORD } from "./bots/botCopy";
 import { botChatPane, botConnection } from "./bots/botChatPane";
-import { resolveBotMood } from "./bots/botMood";
+import { resolveBotMood, type BotMood } from "./bots/botMood";
 import { useBotPanelOpen } from "./bots/botPanel";
 import { BotSchedulePanel } from "./bots/BotSchedulePanel";
 import { BotSettingsPanel } from "./bots/BotSettingsPanel";
@@ -128,7 +125,6 @@ function BotPageContent({ bot }: { readonly bot: PeepsBot }) {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <BotFace spec={bot.file.face} size={28} mood={mood} className="shrink-0" />
           {/* One line, like T3's chat header: the desktop title bar has no room for two. */}
           <div className="flex min-w-0 flex-1 items-baseline gap-2">
             <h1 className="min-w-0 truncate text-sm font-medium">{bot.file.name}</h1>
@@ -255,9 +251,6 @@ function BotChat({
       <StartChat bot={bot} />
     ) : pane === "offline" ? (
       <Empty size="compact">
-        <EmptyMedia>
-          <BotFace spec={bot.file.face} size={96} mood="offline" />
-        </EmptyMedia>
         <EmptyHeader>
           <EmptyTitle>
             {m(
@@ -329,9 +322,6 @@ function StartChat({ bot }: { readonly bot: PeepsBot }) {
   };
   return (
     <Empty size="compact">
-      <EmptyMedia>
-        <BotFace spec={bot.file.face} size={96} />
-      </EmptyMedia>
       <EmptyDescription>{m(BOT_PAGE_COPY.noChat)}</EmptyDescription>
       <EmptyContent>
         <Button disabled={busy} onClick={() => void start()}>
@@ -412,7 +402,7 @@ function BotRuns({
 }
 
 /** Needs-you and stuck lines use the same amber and red as the sidebar row. */
-function moodTextClass(mood: FaceMood): string | undefined {
+function moodTextClass(mood: BotMood): string | undefined {
   if (mood === "needsYou") return "text-warning-foreground";
   if (mood === "stuck") return "text-destructive-foreground";
   return undefined;
