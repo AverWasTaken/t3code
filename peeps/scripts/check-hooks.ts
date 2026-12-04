@@ -235,6 +235,16 @@ export const HOOKS: readonly Hook[] = [
     why: 'draws "Worked for" as a ThoughtLine; first line after useDeferredWorkLoading in TurnFoldTimelineRow',
   },
   {
+    file: "apps/web/src/components/chat/MessagesTimeline.tsx",
+    line: 'import { peepsLiveLine } from "../ai-elements/LiveLine";',
+    why: "imports the one-live-line fold (after the TurnFoldLine import)",
+  },
+  {
+    file: "apps/web/src/components/chat/MessagesTimeline.tsx",
+    line: "  const rows = peepsLiveLine(useStableRows(rawRows, listIdentityKey));",
+    why: 'folds "Thinking" into the "Working for" line of a running turn (line 0 days in Nov)',
+  },
+  {
     file: "apps/server/src/server.ts",
     line: 'import * as Peeps from "./peeps/Peeps.ts";',
     why: "imports the Peeps server part (import lines 0 days in Nov)",

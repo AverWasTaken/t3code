@@ -11,6 +11,12 @@
 
 @keyframes thought-line-shimmer {
   to {
-    background-position: -125% 0;
+    background-position: 0% 0;
+  }
+}
+
+@keyframes thought-line-clock-turn {
+  to {
+    transform: rotate(1turn);
   }
 }

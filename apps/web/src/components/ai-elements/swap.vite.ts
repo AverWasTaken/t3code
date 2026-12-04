@@ -7,6 +7,7 @@ import type { Plugin } from "vite-plus";
 import type * as MarkdownCodeBlock from "./t3/MarkdownCodeBlock";
 import type * as MessageCopyButton from "./t3/MessageCopyButton";
 import type * as TimelinePendingApprovalRow from "./t3/TimelinePendingApprovalRow";
+import type * as ThreadActivityBanners from "./t3/ThreadActivityBanners";
 import type * as TimelineSystemDivider from "./t3/TimelineSystemDivider";
 import type * as TimelineWorkEntryRow from "./t3/TimelineWorkEntryRow";
 import type * as TimelineWorkGroupRows from "./t3/TimelineWorkGroupRows";
@@ -24,6 +25,7 @@ const AI_ELEMENTS_SWAPS = [
   swap<typeof TimelineWorkGroupRows>("TimelineWorkGroupRows"),
   swap<typeof TimelineWorkEntryRow>("TimelineWorkEntryRow"),
   swap<typeof MarkdownCodeBlock>("MarkdownCodeBlock"),
+  swap<typeof ThreadActivityBanners>("ThreadActivityBanners"),
 ];
 
 const srcDir = NodePath.resolve(

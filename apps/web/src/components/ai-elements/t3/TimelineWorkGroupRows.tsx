@@ -14,18 +14,62 @@ import {
   TimelineRowCtx,
   type TimelineRow,
 } from "../../chat/timelineRowContext";
-import { ReasoningHead, ThoughtLineTimer, useReasoningStreaming } from "../Reasoning";
+import type { LiveThoughtRow, PeepsWorkingRow } from "../LiveLine";
+import {
+  ReasoningHead,
+  reasoningTiming,
+  ThoughtLineTimer,
+  useReasoningStreaming,
+} from "../Reasoning";
 import { ThoughtLineHead, ThoughtLineStep, ThoughtLineSteps } from "../ThoughtLine";
 
 export * from "../../chat/TimelineWorkGroupRows";
 
-export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
+/** What the turn's line says while the model thinks, or null when it is not thinking. */
+function useThinkingPhase(thought: LiveThoughtRow | undefined, fallbackStartIso: string | null) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const m = useMessages();
+  const { liveAnswerPreview, providerStartingLabel } = use(TimelineRowActivityCtx);
+  if (thought === undefined) return null;
+  if (thought.kind === "work-live") {
+    return {
+      label: gt`Thinking…`,
+      startIso: reasoningTiming(thought.entry).startIso,
+      groupId: thought.groupId,
+      expanded: thought.expanded,
+    };
+  }
+  // An approval waiting means nothing is thinking.
+  if (ctx.pendingApprovals.size > 0) return null;
+  return {
+    label:
+      (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
+      thought.label ??
+      liveAnswerPreview ??
+      gt`Thinking…`,
+    startIso: thought.createdAt ?? fallbackStartIso,
+    groupId: undefined,
+    expanded: false,
+  };
+}
+
+/**
+ * The running turn's one line: "Thinking… 3s" while the model thinks, else "Working for 12s",
+ * crossfading in place. The thinking row under it is folded in by ../LiveLine.ts.
+ */
+export function WorkingTimelineRow({ row }: { row: PeepsWorkingRow }) {
+  const ctx = use(TimelineRowCtx);
+  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup, providerStarting } =
     use(TimelineRowActivityCtx);
+  const compacting = row.compacting === true || isCompacting;
+  const thinking = useThinkingPhase(
+    isPreparingWorktree || compacting ? undefined : row.peepsThought,
+    row.createdAt,
+  );
   // The background setup chip lives in upstream's row.
   if (backgroundWorktreeSetup) return <Upstream.WorkingTimelineRow row={row} />;
-  const compacting = row.compacting === true || isCompacting;
-  const label = isPreparingWorktree ? (
+  const workingLabel = isPreparingWorktree ? (
     <T>Setting up worktree…</T>
   ) : compacting ? (
     <T>Compacting for</T>
@@ -34,18 +78,40 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   ) : (
     <T>Working…</T>
   );
+  const workingTimer =
+    !isPreparingWorktree && row.createdAt ? <ThoughtLineTimer startIso={row.createdAt} /> : null;
+  const thinkingGroupId = thinking?.groupId;
   return (
-    <div className="border-b border-border/60 pb-2 pt-1 ps-1">
+    <div className="border-b border-border/60 pb-2 pt-1">
       <ThoughtLineHead
         working
-        label={label}
-        doneLabel={label}
-        glyph={compacting ? <Minimize2Icon /> : undefined}
-        timer={
-          !isPreparingWorktree && row.createdAt ? (
-            <ThoughtLineTimer startIso={row.createdAt} />
-          ) : null
+        label={null}
+        doneLabel={null}
+        phase={thinking ? "thinking" : "working"}
+        phases={{
+          working: { label: workingLabel, timer: workingTimer },
+          thinking: {
+            label: thinking?.label ?? <T>Thinking…</T>,
+            timer: thinking?.startIso ? <ThoughtLineTimer startIso={thinking.startIso} /> : null,
+          },
+        }}
+        glyph={
+          compacting ? (
+            <Minimize2Icon />
+          ) : thinking && providerStarting !== null ? (
+            <ProviderStartingIcon
+              environmentId={ctx.activeThreadEnvironmentId ?? null}
+              instanceId={providerStarting.instanceId}
+              driver={providerStarting.driver}
+            />
+          ) : undefined
         }
+        {...(thinkingGroupId === undefined
+          ? {}
+          : {
+              open: thinking?.expanded === true,
+              onOpenChange: () => ctx.onToggleWorkGroup(thinkingGroupId, row.id),
+            })}
       />
     </div>
   );
@@ -77,6 +143,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       label={label}
       doneLabel={label}
       accessibleLabel={typeof label === "string" ? label : undefined}
+      timer={row.createdAt ? <ThoughtLineTimer startIso={row.createdAt} /> : null}
       glyph={
         providerStarting === null ? undefined : (
           <ProviderStartingIcon

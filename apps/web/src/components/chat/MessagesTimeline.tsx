@@ -151,6 +151,7 @@ import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { useClientSettings } from "../../hooks/useSettings";
 import { PeepsTurnFold } from "../ai-elements/TurnFoldLine";
+import { peepsLiveLine } from "../ai-elements/LiveLine";
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -727,7 +728,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const rows = peepsLiveLine(useStableRows(rawRows, listIdentityKey));
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =

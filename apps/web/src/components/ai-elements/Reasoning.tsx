@@ -37,7 +37,7 @@ function useIsStreaming() {
     isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress";
 }
 
-function reasoningTiming(entry: TimelineWorkEntry) {
+export function reasoningTiming(entry: TimelineWorkEntry) {
   const item = entry.projectedItem?.item;
   const startedAt = item?.startedAt ?? null;
   const completedAt = item?.completedAt ?? null;
