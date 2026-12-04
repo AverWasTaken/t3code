@@ -69,7 +69,7 @@ it("switches both choices and says what each means", async () => {
   await expect.element(keep).toBeChecked();
   expect(fake.get().close).toBe("keep");
   await userEvent.click(keep);
-  await expect.element(screen.getByText(/closes Peeps and stops your bots/)).toBeVisible();
+  await expect.element(screen.getByText(/closes T3 Code and stops your bots/)).toBeVisible();
   await userEvent.click(screen.getByRole("switch", { name: /sign in to Windows/ }));
   await vi.waitFor(() => expect(fake.get().startAtSignIn).toBe(true));
 });

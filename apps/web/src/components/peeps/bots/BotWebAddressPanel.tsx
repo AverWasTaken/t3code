@@ -32,7 +32,6 @@ import { Textarea } from "~/components/ui/textarea";
 import { BotModeSelect, useBotModeLabel } from "./BotModeSelect";
 import { BotAdvanced, BotPanelSection } from "./BotPanelSection";
 import { useBotThreads, useBotThreadsByStart, type PeepsBot } from "./botState";
-import { ScheduleTrust } from "./ScheduleTrust";
 import {
   CAREFUL_MODE,
   EMPTY_WEB_DRAFT,
@@ -70,7 +69,7 @@ const WEB_COPY = {
   warning: (bot: string) =>
     msg`Anyone who has this address can start ${{ bot }}, up to 60 times a minute, without signing in. Keep it like a password.`,
   careful: (bot: string) =>
-    msg`Careful mode: ${{ bot }} can't know who called, so it asks you before it changes files or runs most commands. It can still read files and use Peeps' own tools. If you are away, it waits, and this page says so.`,
+    msg`Careful mode: ${{ bot }} can't know who called, so it asks you before it changes files or runs most commands. It can still read files and use the app's own tools. If you are away, it waits, and this page says so.`,
   notCareful: (bot: string, mode: string) =>
     msg`This address runs in ${{ mode }} mode, not Careful. Whoever has it can make ${{ bot }} act without asking you.`,
   inChat: msg("This address posts into an existing chat, with that chat's permissions."),
@@ -347,7 +346,6 @@ export function BotWebAddressPanel({
           onOpenThread={onOpenThread}
         />
       )}
-      {task === null || !connected ? null : <ScheduleTrust bot={bot} task={task} />}
       <BotAdvanced label={m(WEB_COPY.advanced)}>
         <div className="space-y-1.5">
           <label className="flex items-center gap-2 text-xs pointer-coarse:min-h-11">

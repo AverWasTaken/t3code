@@ -30,7 +30,7 @@ const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
   blurb: msg("Looks over your threads and tells you what happened and what still needs you."),
   suggestedName: "Sunny",
   purpose:
-    "I keep track of what happened in your Peeps threads and give you a short daily summary: what got done, what is still running, and what is waiting for you.",
+    "I keep track of what happened in your T3 Code threads and give you a short daily summary: what got done, what is still running, and what is waiting for you.",
   howIWork: [
     "I check your actual threads instead of guessing.",
     "I keep summaries short: a few bullets per project, newest first.",
@@ -41,7 +41,7 @@ const DAILY_SUMMARY_TEMPLATE: BotTemplate = {
     {
       name: "daily-summary",
       // oxlint-disable-next-line t3code/no-untranslated-copy -- skill text is read by the agent, not shown in the UI
-      description: "Write the daily summary of recent Peeps threads.",
+      description: "Write the daily summary of recent T3 Code threads.",
       body: [
         "1. List recent threads with `t3_thread_list` (all projects).",
         "2. Read the ones that changed since the last summary (MEMORY.md records when that was).",

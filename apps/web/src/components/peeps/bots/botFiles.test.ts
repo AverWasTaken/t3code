@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { specFromName } from "../faces/faceSpec";
 import { BOT_FILE_NAME, type BotFile } from "./botFile";
 import { initialBotFiles, purposeFromSoul, soulMarkdown } from "./botFiles";
 import { BOT_TEMPLATES } from "./botTemplates";
@@ -9,7 +8,6 @@ const bot: BotFile = {
   version: 1,
   id: "b1",
   name: "Sunny",
-  face: specFromName("Sunny", "mochi"),
   model: null,
   mainThreadId: "t1",
   template: null,

@@ -1,14 +1,14 @@
 import * as DateTime from "effect/DateTime";
 
 import type { PeepsDatabase } from "./database.ts";
+import { REFUSALS } from "./identity.ts";
 
-export type AuditKind =
-  | "bot.noticed"
-  | "bot.confirmed"
-  | "bot.list"
-  | "bot.refused"
-  | "chat.covered"
-  | "schedule.trusted";
+/** What is listed. Lines of kinds and reasons that are gone stay in the file, unread. */
+const KINDS = ["bot.noticed", "bot.confirmed", "bot.list", "bot.refused"] as const;
+export type AuditKind = (typeof KINDS)[number];
+
+const list = (words: readonly string[]) => words.map((word) => `'${word}'`).join(", ");
+const LISTED = `kind IN (${list(KINDS)}) AND (kind <> 'bot.refused' OR result IN (${list(REFUSALS)}))`;
 
 export interface AuditEntry {
   readonly projectId: string;
@@ -61,7 +61,7 @@ export function page(
   const limit = Math.max(1, Math.min(MAX_PAGE, options.limit));
   const rows = db.all<AuditRow>(
     `SELECT id, at, thread_id AS "threadId", kind, result FROM audit
-     WHERE project_id = ? AND id < ? ORDER BY id DESC LIMIT ?`,
+     WHERE project_id = ? AND id < ? AND ${LISTED} ORDER BY id DESC LIMIT ?`,
     projectId,
     options.before ?? Number.MAX_SAFE_INTEGER,
     limit + 1,

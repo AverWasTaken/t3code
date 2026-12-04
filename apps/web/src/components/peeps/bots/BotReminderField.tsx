@@ -29,7 +29,6 @@ import { BotModeSelect } from "./BotModeSelect";
 import { BotAdvanced } from "./BotPanelSection";
 import { unattendedRuntimeMode } from "./botSchedule";
 import type { PeepsBot } from "./botState";
-import { useTrustSaved } from "./ScheduleTrust";
 import { reminderUpsert, scheduleOfWhen } from "./botTasks";
 import { defaultBotModel } from "./createBot";
 
@@ -52,8 +51,8 @@ const REMINDER_COPY = {
   chatHint: msg("In your chat it has that chat's permissions."),
   inThread: msg("Starts a new thread, under Runs."),
   late: (machine: string) =>
-    msg`If Peeps on ${{ machine }} is closed then, it arrives when Peeps opens again.`,
-  lateRepeat: (machine: string) => msg`Runs only while Peeps on ${{ machine }} is open.`,
+    msg`If T3 Code on ${{ machine }} is closed then, it arrives when it opens again.`,
+  lateRepeat: (machine: string) => msg`Runs only while T3 Code on ${{ machine }} is open.`,
   lateHint: msg("A time of day that is missed by more than 10 minutes is skipped."),
   empty: msg("Say what to remind you of, and when."),
   save: msg("Save reminder"),
@@ -172,7 +171,6 @@ export function BotReminderField({
     serverEnvironment.upsertScheduledTask.permissionAtom(bot.environmentId),
   );
   const upsert = useAtomCommand(serverEnvironment.upsertScheduledTask, { reportFailure: false });
-  const trustSaved = useTrustSaved(bot);
 
   const ownZone = viewerTimeZone();
   const [text, setText] = useState("");
@@ -234,21 +232,22 @@ export function BotReminderField({
     setBusy(true);
     setError(null);
     const today = wallTimeAt(savedAt, ownZone);
-    const input = reminderUpsert({
-      requestId,
-      projectId: bot.projectId,
-      when: latest.when,
-      what: latest.what,
-      remind: latest.remind,
-      setOn: [today.year, today.month, today.day]
-        .map((part) => String(part).padStart(2, "0"))
-        .join("-"),
-      model,
-      runtimeMode: mode,
-      threadId: startsThread ? null : chatThreadId,
+    const result = await upsert({
+      environmentId: bot.environmentId,
+      input: reminderUpsert({
+        requestId,
+        projectId: bot.projectId,
+        when: latest.when,
+        what: latest.what,
+        remind: latest.remind,
+        setOn: [today.year, today.month, today.day]
+          .map((part) => String(part).padStart(2, "0"))
+          .join("-"),
+        model,
+        runtimeMode: mode,
+        threadId: startsThread ? null : chatThreadId,
+      }),
     });
-    const result = await upsert({ environmentId: bot.environmentId, input });
-    if (result._tag !== "Failure") await trustSaved(input, result.value.task);
     setBusy(false);
     if (result._tag === "Failure") {
       setError(thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(REMINDER_COPY.failed));

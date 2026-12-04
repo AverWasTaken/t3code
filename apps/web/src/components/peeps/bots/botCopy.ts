@@ -1,6 +1,6 @@
 import { msg, type Msg } from "gt-react";
 
-import type { FaceMood } from "../faces/faceSpec";
+import type { BotMood } from "./botMood";
 
 /** The line under a bot's name. `{title}` is the thread the mood comes from. */
 const BOT_MOOD_COPY = {
@@ -9,7 +9,7 @@ const BOT_MOOD_COPY = {
   working: (title: string) => msg`Working: ${{ title }}`,
   thinking: (title: string) => msg`Thinking: ${{ title }}`,
   done: (title: string) => msg`Done: ${{ title }}`,
-} satisfies Record<Exclude<FaceMood, "offline" | "idle">, (title: string) => string | Msg>;
+} satisfies Record<Exclude<BotMood, "offline" | "idle">, (title: string) => string | Msg>;
 
 export const BOT_OFFLINE = msg("Offline");
 export const BOT_READY = msg("Ready");
@@ -22,11 +22,11 @@ export const BOT_MOOD_WORD = {
   done: msg({ context: "bot status" })`Done`,
   offline: msg({ context: "bot status" })`Offline`,
   idle: msg({ context: "bot status" })`Ready`,
-} satisfies Record<FaceMood, string | Msg>;
+} satisfies Record<BotMood, string | Msg>;
 
 /** The line under a bot's name while it has something to say, or null when it is just there. */
 export function botStatusLine(
-  mood: FaceMood,
+  mood: BotMood,
   thread: { readonly id: string; readonly title: string } | null,
   mainThreadId: string | null,
 ): string | Msg | null {
@@ -42,5 +42,4 @@ export const BOTS_SECTION_COPY = {
   firstBot: msg("Make your first bot"),
   showAll: (count: number) => msg`Show all ${{ count }}`,
   showFewer: msg("Show fewer"),
-  onMachine: (machine: string) => msg`On ${{ machine }}`,
 } as const;

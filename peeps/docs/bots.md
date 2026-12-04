@@ -1,7 +1,7 @@
 # Bots: how they are built and where they touch upstream
 
 A bot is a T3 project whose folder sits in the machine's bots folder, next to its managed projects folder:
-`dirname(newProjectsRoot)/bots/<slug>` (`~/.peeps/bots/sunny` on a Peeps machine, `~/.t3/bots/sunny` on a plain T3
+`dirname(newProjectsRoot)/bots/<slug>` (`~/.peeps/bots/sunny` on this build, `~/.t3/bots/sunny` on a plain T3
 server). `newProjectsRoot` comes from the server config, so the client builds the path without a probe.
 
 Bots are client code in `apps/web/src/components/peeps/`. The server part, which decides who a bot is, is in
@@ -12,7 +12,7 @@ Bots are client code in `apps/web/src/components/peeps/`. The server part, which
 
 | file                                 | written by                                      | read by                                                                                                                 |
 | ------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `bot.json`                           | the app (name, face, model, main thread id)     | the app; written last, so a half-made folder is not a bot                                                               |
+| `bot.json`                           | the app (name, model, main thread id)           | the app; written last, so a half-made folder is not a bot                                                               |
 | `SOUL.md`                            | create flow, the bot page's Settings, the owner | the bot, every task (first paragraph = what it is for)                                                                  |
 | `AGENTS.md`                          | create flow                                     | Codex directly; Claude through `CLAUDE.md`                                                                              |
 | `CLAUDE.md`                          | create flow (`@AGENTS.md @SOUL.md @MEMORY.md`)  | Claude, when a session starts                                                                                           |
@@ -20,8 +20,8 @@ Bots are client code in `apps/web/src/components/peeps/`. The server part, which
 | `.claude/skills/`, `.agents/skills/` | templates                                       | Claude / Codex                                                                                                          |
 
 The app re-reads `bot.json` when a bot page opens, and keeps asking every 10 seconds while a folder in the bots
-folder has none yet (another client may be creating that bot). Editing the files by hand is supported: a broken face falls back
-to one made from the bot id, a broken model falls back to the machine's default.
+folder has none yet (another client may be creating that bot). Editing the files by hand is supported: a broken model falls back to
+the machine's default. A `face` key from older versions is ignored and dropped on the next save.
 
 ## What reuses T3
 
@@ -29,7 +29,7 @@ to one made from the bot id, a broken model falls back to the machine's default.
   `orchestration.dispatchCommand` `thread.create`. Folder clashes are checked with `filesystem.getMetadata`, and a
   folder that already exists is never reused, so an old bot's memory is never overwritten.
 - Removing: the bot page's Settings deletes its scheduled tasks and unregisters its project (`project.delete`,
-  `force`), which drops its threads from Peeps. The folder stays on disk. A create that fails after the project exists
+  `force`), which drops its threads from the app. The folder stays on disk. A create that fails after the project exists
   unregisters it again, so no hidden half-made bot is left behind.
 - Chat: the bot's main thread, shown with T3's own `ChatView` in embedded mode (the pattern workflow panes use). The
   bot has T3's `t3-code` MCP tools like any thread.
@@ -57,16 +57,13 @@ to one made from the bot id, a broken model falls back to the machine's default.
   you, running turn = working, failed newest run = stuck, finished in the last 10 minutes = done) and the machine's
   connection (disconnected = offline).
 
-## Faces that move
+## Names, not faces
 
-Faces animate by mood (`faces/faceMotion.ts`, `faces/faceClock.ts`), but upstream's rule is no continuously repainting
-animations. So motion is event driven: a blink, glance, scan or hop runs as a short tween, then nothing paints until the
-next cue. One shared clock runs a single frame loop only while a face is mid-tween, skips faces that are off screen,
-`still` or in a hidden tab, and keeps a page-wide budget: at most two faces move at once and the page rests for four
-times the length of each burst (a bot that needs you may hop during the rest). Small faces paint every other frame and
-do not glance. Measured: three working faces at 48 px plus three at 34 px use about 19% of frames, eight idle sidebar
-faces about 15%. Reduced motion turns all of it off; moods still change the pose. The preview's breathing and sway
-loops are left out for the same reason.
+The app says "T3 Code" like upstream; bots have no faces (removed 2026-12-04 at the owner's request). A bot is its
+name: one line in the sidebar like a thread row, with a short word on the right only when there is news (needs you,
+working, stuck, offline). The code, the folders and Peeps Dev keep the old name Peeps; see `peeps/brand/brand.ts` for
+what an installed copy still depends on. The instructions written into each bot's `AGENTS.md` still say "a Peeps bot":
+changing them would ask every existing bot to take new instructions.
 
 ## Instructions of older bots
 
@@ -82,52 +79,30 @@ later section look the same, so the owner is offered that section again (never g
 no timer, and the database file is made the first time a bot's own chat uses a bot tool. A bot tool that can't check who
 asks refuses.
 
-**Is this the bot?** (`identity.ts`, `history.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked)
+**Is this the bot?** (`identity.ts`, on every call, from T3's rows and Peeps' own; `bot.json` is never asked). Only who a chat belongs to,
+never what is written in it:
 
 - The project: active, directly inside `<home>/bots`, and the owner's. Peeps wrote it down with this folder, or every command in
   the project's receipts (T3 keeps those for good, events for about a day) is one of the app's: a bare uuid, back to
-  `project.create`. Anything else is "unconfirmed", another folder than the one written down is "moved"; both end with the owner's
-  click, which shows the folders and is refused when they changed meanwhile or another live project has that folder. Only that click and a
-  successful tool call write a bot down: counting or a preset must not, or an agent could have itself confirmed.
-- The chat: the owner started it. `createdBy` alone is not enough; the command that made the thread must not be an agent's
-  (`mcp:`, `command:mcp:`). A thread a schedule started counts only while the owner trusts that schedule, whoever T3 says
-  made it. Never a helper's, a linked machine's, a workflow's, one T3 imported from its first version, or one shared with guests.
-- What is in the chat, **all of it**: every message of every run that isn't merely waiting or taken out of the queue (a turn stopped before it
-  started counts: T3 hands its words over with the next one) is the owner's, a trusted schedule's, or the bot's own:
-  its background work, its provider's monitor, what it sent itself, helpers T3 started for it that nobody else wrote to, and
-  another chat of the same bot in which all of this holds too. A fork or the owner's merge counts by the chat behind it (a fork: by what had run when it was made; a side chat: by all of it, since T3 reads its parent when it starts).
-  A turn can't be judged by itself: the model remembers, Claude folds the result of old background work into the running turn without
-  a row, and every provider's helpers share the chat's credential (Codex and ACP even rewrite whose run a helper belongs to).
-- The way out is a new chat, or the owner's "Use bot tools in this chat again" (`coverChat`). The list and the verdict are one function. The
-  click is for a chat of the bot it names (a bot can write any chat into `bot.json`), carries a digest of what was listed, is refused while the chat or its background work runs, and stores each message's id and a
-  hash of its content, so a later edit makes it foreign again. It counts for that chat only. Everything that isn't plain, complete text
-  can't be covered: attachments, attached context, an agent's edit of a waiting message or answer to a question (T3 keeps neither the
-  old words nor the target), imports, merges, forks, spoiled helpers.
+  `project.create`. Anything else is "unconfirmed", another folder than the one written down is "moved". Without this an agent could
+  point any project at a bot's folder. Nothing is said in the chat; the bot's Activity tab then has a line and a click under Advanced, which
+  shows the folders and is refused when they changed meanwhile or another live project has that folder. Only that click and a
+  successful tool call write a bot down: counting must not, or an agent could have itself confirmed.
+- The chat: the owner started it, or a schedule of the bot's project did. `createdBy` alone is not enough; the command that made the
+  thread must not be an agent's (`mcp:`, `command:mcp:`). Never a helper's, a linked machine's, a workflow's, or one T3 imported from
+  its first version. An archived or deleted chat is none.
 
-Traps in T3's data (attacks in `identity.integration.test.ts` and `history.integration.test.ts`, which also pin the fields and commands they
-hang on; the pins go by name, and T3's internal commands are not exported, so a merge that adds a way to write into a thread needs a look):
+**Removed by the owner on 2026-12-02: judging what came into a chat.** Until then a message from another chat, agent or machine, a pull request
+watch, an edited queue or answer, a merge, or an unconfirmed schedule turned bot tools off in that chat, with a notice and a click to
+allow them again, and schedules were "trusted" one by one. The chat and the turn were both tried as the unit. The owner wants none of it: a bot's
+own chats and scheduled runs always have the bot tools. Do not bring it back in another form. Limits for tools that act (bot messages) have to
+work without switching tools off and without asking again and again: by permission level, the lowest mode of the chain, counts and
+pauses, and a question about the one thing that is about to happen. So whatever is written into a bot's chat can have the
+bot use its tools, and a tool that acts must be safe with that. `confirmed_schedule`, `confirmed_before` and `covered` in the database are
+left as they were and not read (also not tidied); activity lines of that time stay in the file and are not listed.
 
-- `createdBy: "user"` is also on scheduled runs of owner-made tasks (which any agent may edit), on guest text, on imports
-  and on answers to questions.
-- `t3_queue edit` rewrites the owner's waiting message and the row still says the owner wrote it; `t3_pending_request respond` leaves no
-  name at all. Both are found in the command receipts. The parent's own answer to its helper's question looks the same, so it ends bot tools too.
-- A pull request watch, which any agent can put on any thread, has the same kind as a provider's own monitor; the latter is
-  `creationSource: "provider"` without a pull request.
-- T3 writes `forkedFrom` on a helper's chat too. `run.userMessageId` changes when a turn is restarted; messages are read by run.
-- A run's `ordinal` is given when its message is queued, and any agent may move messages in the queue.
-
-What it can't see: a provider's own helper agents and shells count as the bot; `/goal`, model, title, skills and MCP servers an agent
-sets; pages, files and chats the bot reads itself; a conversation the owner imported over ACP (no message rows); an agent that drives
-a browser signed in as the owner; and a shell can do anything (PLAN 3.10). Identity only keeps others from speaking as a bot.
-
-**Trusted schedules** (`confirmed_schedule`, the whole terms). What **ran** is compared with what was trusted, never the live row, which any agent
-can edit, fire and edit back: the words; for a chat the schedule started also the model, the modes of the first attempt (`startedModes`) and
-`worktreePath === null`. In a chat that already exists T3 uses that chat's mode and model, so there only the words and the chat. Only runs in the bot's own folder
-can be trusted: T3 makes up a worktree's path and branch for each run. The live row only decides what the page says ("not confirmed", "changed").
-Saving on the bot's page trusts what was sent, if the answer is that; T3's own Settings and the phone app can't, so those say "Changed since you confirmed it". A
-web address is trusted by the click only. Confirming a schedule anew keeps the earlier terms (`confirmed_before`) for messages written before that moment (the last 50). Left open: an agent can fire a
-trusted schedule early or often (the breaker counts), switch `fresh_session` on or off for a run, choose the model of the chat it runs in, and with full
-access move the bot's folder away, fire, and move it back.
+Where a thread comes from is judged by what must not be there, so a test in `identity.integration.test.ts` pins the fields; a merge that adds one
+needs a look. What it can't see: a provider's own helper agents and shells count as the bot, and a shell can do anything (PLAN 3.10).
 
 **Offering the tools.** `McpServer.visibility` asks on every list and call; it only hides. Harnesses that search for tools
 (`tool_search`) may find the name from any thread; calling it there still says there is no such tool. `bot_list` gives names,
@@ -164,7 +139,7 @@ Not a service. The app stays, hidden, with the same bundled server, so there is 
   before it shows unless the owner asked (tray, second start); the tray says what happened instead. Only one window per
   stop or restart, so the rare window that a shortcut or `peeps <folder>` asks for in those seconds may be the one taken
   away, and the next one stays. It sees a crash by the process in `<state>/server-runtime.json`, so servers in WSL are not watched.
-- Upstream installs nothing by itself, so after 3 days hidden with a newer build known the tray says "Open Peeps to update".
+- Upstream installs nothing by itself, so after 3 days hidden with a newer build known the tray says "Open T3 Code to update".
 - The sign-in entry is `io.github.averwastaken.peeps` under HKCU Run, written and read through Electron, so switching it off
   in Task Manager counts. The uninstaller clears it, updates don't (a macro `brand.ts` adds to `installer.nsh`).
 - Settings > General shows the rows of `PeepsSettings`, the one place for Peeps settings (later slices add rows there, not

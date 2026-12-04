@@ -9,8 +9,6 @@ import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 
-import { BotFace } from "./faces/BotFace";
-import { specFromName } from "./faces/faceSpec";
 import { botStatusLine, BOT_OFFLINE, BOT_READY } from "./bots/botCopy";
 import { useBotMood, useBots, type PeepsBot } from "./bots/botState";
 import { CreateBotDialogHost, openCreateBot } from "./bots/CreateBotDialog";
@@ -20,15 +18,9 @@ const BOTS_PAGE_COPY = {
   newBot: msg("New bot"),
   emptyTitle: msg("Make a bot"),
   emptyBody: msg(
-    "A bot is a helper with a name, a face, and a memory. It can chat with you, work across your threads, and run jobs on a schedule.",
+    "A bot is a helper with a name and a memory. It can chat with you, work across your threads, and run jobs on a schedule.",
   ),
 } as const;
-
-const EMPTY_FACES = [
-  specFromName("Momo", "mochi"),
-  specFromName("Juju", "jelly"),
-  specFromName("Sprig", "critter"),
-];
 
 export function BotsPage() {
   const m = useMessages();
@@ -54,11 +46,6 @@ export function BotsPage() {
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
         {bots.length === 0 ? (
           <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-16 text-center">
-            <div className="flex items-end gap-3">
-              {EMPTY_FACES.map((face) => (
-                <BotFace key={face.seed} spec={face} size={72} />
-              ))}
-            </div>
             <h2 className="text-lg font-medium">{m(BOTS_PAGE_COPY.emptyTitle)}</h2>
             <p className="text-sm text-muted-foreground">{m(BOTS_PAGE_COPY.emptyBody)}</p>
             <Button onClick={() => openCreateBot()}>
@@ -97,11 +84,10 @@ function BotCard({ bot }: { readonly bot: PeepsBot }) {
         to="/bots/$environmentId/$projectId"
         params={{ environmentId: bot.environmentId, projectId: bot.projectId }}
         className={cn(
-          "flex items-center gap-3 rounded-xl border bg-card p-3 hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [--bot-face-ring:var(--card)]",
+          "flex items-center gap-3 rounded-xl border bg-card p-3 hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           mood === "offline" && "opacity-70",
         )}
       >
-        <BotFace spec={bot.file.face} size={48} mood={mood} />
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-medium">{bot.file.name}</span>
           <span

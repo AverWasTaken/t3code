@@ -1,23 +1,18 @@
 #!/usr/bin/env node
-// Applies the Peeps identity to an upstream T3 Code tree at build time.
-//
-// The peeps branch keeps upstream's source files unedited, so daily upstream merges never
-// conflict on branding. CI runs this script on the checkout right before it builds. Every
-// edit names the exact upstream text it replaces and how often it must appear; if upstream
-// changes that text, the script stops and names the file, so the break shows up in the daily
-// merge gate instead of in a shipped build.
-//
-//   node peeps/brand/brand.ts           apply to the repo this file lives in
-//   node peeps/brand/brand.ts --check   report what would change, write nothing, fail on drift
-//   node peeps/brand/brand.ts --root <dir>
-//
-// Running it twice is safe: an edit whose replacement is already in place counts as done.
+// Applies the build identity at build time: "T3 Code" inside, "T3 Code Bots" in Windows' lists.
+// Everything an installed copy depends on keeps its first name, Peeps (app id, folders, exe,
+// protocol, feed, task names). Edits name the exact upstream text and stop on drift.
+// Usage: node peeps/brand/brand.ts [--check] [--root <dir>]. Running it twice is safe.
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 export const PEEPS = {
+  /** What Windows lists: Start menu, installer, Apps, Task Manager. */
+  displayName: "T3 Code Bots",
+  nightlyDisplayName: "T3 Code Bots (Nightly)",
+  /** The exe's name, kept from the first builds: shortcuts, the sign-in entry and pins point at it. */
   name: "Peeps",
   nightlyName: "Peeps (Nightly)",
   packageName: "peeps",
@@ -28,7 +23,8 @@ export const PEEPS = {
   devUserDataDir: "peeps-dev",
   homeDirName: ".peeps",
   serviceName: "peeps",
-  repository: process.env.PEEPS_REPOSITORY || process.env.GITHUB_REPOSITORY || "AverWasTaken/t3code",
+  repository:
+    process.env.PEEPS_REPOSITORY || process.env.GITHUB_REPOSITORY || "AverWasTaken/t3code",
   branch: "peeps",
 } as const;
 
@@ -49,37 +45,6 @@ type Edit = {
 
 type Copy = { readonly from: string; readonly to: string; readonly why: string };
 
-// First-run and settings screens where "T3 Code" is this app's name in a sentence. Left alone: text
-// about things that really are T3's (its phone app, its theme, its GNOME extension, its reports).
-// A changed sentence has no translation, so other languages show it in English.
-const WORDING_FILES: readonly string[] = [
-  "onboarding/FirstRunGate.tsx",
-  ...[
-    "BrowserImportWizard.tsx",
-    "CaptureShortcutConfig.tsx",
-    "ChatGptWelcomeCoordinator.tsx",
-    "CliCommandSettingsRow.tsx",
-    "CodexSetupSection.tsx",
-    "ConnectionsSettings.tsx",
-    "DatabaseStorageNotice.tsx",
-    "IntegrationsSettings.tsx",
-    "KeybindingsSettings.tsx",
-    "LocalEnvironmentSetting.tsx",
-    "MultipleAccountsNote.tsx",
-    "NotificationSettings.tsx",
-    "ProviderSettingsForm.tsx",
-    "SavedEnvironmentRows.tsx",
-    "ScheduledTasksSettings.tsx",
-    "SecretsSettings.tsx",
-    "SettingsPanels.logic.ts",
-    "SnapShotSettings.tsx",
-    "UpdateTrackSwitchDialog.tsx",
-    "providerStatus.ts",
-    "scopedSettings.ts",
-    "settingsSearch.ts",
-  ].map((file) => `settings/${file}`),
-].map((file) => `apps/web/src/components/${file}`);
-
 export const EDITS: readonly Edit[] = [
   // Desktop packaging (electron-builder config built by this script).
   {
@@ -92,7 +57,19 @@ export const EDITS: readonly Edit[] = [
     file: "scripts/build-desktop-artifact.ts",
     find: '    ? "T3 Code (Nightly)"\n    : (desktopPackageJson.productName ?? "T3 Code");',
     replace: `    ? "${PEEPS.nightlyName}"\n    : "${PEEPS.name}";`,
-    why: "product name: exe name, Start menu shortcut, installer title",
+    why: "exe name, kept so installed copies update in place (also what the Windows build check looks for)",
+  },
+  {
+    file: "scripts/build-desktop-artifact.ts",
+    find: "    productName: resolveDesktopProductName(version),\n",
+    replace: [
+      "    productName:",
+      `      resolveDesktopUpdateChannel(version) === "nightly" ? "${PEEPS.nightlyDisplayName}" : "${PEEPS.displayName}",`,
+      "    // The exe keeps its first name: shortcuts, the sign-in entry and taskbar pins point at it.",
+      "    executableName: resolveDesktopProductName(version),",
+      "",
+    ].join("\n"),
+    why: "Start menu, installer and Apps list say T3 Code Bots; the exe file keeps its name",
   },
   {
     file: "scripts/build-desktop-artifact.ts",
@@ -109,7 +86,7 @@ export const EDITS: readonly Edit[] = [
   {
     file: "scripts/build-desktop-artifact.ts",
     find: '      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",\n    license: "MIT",\n    homepage: "https://t3.codes",\n    author: "T3 Tools",',
-    replace: `      "Peeps is an unofficial open-source fork of T3 Code with bots.",\n    license: "MIT",\n    homepage: "${REPO_URL}",\n    author: "${PEEPS.name}",`,
+    replace: `      "T3 Code with bots, an unofficial build of T3 Code.",\n    license: "MIT",\n    homepage: "${REPO_URL}",\n    author: "${PEEPS.displayName}",`,
     why: "installer metadata: description, homepage, publisher shown by Windows",
   },
   {
@@ -147,12 +124,6 @@ export const EDITS: readonly Edit[] = [
   },
 
   // Desktop runtime: names, data folders, protocol.
-  {
-    file: "apps/desktop/src/app/DesktopEnvironment.ts",
-    find: 'const APP_BASE_NAME = "T3 Code";',
-    replace: `const APP_BASE_NAME = "${PEEPS.name}";`,
-    why: "window titles, menus, About box",
-  },
   {
     file: "apps/desktop/src/app/DesktopEnvironment.ts",
     find: 'isDevelopment ? "com.t3tools.t3code.dev" : "com.t3tools.t3code",',
@@ -353,165 +324,44 @@ export const EDITS: readonly Edit[] = [
 
   // Web UI (also loaded by the desktop app).
   {
-    file: "apps/web/src/branding.ts",
-    find: 'injectedDesktopAppBranding?.baseName ?? "T3 Code";',
-    replace: `injectedDesktopAppBranding?.baseName ?? "${PEEPS.name}";`,
-    why: "app name in the browser UI",
-  },
-  {
-    file: "apps/web/vite.config.ts",
-    find: 'formatAppDisplayName({ baseName: "T3 Code", stageLabel });',
-    replace: `formatAppDisplayName({ baseName: "${PEEPS.name}", stageLabel });`,
-    why: "page title",
-  },
-  {
-    file: "apps/web/index.html",
-    find: "<title>T3 Code</title>",
-    replace: `<title>${PEEPS.name}</title>`,
-    why: "page title before scripts run",
-  },
-  {
-    file: "apps/web/index.html",
-    find: 'aria-label="T3 Code splash screen"',
-    replace: `aria-label="${PEEPS.name} splash screen"`,
-    why: "splash screen label",
-  },
-  {
-    file: "apps/web/index.html",
-    find: 'alt="T3 Code"',
-    replace: `alt="${PEEPS.name}"`,
-    why: "splash screen label",
-  },
-  {
-    file: "apps/web/public/manifest.webmanifest",
-    find: '"name": "T3 Code",\n  "short_name": "T3 Code",',
-    replace: `"name": "${PEEPS.name}",\n  "short_name": "${PEEPS.name}",`,
-    why: "installed web app name",
-  },
-  {
     file: "apps/web/src/components/onboarding/WelcomePage.tsx",
     find: '          T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the{" "}\n          <a\n            className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"\n            href={PRIVACY_POLICY_URL}\n            target="_blank"\n            rel="noreferrer noopener"\n          >\n            privacy policy\n          </a>\n          .\n',
-    replace: `          ${PEEPS.name} does not collect usage data.\n`,
+    replace: "          This build does not collect usage data.\n",
     why: "first-run footer: T3's usage data notice is false here, analytics are off",
   },
   {
     file: "apps/web/src/components/settings/SettingsPanels.tsx",
     find: "gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`",
-    replace: `gt\`How T3 Code handles your data. ${PEEPS.name} does not collect usage data.\``,
+    replace: "gt`How T3 Code handles your data. This build does not collect usage data.`",
     why: "settings: same false notice; the link goes to T3's policy",
   },
-  {
-    file: "apps/web/src/components/onboarding/WelcomePage.tsx",
-    find: "<T>Welcome to T3 Code</T>",
-    replace: `<T>Welcome to ${PEEPS.name}</T>`,
-    soft: true,
-    why: "first-run title",
-  },
-  {
-    file: "apps/web/src/components/onboarding/WelcomePage.tsx",
-    find: "T3 Code can read your <Var>{importSourcesLabel}</Var>",
-    replace: `${PEEPS.name} can read your <Var>{importSourcesLabel}</Var>`,
-    soft: true,
-    why: "first-run project import",
-  },
-  {
-    file: "apps/web/src/components/settings/SettingsPanels.tsx",
-    find: "optional tools used by T3 Code.",
-    replace: `optional tools used by ${PEEPS.name}.`,
-    soft: true,
-    why: "settings wording",
-  },
-  {
-    // the form above looks its translation up by this exact text, so the two change together
-    file: "packages/provider-opencode/src/settings.ts",
-    find: "Leave blank to let T3 Code spawn the server when needed.",
-    replace: `Leave blank to let ${PEEPS.name} spawn the server when needed.`,
-    soft: true,
-    why: "settings wording",
-  },
-  ...WORDING_FILES.map(
-    (file): Edit => ({
-      file,
-      find: "T3 Code",
-      replace: PEEPS.name,
-      count: "all",
-      soft: true,
-      why: "first-run and settings wording",
-    }),
-  ),
   {
     file: "apps/web/src/components/GitHubStarPrompt.tsx",
     find: 'const REPOSITORY = "pingdotgg/t3code";',
     replace: `const REPOSITORY = "${PEEPS.repository}";`,
-    why: "star prompt points at the Peeps repo",
+    why: "star prompt points at this repo",
   },
   {
     file: "apps/web/src/lib/bootError.ts",
     find: 'const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";',
     replace: `const ISSUE_URL = "${REPO_URL}/issues/new";`,
-    why: "boot error 'report' link goes to the Peeps repo",
+    why: "boot error 'report' link goes to this repo",
   },
 ];
 
-const ICON = (variant: "peeps" | "peeps-nightly", suffix: string) =>
-  `peeps/assets/${variant}${suffix}`;
-
-export const COPIES: readonly Copy[] = [
-  // Desktop and web icons, by channel (paths from scripts/lib/brand-assets.ts).
-  ...(
-    [
-      ["prod", "black-macos-1024.png", "peeps", "-1024.png"],
-      ["prod", "black-universal-1024.png", "peeps", "-1024.png"],
-      ["prod", "black-ios-1024.png", "peeps", "-1024.png"],
-      ["prod", "t3-black-windows.ico", "peeps", ".ico"],
-      ["prod", "t3-black-web-favicon.ico", "peeps", ".ico"],
-      ["prod", "t3-black-web-favicon-16x16.png", "peeps", "-16.png"],
-      ["prod", "t3-black-web-favicon-32x32.png", "peeps", "-32.png"],
-      ["prod", "t3-black-web-apple-touch-180.png", "peeps", "-180.png"],
-      ["prod", "t3-black-web-icon-192x192.png", "peeps", "-192.png"],
-      ["prod", "t3-black-web-icon-512x512.png", "peeps", "-512.png"],
-      ["nightly", "nightly-macos-1024.png", "peeps-nightly", "-1024.png"],
-      ["nightly", "nightly-universal-1024.png", "peeps-nightly", "-1024.png"],
-      ["nightly", "nightly-ios-1024.png", "peeps-nightly", "-1024.png"],
-      ["nightly", "nightly-windows.ico", "peeps-nightly", ".ico"],
-      ["nightly", "nightly-web-favicon.ico", "peeps-nightly", ".ico"],
-      ["nightly", "nightly-web-favicon-16x16.png", "peeps-nightly", "-16.png"],
-      ["nightly", "nightly-web-favicon-32x32.png", "peeps-nightly", "-32.png"],
-      ["nightly", "nightly-web-apple-touch-180.png", "peeps-nightly", "-180.png"],
-      ["nightly", "nightly-web-icon-192x192.png", "peeps-nightly", "-192.png"],
-      ["nightly", "nightly-web-icon-512x512.png", "peeps-nightly", "-512.png"],
-    ] as const
-  ).map(([channel, file, variant, suffix]) => ({
-    from: ICON(variant, suffix),
-    to: `assets/${channel}/${file}`,
-    why: `placeholder Peeps icon (${channel})`,
-  })),
-  ...(
-    [
-      ["apple-touch-icon.png", "-180.png"],
-      ["favicon-16x16.png", "-16.png"],
-      ["favicon-32x32.png", "-32.png"],
-      ["favicon.ico", ".ico"],
-      ["icon-192x192.png", "-192.png"],
-      ["icon-512x512.png", "-512.png"],
-    ] as const
-  ).map(([file, suffix]) => ({
-    from: ICON("peeps", suffix),
-    to: `apps/web/public/${file}`,
-    why: "placeholder Peeps icon (web default)",
-  })),
-  {
-    from: "peeps/brand/files/T3Wordmark.tsx",
-    to: "apps/web/src/components/T3Wordmark.tsx",
-    why: "in-app logo: Peeps blob instead of the T3 wordmark (same export name)",
-  },
-];
+// Files copied over upstream's at build time. None since the app went back to T3 Code's own icons
+// and wordmark; Peeps Dev still reads this list.
+export const COPIES: readonly Copy[] = [];
 
 type Result = { readonly ok: boolean; readonly lines: string[] };
 
 function countOf(haystack: string, needle: string): number {
   let n = 0;
-  for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + needle.length)) {
+  for (
+    let i = haystack.indexOf(needle);
+    i !== -1;
+    i = haystack.indexOf(needle, i + needle.length)
+  ) {
     n += 1;
   }
   return n;
@@ -523,9 +373,9 @@ export function brand(root: string, write: boolean): Result {
   const contents = new Map<string, string>();
   const read = (file: string) => {
     if (!contents.has(file)) {
-      const full = path.join(root, file);
-      if (!fs.existsSync(full)) return undefined;
-      contents.set(file, fs.readFileSync(full, "utf8"));
+      const full = NodePath.join(root, file);
+      if (!NodeFS.existsSync(full)) return undefined;
+      contents.set(file, NodeFS.readFileSync(full, "utf8"));
     }
     return contents.get(file);
   };
@@ -559,24 +409,24 @@ export function brand(root: string, write: boolean): Result {
   }
 
   for (const copy of COPIES) {
-    const from = path.join(root, copy.from);
-    const to = path.join(root, copy.to);
-    if (!fs.existsSync(from)) {
+    const from = NodePath.join(root, copy.from);
+    const to = NodePath.join(root, copy.to);
+    if (!NodeFS.existsSync(from)) {
       ok = false;
       lines.push(`DRIFT ${copy.from}: Peeps asset missing`);
-    } else if (!fs.existsSync(to)) {
+    } else if (!NodeFS.existsSync(to)) {
       ok = false;
       lines.push(`DRIFT ${copy.to}: upstream file is gone (${copy.why})`);
-    } else if (Buffer.compare(fs.readFileSync(from), fs.readFileSync(to)) === 0) {
+    } else if (Buffer.compare(NodeFS.readFileSync(from), NodeFS.readFileSync(to)) === 0) {
       lines.push(`done  ${copy.to}: ${copy.why}`);
     } else {
       lines.push(`copy  ${copy.to}: ${copy.why}`);
-      if (write && ok) fs.copyFileSync(from, to);
+      if (write && ok) NodeFS.copyFileSync(from, to);
     }
   }
 
   if (write && ok) {
-    for (const [file, text] of contents) fs.writeFileSync(path.join(root, file), text);
+    for (const [file, text] of contents) NodeFS.writeFileSync(NodePath.join(root, file), text);
   }
   return { ok, lines };
 }
@@ -586,8 +436,8 @@ function main(argv: readonly string[]) {
   const rootIndex = argv.indexOf("--root");
   const root =
     rootIndex === -1
-      ? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
-      : path.resolve(argv[rootIndex + 1] ?? ".");
+      ? NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..")
+      : NodePath.resolve(argv[rootIndex + 1] ?? ".");
   const result = brand(root, !check);
   for (const line of result.lines) console.log(line);
   if (!result.ok) {
@@ -600,6 +450,9 @@ function main(argv: readonly string[]) {
   console.log(check ? "\nPeeps brand: all edits apply." : `\nPeeps brand applied to ${root}.`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  NodePath.resolve(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url)
+) {
   main(process.argv.slice(2));
 }

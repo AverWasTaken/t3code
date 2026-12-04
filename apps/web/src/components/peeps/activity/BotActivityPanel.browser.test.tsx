@@ -4,13 +4,11 @@ import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../../test/render";
-import { specFromName } from "../faces/faceSpec";
 import type { PeepsBot } from "../bots/botState";
 
 const state = vi.hoisted(() => ({
   connected: true,
   pages: new Map<number | null, unknown>(),
-  identity: undefined as unknown,
   opened: [] as string[],
 }));
 
@@ -24,16 +22,12 @@ vi.mock("../bots/botState", () => ({
     { id: "thread:other", title: "Do this for me" },
   ],
 }));
-vi.mock("./ChatToolsDialog", () => ({
-  ChatToolsDialog: ({ threadId }: { threadId: string }) => <p>asked about {threadId}</p>,
-}));
 vi.mock("./ConfirmBot", () => ({
   ConfirmBotDialog: ({ open }: { open: boolean }) => (open ? <p>asked about the bot</p> : null),
 }));
 vi.mock("./peepsApi", () => ({
   botActivityQuery: ({ input }: { input: { before: number | null } }) =>
     Atom.make(state.pages.get(input.before) as never),
-  botIdentityQuery: () => Atom.make((state.identity ?? AsyncResult.initial()) as never),
 }));
 
 const { BotActivityPanel } = await import("./BotActivityPanel");
@@ -49,7 +43,6 @@ const bot: PeepsBot = {
     version: 1,
     id: "b",
     name: "Sunny",
-    face: specFromName("Sunny", "mochi"),
     model: null,
     mainThreadId: "main",
     template: null,
@@ -62,11 +55,7 @@ const show = (page: unknown, options: { connected?: boolean } = {}) => {
   state.pages = new Map([[null, page]]);
   state.opened = [];
   return render(
-    <BotActivityPanel
-      bot={bot}
-      onOpenThread={(id: ThreadId) => state.opened.push(id)}
-      onNewChat={() => {}}
-    />,
+    <BotActivityPanel bot={bot} onOpenThread={(id: ThreadId) => state.opened.push(id)} />,
   );
 };
 
@@ -77,19 +66,20 @@ const refused = {
   at: "2026-12-02T10:00:00.000Z",
   threadId: "thread:other",
   kind: "bot.refused",
-  result: "another-agent-wrote",
+  result: "not-started-by-you",
 };
 
 it("lists what happened, says why not, and opens the chat", async () => {
   await using screen = await show(ready([refused]));
   await expect
-    .element(screen.getByText("Because another chat wrote into this chat."))
+    .element(screen.getByText("Because it's not one of the bot's own chats."))
     .toBeVisible();
+  expect(screen.getByRole("button", { name: "Advanced" }).elements()).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: /Do this for me/ }));
   expect(state.opened).toEqual(["thread:other"]);
 });
 
-it("joins what repeats, and says when the folder moved", async () => {
+it("joins what repeats, and says under Advanced only that the folder moved", async () => {
   const again = { ...refused, id: 1, at: "2026-12-02T09:00:00.000Z" };
   await using screen = await show(
     AsyncResult.success({
@@ -101,26 +91,11 @@ it("joins what repeats, and says when the folder moved", async () => {
     }),
   );
   await expect.element(screen.getByText(/2 times/)).toBeVisible();
+  await expect.element(screen.getByText(/don't work in any/)).not.toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
   await expect.element(screen.getByText(/don't work in any/)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Check this bot" }));
   await expect.element(screen.getByText("asked about the bot")).toBeVisible();
-});
-
-it("lists chats where bot tools stopped, and asks about one", async () => {
-  state.identity = AsyncResult.success({
-    peeps: 1,
-    state: "ready",
-    counts: true,
-    chats: [
-      { threadId: "thread:main", counts: true, why: null, canAsk: false },
-      { threadId: "thread:other", counts: false, why: "another-agent-wrote", canAsk: true },
-      { threadId: "thread:gone", counts: false, why: "another-agent-wrote", canAsk: true },
-    ],
-  });
-  await using screen = await show(ready([]));
-  await userEvent.click(screen.getByRole("button", { name: "Take a look at “Do this for me”" }));
-  await expect.element(screen.getByText("asked about thread:other")).toBeVisible();
-  state.identity = undefined;
 });
 
 it("shows older pages one at a time", async () => {
@@ -145,12 +120,12 @@ it.each([
   [
     "newer data",
     AsyncResult.success({ peeps: 1, state: "unavailable", reason: "newer" }),
-    /Update Peeps/,
+    /Update it on this machine/,
   ],
   [
     "damaged data",
     AsyncResult.success({ peeps: 1, state: "unavailable", reason: "damaged" }),
-    /left it as it is/,
+    /was left as it is/,
   ],
   ["nothing yet", ready([]), /Nothing yet/],
   ["a failed request", AsyncResult.fail("x"), /Could not load/],
@@ -172,23 +147,4 @@ it("says a machine is offline, with the last list when there is one", async () =
   await using screen = await show(ready([refused]), { connected: false });
   await expect.element(screen.getByText(/last known activity/)).toBeVisible();
   await expect.element(screen.getByText("Could not use bot tools")).toBeVisible();
-});
-
-it("tells under Advanced which chats count, and why not", async () => {
-  state.identity = AsyncResult.success({
-    peeps: 1,
-    state: "ready",
-    counts: true,
-    chats: [
-      { threadId: "thread:main", counts: true, why: null },
-      { threadId: "thread:other", counts: false, why: "not-started-by-you" },
-    ],
-  });
-  await using screen = await show(ready([]));
-  await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
-  await expect
-    .element(
-      screen.getByText("Doesn't work here: you didn't start the chat, or part of it was imported"),
-    )
-    .toBeVisible();
 });

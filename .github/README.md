@@ -1,62 +1,30 @@
-# Peeps
+# T3 Code with bots
 
-An unofficial, open-source fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools. Today Peeps is T3 Code under its own name, synced with upstream every day. Bots (named helpers with a face, memory, instructions, and schedules) are coming, but they are not in Peeps yet.
+A private, unofficial build of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools, for two people. It is T3 Code, merged with upstream every day, plus a Bots section: named helpers with memory, instructions, reminders, schedules and web triggers.
 
-> Peeps is not made, endorsed, or supported by T3 Tools. Please report Peeps bugs in [this repo's issues](https://github.com/AverWasTaken/t3code/issues), not in the T3 Code repo.
+> Not made, endorsed, or supported by T3 Tools. Report problems in [this repo's issues](https://github.com/AverWasTaken/t3code/issues), not in the T3 Code repo.
 
-## Download and install
+## How to run it
 
-Get builds from [GitHub Releases](https://github.com/AverWasTaken/t3code/releases):
+Use Peeps Dev on Windows: it runs the newest code from the `peeps` branch and updates itself while it is open. See [peeps/README.md](../peeps/README.md#try-the-latest-peeps).
 
-- **Windows (x64 desktop):** `Peeps-<version>-x64.exe`
-- **Linux (x64 server):** `t3-<version>-linux-x64.tar.gz`
-
-macOS and ARM builds will come later.
-
-### First install on Windows
-
-The Windows installer is not code-signed, so Windows SmartScreen will show a warning on the first install:
-
-1. Download and run `Peeps-<version>-x64.exe`. Windows shows "Windows protected your PC".
-2. Click **More info**.
-3. Click **Run anyway**.
-
-After that, in-app updates install without that prompt.
-
-### Try the latest without installers
-
-Peeps Dev for Windows runs the newest code and updates itself while it is open. See [Try the latest Peeps](../peeps/README.md#try-the-latest-peeps).
-
-## Channels and updates
-
-- **Nightly:** a new build after each day's upstream merge passes its checks. Published as a GitHub pre-release.
-- **Stable:** published once a week from the newest nightly that passed, rebuilt as a stable release and marked "Latest".
-
-The installed app updates itself from this repo's releases on its channel. To switch between Nightly and Stable, install the build you want from the Releases page; the channel switch in Settings doesn't work in Peeps yet.
+Releases (installers and the Linux server) are switched off for now. They are built and published only when the repository variable `PEEPS_PUBLISH` is `true`.
 
 ## What's different from T3 Code
 
-- **Installs side by side with T3 Code.** Peeps has its own app name, app id, `peeps://` links, and data folders (`%APPDATA%\peeps` for the desktop profile and `~/.peeps` for its home folder instead of `~/.t3`). Nothing is shared with an installed T3 Code. Peeps doesn't add a `t3` command to your PATH by itself; if you install it from Settings, it can shadow T3 Code's `t3` command.
-- **Usage analytics are off.** Upstream sends anonymous usage data to T3's analytics. Peeps sends none and ships no analytics key.
-- **Some text inside the app still says "T3 Code".** The app name, window titles, icon and installer are Peeps; the rest of the wording gets replaced over time.
-- **T3 Connect is off.** T3's relay and sign-in at `relay.t3.codes` are disabled. Without T3 Connect there is no phone access through T3's relay and no public webhook URLs. To reach a Peeps server from another machine, use Tailscale, SSH, or a direct address.
+- **Bots.** A Bots section at the top of the sidebar, with each bot's chat, memory, schedule, reminders, web address and Activity. On Windows, bots can keep running when the window closes. How they are built: [peeps/docs/bots.md](../peeps/docs/bots.md).
+- **Installs side by side with T3 Code.** An installed copy keeps the ids of its first builds (called Peeps then): app id, `peeps://` links, `%APPDATA%\peeps` and `~/.peeps` instead of `~/.t3`. Windows lists it as "T3 Code Bots". Nothing is shared with an installed T3 Code, and it adds no `t3` command to PATH by itself.
+- **Usage analytics are off.** No analytics key is shipped.
+- **T3 Connect is off.** To reach a server from another machine, use Tailscale, SSH, or a direct address.
 
 ## Staying in sync with upstream
 
-A daily GitHub Action merges upstream's `main` branch, runs typecheck and unit tests, and publishes the nightly build. If the merge conflicts, the last good build stays up and an issue labelled `upstream-conflict` is opened. See [peeps/docs/upstream-merge.md](../peeps/docs/upstream-merge.md) for details.
+A daily GitHub Action merges upstream's `main`, runs typecheck and tests, and pushes to `peeps`. On a conflict nothing is pushed and an issue labelled `upstream-conflict` is opened. See [peeps/docs/upstream-merge.md](../peeps/docs/upstream-merge.md).
 
 ## License
 
-MIT, same as T3 Code. Upstream's copyright notice (`Copyright (c) 2026 T3 Tools Inc.`) stays in [LICENSE](../LICENSE), and Peeps' own additions are MIT too.
-
-T3 Code, T3 Connect, T3 Tools, and the T3 logos are T3 Tools' trademarks and are not covered by the MIT license (see [TRADEMARK.md](../TRADEMARK.md)). Peeps uses its own name and icon for that reason.
+MIT, same as T3 Code. Upstream's copyright notice (`Copyright (c) 2026 T3 Tools Inc.`) stays in [LICENSE](../LICENSE). T3 Code, T3 Connect, T3 Tools, and the T3 logos are T3 Tools' trademarks and are not covered by the MIT license (see [TRADEMARK.md](../TRADEMARK.md)). This build uses T3 Code's name and icons inside the app because it is not distributed.
 
 ## Building from source
 
-The `peeps` branch keeps upstream's files unchanged. Run the branding script to apply the Peeps name, ids, and icon to a checkout (CI does this before building):
-
-```bash
-node peeps/brand/brand.ts
-```
-
-Development otherwise follows upstream's docs in the root [README.md](../README.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).
+The `peeps` branch keeps upstream's files unchanged. `node peeps/brand/brand.ts` applies the install ids, the Windows name and the analytics switch-off to a checkout (CI and Peeps Dev do this before building). Development otherwise follows upstream's [README.md](../README.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).

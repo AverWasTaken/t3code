@@ -1,4 +1,3 @@
-import { ThreadId } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,8 +17,7 @@ import { PeepsRuntime } from "./runtime.ts";
 import { requireOperator, requireReader } from "./upstream.ts";
 
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
-/** A schedule's words come back with the click that trusts it. */
-const MAX_BODY = 512 * 1024;
+const MAX_BODY = 16 * 1024;
 
 /** `peeps` marks an answer as ours: an older server sends the app's page for unknown addresses. */
 const json = (body: Record<string, unknown>, status = 200) =>
@@ -122,23 +120,6 @@ const unavailable = (error: PeepsDatabaseError) =>
 const ShortText = Schema.String.check(Schema.isMaxLength(300));
 
 const ConfirmBody = Schema.Struct({ folder: ShortText, known: Schema.NullOr(ShortText) });
-const CoverBody = Schema.Struct({ digest: ShortText });
-const TrustBody = Schema.Struct({
-  seen: Schema.Struct({
-    prompt: Schema.String,
-    projectId: ShortText,
-    threadId: Schema.NullOr(ShortText),
-    threadMode: ShortText,
-    runtimeMode: ShortText,
-    interactionMode: ShortText,
-    workspaceStrategy: Schema.Unknown,
-    modelSelection: Schema.Unknown,
-    schedule: Schema.Unknown,
-  }),
-});
-
-const done = (result: string) => json({ state: "ready", result });
-
 const routes = (runtime: Runtime) =>
   Layer.mergeAll(
     botRoute(runtime, "/api/peeps/bots/:projectId/activity", (project, query) =>
@@ -153,40 +134,17 @@ const routes = (runtime: Runtime) =>
         ),
     ),
     botRoute(runtime, "/api/peeps/bots/:projectId/identity", (project) =>
-      runtime.identityOf(project).pipe(Effect.map((found) => json({ state: "ready", ...found }))),
-    ),
-    botRoute(runtime, "/api/peeps/bots/:projectId/schedules", (project) =>
+      // An app from when chats were judged one by one can't read the answer without a list of them.
       runtime
-        .schedulesOf(project)
-        .pipe(Effect.map((schedules) => json({ state: "ready", schedules }))),
-    ),
-    botRoute(runtime, "/api/peeps/bots/:projectId/chats/:threadId/foreign", (project) =>
-      Effect.gen(function* () {
-        const { threadId } = yield* HttpRouter.params;
-        if (threadId === undefined || threadId.length > 200) return notFound;
-        const asked = yield* runtime.chatQuestion(project, ThreadId.make(threadId));
-        return asked === null ? notFound : json({ state: "ready", ...asked.question });
-      }),
+        .identityOf(project)
+        .pipe(Effect.map((found) => json({ state: "ready", chats: [], ...found }))),
     ),
     clickRoute("/api/peeps/bots/:projectId/confirm", ConfirmBody, (seen) =>
       Effect.gen(function* () {
         const project = yield* botOf(runtime);
-        return project === null ? notFound : done(yield* runtime.confirmBot(project, seen));
-      }),
-    ),
-    clickRoute("/api/peeps/bots/:projectId/chats/:threadId/cover", CoverBody, ({ digest }) =>
-      Effect.gen(function* () {
-        const { threadId } = yield* HttpRouter.params;
-        const project = yield* botOf(runtime);
-        if (project === null || threadId === undefined || threadId.length > 200) return notFound;
-        return done(yield* runtime.coverChat(project, ThreadId.make(threadId), digest));
-      }),
-    ),
-    clickRoute("/api/peeps/schedules/:taskId/trust", TrustBody, ({ seen }) =>
-      Effect.gen(function* () {
-        const { taskId } = yield* HttpRouter.params;
-        if (taskId === undefined || taskId.length > 300) return notFound;
-        return done(yield* runtime.trustSchedule(taskId, seen));
+        return project === null
+          ? notFound
+          : json({ state: "ready", result: yield* runtime.confirmBot(project, seen) });
       }),
     ),
     // A newer app asks this server for something it does not have: say so, not with the app's page.

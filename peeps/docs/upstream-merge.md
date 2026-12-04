@@ -8,12 +8,17 @@ identity is applied at build time by `peeps/brand/brand.ts`. Bots need a set of 
 
 | file                       | when                      | what                                                                                                                                                                   |
 | -------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `peeps-upstream-merge.yml` | daily 06:15 UTC, manual   | merge upstream `main` into `peeps`, check, push, call the nightly build                                                                                                |
+| `peeps-upstream-merge.yml` | daily 06:15 UTC, manual   | merge upstream `main` into `peeps`, check, push, call the nightly build (only with `PEEPS_PUBLISH`)                                                                    |
 | `peeps-release.yml`        | called, manual            | build Windows x64 installer + Linux x64 server, publish a release (manual runs can set `publish: false` to keep the files as run artifacts only, for testing a branch) |
 | `peeps-push.yml`           | called                    | check a tested merge commit and push it; the only job with the push key                                                                                                |
 | `peeps-push-retry.yml`     | called                    | merge a moved `peeps` into a tested merge, check, call `peeps-push.yml`                                                                                                |
 | `peeps-stable.yml`         | Mondays 09:00 UTC, manual | rebuild the newest nightly's source as the weekly stable                                                                                                               |
 | `peeps-pr-check.yml`       | PRs into `peeps`, manual  | brand check, hooks check, typecheck, package unit tests, Peeps web tests                                                                                               |
+
+**Publishing switch.** Nothing is published unless the repository variable `PEEPS_PUBLISH` is `true` (Settings > Secrets
+and variables > Actions > Variables). Without it the daily merge still merges, checks and pushes, but builds no nightly; the
+weekly stable does nothing; and a release run builds without publishing. Peeps Dev builds from the branch and needs no
+release.
 
 Every other workflow in the repo comes from upstream and is disabled in the fork (`gh workflow disable`). The daily
 run disables any new upstream workflow it finds and re-enables its own scheduled workflows (GitHub turns schedules
@@ -37,7 +42,7 @@ off after 60 days without activity).
    the brand check, hooks check, both typechecks and the Peeps web tests again, and pushes; at most twice. A conflict or
    a failed check stops and is reported like any other. See [Where the push key is](#where-the-push-key-is).
 5. Switch off any workflow that is not a Peeps one and still active (a backstop, none should be).
-6. Call `peeps-release.yml` with `channel: nightly`.
+6. Call `peeps-release.yml` with `channel: nightly`, only when `PEEPS_PUBLISH` is `true`.
 
 ## Where the push key is
 

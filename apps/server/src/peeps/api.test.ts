@@ -1,12 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthEnvironmentScope,
-  AuthOrchestrationReadScope,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AuthEnvironmentScope, AuthOrchestrationReadScope, ProjectId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -49,7 +44,6 @@ const layerRuntime = Layer.mock(PeepsRuntime)({
       folder: "pip",
       path: "/home/a/.peeps/bots/pip",
       knownFolder: "pip",
-      chats: [{ threadId: ThreadId.make("thread:1"), counts: true, why: null, canAsk: false }],
     }),
 });
 
@@ -59,16 +53,6 @@ const layerClicks = Layer.mock(PeepsRuntime)({
   confirmBot: (_, seen) =>
     Effect.sync(() => {
       clicks.push(`confirm ${JSON.stringify(seen)}`);
-      return "ok" as const;
-    }),
-  coverChat: (_, threadId, digest) =>
-    Effect.sync(() => {
-      clicks.push(`cover ${threadId} ${digest}`);
-      return "ok" as const;
-    }),
-  trustSchedule: (taskId, seen) =>
-    Effect.sync(() => {
-      clicks.push(`trust ${taskId} ${seen.prompt}`);
       return "ok" as const;
     }),
 });
@@ -243,12 +227,15 @@ it.live("answers for bots only, never cached, and says nothing about the machine
         folder: "pip",
         path: "/home/a/.peeps/bots/pip",
         knownFolder: "pip",
-        chats: [{ threadId: "thread:1", counts: true, why: null, canAsk: false }],
+        chats: [],
       });
       for (const path of [
         "/api/peeps/bots/project%3Aother/activity",
         "/api/peeps/bots/..%2F..%2Fetc/identity",
         "/api/peeps/new-thing",
+        // What the app asked when chats were judged one by one. It shows nothing for "not found".
+        `${PATH}/chats/thread%3A1/foreign`,
+        `${PATH}/schedules`,
       ]) {
         const missing = yield* ask(path);
         assert.equal(missing.status, 404, path);
@@ -263,22 +250,7 @@ it.live("answers for bots only, never cached, and says nothing about the machine
   ),
 );
 
-const SEEN = {
-  prompt: "check my PRs",
-  projectId: project.id,
-  threadId: null,
-  threadMode: "new_thread",
-  runtimeMode: "auto",
-  interactionMode: "default",
-  workspaceStrategy: { type: "root" },
-  modelSelection: { instanceId: "codex", model: "gpt-5" },
-  schedule: { type: "interval", everyMs: 60_000 },
-};
-const CLICKS = [
-  [`${PATH}/confirm`, { folder: "pip", known: null }],
-  [`${PATH}/chats/thread%3A1/cover`, { digest: "abc" }],
-  ["/api/peeps/schedules/scheduled-task%3A1/trust", { seen: SEEN }],
-] as const;
+const CLICKS = [[`${PATH}/confirm`, { folder: "pip", known: null }]] as const;
 
 it.live("a click needs a session that may act, its own origin and JSON", () =>
   withRoutes(

@@ -30,7 +30,7 @@ import { writeBotFile } from "./createBot";
 const COPY = {
   label: msg("Instructions"),
   offer: (name: string) =>
-    msg`Peeps has newer instructions for its bots. ${{ name }}'s don't have everything in them.`,
+    msg`There are newer instructions for bots. ${{ name }}'s don't have everything in them.`,
   review: msg("See what changes"),
   title: (name: string) => msg`Update ${{ name }}'s instructions`,
   intro: msg("This changes AGENTS.md in the bot's folder. Anything you wrote stays as it is."),

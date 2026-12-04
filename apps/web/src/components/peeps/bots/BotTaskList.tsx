@@ -17,7 +17,6 @@ import { momentText } from "../when/whenText";
 import { viewerTimeZone } from "../when/zoneTime";
 import { useBotModeLabel } from "./BotModeSelect";
 import type { PeepsBot } from "./botState";
-import { ScheduleTrust } from "./ScheduleTrust";
 import { CAREFUL_MODE, setByBot, taskState, webRunsAlone } from "./botTasks";
 
 const TASK_LIST_COPY = {
@@ -225,7 +224,6 @@ function TaskRow({
           </Button>
         </div>
       ) : null}
-      {connected ? <ScheduleTrust bot={bot} task={task} /> : null}
       {error === null ? null : (
         <p role="alert" className="text-destructive-foreground">
           {error}

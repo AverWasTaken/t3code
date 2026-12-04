@@ -1,7 +1,6 @@
 import type { ModelSelection, RuntimeMode } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import type { FaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, BOT_FILE_VERSION, serializeBotFile, type BotFile } from "./botFile";
 import { initialBotFiles } from "./botFiles";
 import { botsRootFor, joinMachinePath, uniqueBotSlug } from "./botFolder";
@@ -35,11 +34,9 @@ export interface BotCreationPorts {
 }
 
 export interface BotCreationRequest {
-  /** The seed the face picker used, so the bot page offers the same face variants. */
   readonly id?: string;
   readonly name: string;
   readonly purpose: string;
-  readonly face: FaceSpec;
   /** Saved in bot.json; null keeps "the machine's default". */
   readonly model: ModelSelection | null;
   /** The model actually used to start the chat. */
@@ -83,7 +80,6 @@ export async function runBotCreation(request: BotCreationRequest, ports: BotCrea
     version: BOT_FILE_VERSION,
     id: request.id ?? ports.newBotId(),
     name,
-    face: request.face,
     model: request.model,
     mainThreadId: threadId,
     template: request.template?.id ?? null,

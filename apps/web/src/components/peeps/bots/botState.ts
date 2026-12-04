@@ -29,7 +29,6 @@ import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { useConnectedEnvironmentIds } from "../../../state/environments";
 import { serverEnvironment } from "../../../state/server";
 import { environmentThreadShells } from "../../../state/threads";
-import { randomFaceSpec } from "../faces/faceSpec";
 import { BOT_FILE_NAME, parseBotFile, type BotFile } from "./botFile";
 import { recallBotFile, rememberBotFile } from "./botFileMemory";
 import { resolveBotMood, type BotMoodResult } from "./botMood";
@@ -115,7 +114,6 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
         version: 1,
         id: project.id,
         name: project.title,
-        face: randomFaceSpec(project.id),
         model: project.defaultModelSelection,
         mainThreadId: null,
         template: null,
@@ -125,7 +123,7 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
     if (read === null) {
       const broken = machineRefused(result);
       const last = broken ? null : recallBotFile(base.key);
-      const file = last === null ? null : parseBotFile(last, randomFaceSpec);
+      const file = last === null ? null : parseBotFile(last);
       return [
         file === null
           ? { ...placeholder(false), broken }
@@ -134,7 +132,7 @@ const botsAtom = Atom.make((get): readonly PeepsBot[] =>
     }
     // A folder in the bots folder without bot.json is not a bot (yet).
     if (read.exists === false) return [];
-    const file = parseBotFile(read.contents, randomFaceSpec);
+    const file = parseBotFile(read.contents);
     if (file === null) return [placeholder(true)];
     rememberBotFile(base.key, read.contents);
     return [{ ...base, loaded: true, broken: false, file }];

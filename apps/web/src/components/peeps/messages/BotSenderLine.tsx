@@ -7,7 +7,6 @@ import { useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { useBots, type PeepsBot } from "../bots/botState";
-import { BotFace } from "../faces/BotFace";
 import { botNameFor, botOfThread } from "./threadBots";
 import { THREAD_LINK_CLASS } from "./threadSend";
 
@@ -74,9 +73,6 @@ export function BotSenderLine({ from }: { readonly from: BotSender | null }) {
         HIDES_OTHER_SENDER,
       )}
     >
-      {bot === null ? null : (
-        <BotFace spec={bot.file.face} size={20} showStatusDot={false} still className="shrink-0" />
-      )}
       <span className="flex min-w-0 gap-1">
         <T>
           <Var>

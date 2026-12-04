@@ -3,7 +3,6 @@ import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../../test/render";
-import { specFromName } from "../faces/faceSpec";
 import type { PeepsBot } from "./botState";
 
 const saved = vi.hoisted(() => [] as unknown[]);
@@ -14,7 +13,6 @@ vi.mock("~/state/server", () => ({
 vi.mock("~/state/shell", () => ({ shellEnvironment: { openInEditor: {} } }));
 vi.mock("~/state/query", () => ({ useEnvironmentQuery: () => ({ data: { tasks: [] } }) }));
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => () => {} }));
-vi.mock("../faces/FacePicker", () => ({ FacePicker: () => null }));
 vi.mock("./BotModelPicker", () => ({ BotModelPicker: () => null, BotModelOptions: () => null }));
 vi.mock("./botState", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
@@ -42,7 +40,6 @@ const show = (state: { loaded: boolean; broken: boolean }) => {
       version: 1,
       id: "b",
       name: "Sunny",
-      face: specFromName("Sunny", "mochi"),
       model: null,
       mainThreadId: "main",
       template: null,

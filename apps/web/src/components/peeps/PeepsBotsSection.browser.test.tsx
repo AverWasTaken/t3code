@@ -4,7 +4,6 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
-import { specFromName } from "./faces/faceSpec";
 import type { BotMoodResult } from "./bots/botMood";
 import type { PeepsBot } from "./bots/botState";
 
@@ -36,7 +35,6 @@ function setup(names: readonly string[]) {
         version: 1,
         id: `b${index}`,
         name,
-        face: specFromName(name, "mochi"),
         model: null,
         mainThreadId: null,
         template: null,
@@ -83,7 +81,12 @@ it("lists bots with what they are doing and folds a long list", async () => {
     expect.stringContaining("Nori"),
     expect.stringContaining("Pip"),
   ]);
-  await expect.element(screen.getByText("Needs you: run pnpm test?")).toBeVisible();
+  // One line per bot like a thread row: a word on the right, the whole line on hover.
+  await expect.element(screen.getByText("Needs you", { exact: true })).toBeVisible();
+  await expect.element(screen.getByTitle("Needs you: run pnpm test?")).toBeVisible();
+  // Bots with nothing going on show only their name.
+  expect(screen.getByText("Ready", { exact: true }).elements()).toHaveLength(0);
+  expect(screen.container.querySelectorAll("li svg, li canvas")).toHaveLength(0);
 
   await userEvent.click(screen.getByRole("button", { name: "Show all 8" }));
   await expect.element(screen.getByText("Yuzu")).toBeVisible();
@@ -108,5 +111,7 @@ it("does not repeat the bot's name when its own chat is what it is busy with", a
     </SidebarProvider>,
   );
   await expect.element(screen.getByText("Done", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Working: Morning summary")).toBeVisible();
+  await expect.element(screen.getByText("Working", { exact: true })).toBeVisible();
+  await expect.element(screen.getByTitle("Working: Morning summary")).toBeVisible();
+  expect(screen.getByRole("link", { name: /Wren/ }).element().getAttribute("title")).toBe("Done");
 });
