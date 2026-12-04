@@ -44,12 +44,18 @@ function TurnFoldLine({
           aria-label={gt`Loading work history`}
           className="space-y-2 px-1 pb-1 pt-3"
         >
-          {["h-2.5 w-2/5", "h-2.5 w-3/5", "h-2.5 w-1/3"].map((bar) => (
-            <div key={bar} className="flex items-center gap-2" aria-hidden="true">
-              <Skeleton className="size-3 shrink-0" />
-              <Skeleton shape="pill" className={bar} />
-            </div>
-          ))}
+          <div className="flex items-center gap-2" aria-hidden="true">
+            <Skeleton className="size-3 shrink-0" />
+            <Skeleton shape="pill" className="h-2.5 w-2/5" />
+          </div>
+          <div className="flex items-center gap-2" aria-hidden="true">
+            <Skeleton className="size-3 shrink-0" />
+            <Skeleton shape="pill" className="h-2.5 w-3/5" />
+          </div>
+          <div className="flex items-center gap-2" aria-hidden="true">
+            <Skeleton className="size-3 shrink-0" />
+            <Skeleton shape="pill" className="h-2.5 w-1/3" />
+          </div>
         </div>
       ) : null}
     </div>
