@@ -151,7 +151,7 @@ import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { useClientSettings } from "../../hooks/useSettings";
 import { PeepsTurnFold } from "../ai-elements/TurnFoldLine";
-import { peepsLiveLine } from "../ai-elements/LiveLine";
+import { PeepsRowMotion, usePeepsRows } from "../ai-elements/RowMotion";
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -728,7 +728,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = peepsLiveLine(useStableRows(rawRows, listIdentityKey));
+  const rows = usePeepsRows(useStableRows(rawRows, listIdentityKey), listIdentityKey);
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1359,7 +1359,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <PeepsRowMotion row={item} content={TimelineRowContent} />
           </AudioPreviewUnmountContext>
         </div>
       </div>

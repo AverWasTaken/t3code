@@ -236,13 +236,18 @@ export const HOOKS: readonly Hook[] = [
   },
   {
     file: "apps/web/src/components/chat/MessagesTimeline.tsx",
-    line: 'import { peepsLiveLine } from "../ai-elements/LiveLine";',
-    why: "imports the one-live-line fold (after the TurnFoldLine import)",
+    line: 'import { PeepsRowMotion, usePeepsRows } from "../ai-elements/RowMotion";',
+    why: "imports the live line fold and the row motion (after the TurnFoldLine import)",
   },
   {
     file: "apps/web/src/components/chat/MessagesTimeline.tsx",
-    line: "  const rows = peepsLiveLine(useStableRows(rawRows, listIdentityKey));",
-    why: 'folds "Thinking" into the "Working for" line of a running turn (line 0 days in Nov)',
+    line: "  const rows = usePeepsRows(useStableRows(rawRows, listIdentityKey), listIdentityKey);",
+    why: 'folds the live row into the "Working for" line and keeps folding rows a moment (line 0 days in Nov)',
+  },
+  {
+    file: "apps/web/src/components/chat/MessagesTimeline.tsx",
+    line: "            <PeepsRowMotion row={item} content={TimelineRowContent} />",
+    why: "rows grow in and fold shut in place; in renderItem, in place of <TimelineRowContent row={item} />",
   },
   {
     file: "apps/server/src/server.ts",
