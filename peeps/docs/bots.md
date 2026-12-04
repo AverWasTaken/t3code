@@ -191,8 +191,12 @@ merge gate and the PR check if one is missing. They do seven things:
   `ai-elements/ui/`, not `components/ui/`, so an upstream file of the same name can't clash. The "Worked for" fold is a
   local function of `MessagesTimeline.tsx`, so it has a hook instead: one import and one early return in
   `TurnFoldTimelineRow` that hands upstream's loading state to `ai-elements/TurnFoldLine.tsx` (null in tests, so tests
-  still see upstream's fold). The user's bubble and the composer stay T3's. ThoughtLine.tsx turns off
-  `t3code/no-sparkles-icon` for itself: the sparkle is React Bits' glyph and the owner wants it.
+  still see upstream's fold). A running turn has one live line: `peepsLiveLine` (one import and one wrapped line in
+  `MessagesTimeline.tsx`, after `useStableRows`) folds upstream's "Thinking" row, or the streaming thought, right under
+  "Working for" into that row, so the line crossfades between the two instead of stacking two lines. It works on the
+  stable rows because their cache compares only upstream's fields. Background work the thread waits on is a turning
+  clock (`ThreadActivityBanners`). The glyph is a brain, not React Bits' sparkle (owner, 4 Dec), so T3's
+  `t3code/no-sparkles-icon` applies to our files too. The user's bubble and the composer stay T3's.
 
 Replayed day by day over November (2 Nov to 2 Dec 2026) with every hook placed: 2 of 30 days conflict (11 and 12 Nov, `Sidebar.tsx`). The `CommandPalette.tsx` import on 19 days and the `mainAppLocation.ts` line on
 6 could not be placed on the older text, so those are not covered.

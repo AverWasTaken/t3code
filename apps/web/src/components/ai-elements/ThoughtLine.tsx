@@ -2,16 +2,22 @@
 // CSS animations that pause off screen instead of motion, lucide instead of hugeicons, and a timer slot
 // so the clock is T3's (from the turn's real start, on the server's clock). T3 virtualizes the line and
 // each step as separate rows, so the head and the steps are separate parts.
-/* oxlint-disable t3code/no-sparkles-icon -- React Bits' own glyph, kept on purpose */
 import "./thought-line.css";
 
-import { CheckIcon, ChevronDownIcon, SparklesIcon, XIcon } from "lucide-react";
-import { createContext, use, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { BrainIcon, CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
+import {
+  createContext,
+  use,
+  useId,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
-export type ThoughtLineGlyph = "sparkle" | "dot" | "none" | ReactNode;
+export type ThoughtLineGlyph = "brain" | "dot" | "none" | ReactNode;
 export type ThoughtLineStepState = "done" | "current" | "failed";
 
 const BLUR_PX = 2;
@@ -21,14 +27,18 @@ const breath: CSSProperties = {
   animation: "thought-line-breath 1.6s cubic-bezier(0.77, 0, 0.175, 1) infinite",
   animationPlayState: "var(--visible-animation-state, paused)",
 };
+// The highlight crosses the word once per cycle on a flat ink of the line's own color, so no letter
+// ever drops below the muted text it replaces (a faint base read as patchy, per-letter shimmer).
 const sheen: CSSProperties = {
   backgroundImage:
-    "linear-gradient(100deg, color-mix(in srgb, currentColor 45%, transparent) 30%, var(--foreground) 50%, color-mix(in srgb, currentColor 45%, transparent) 70%)",
-  backgroundSize: "250% 100%",
-  backgroundPosition: "125% 0",
+    "linear-gradient(90deg, currentColor 0% 38%, var(--foreground) 50%, currentColor 62% 100%)",
+  backgroundSize: "300% 100%",
+  backgroundRepeat: "no-repeat",
+  backgroundPosition: "100% 0",
   backgroundClip: "text",
+  WebkitBackgroundClip: "text",
   WebkitTextFillColor: "transparent",
-  animation: "thought-line-shimmer 1.8s linear infinite",
+  animation: "thought-line-shimmer 2s linear infinite",
   animationPlayState: "var(--visible-animation-state, paused)",
 };
 
@@ -43,8 +53,8 @@ function Glyph({ glyph, working }: { glyph: ThoughtLineGlyph; working: boolean }
         !working && "opacity-55",
       )}
     >
-      {glyph === "sparkle" ? (
-        <SparklesIcon strokeWidth={2} />
+      {glyph === "brain" ? (
+        <BrainIcon strokeWidth={2} />
       ) : glyph === "dot" ? (
         <span className="size-[0.5em] rounded-full bg-current" />
       ) : (
@@ -55,14 +65,56 @@ function Glyph({ glyph, working }: { glyph: ThoughtLineGlyph; working: boolean }
 }
 
 const stackItemClassName =
-  "w-max [grid-area:1/1] opacity-0 blur-(--tl-blur) transition-[opacity,filter] duration-(--tl-settle) ease-out data-active:blur-none motion-reduce:blur-none";
+  "w-max [grid-area:1/1] opacity-0 blur-(--tl-blur) transition-[opacity,filter] duration-(--tl-settle) ease-out data-active:opacity-100 data-active:filter-none motion-reduce:filter-none";
+
+/** One of the labels a working line moves between, each with its own clock. */
+export type ThoughtLinePhase = { readonly label: ReactNode; readonly timer?: ReactNode };
+
+/** Labels in one cell: the active one shows, the others fade and blur out where they stand. */
+function LabelStack({
+  id,
+  active,
+  phases,
+  shimmer,
+}: {
+  id: string;
+  active: string | null;
+  phases: Readonly<Record<string, ThoughtLinePhase>>;
+  shimmer: boolean;
+}) {
+  return (
+    <span id={id} className="inline-grid min-w-0">
+      {Object.entries(phases).map(([key, phase]) => {
+        const isActive = key === active;
+        return (
+          <span
+            key={key}
+            aria-hidden={isActive ? undefined : true}
+            data-active={isActive ? "" : undefined}
+            className={cn(stackItemClassName, "inline-flex items-baseline gap-1")}
+          >
+            <span className="inline-block" style={isActive && shimmer ? sheen : undefined}>
+              {phase.label}
+            </span>
+            {/* Only the shown clock ticks; a settled line keeps no hidden timer running. */}
+            {isActive && phase.timer ? (
+              <span className="tabular-nums opacity-80">{phase.timer}</span>
+            ) : null}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 export function ThoughtLineHead({
   working,
   label,
   doneLabel,
   timer,
-  glyph = "sparkle",
+  phases,
+  phase,
+  glyph = "brain",
   tone = "default",
   shimmer = true,
   open,
@@ -77,6 +129,10 @@ export function ThoughtLineHead({
   doneLabel: ReactNode;
   /** The live clock while working, e.g. T3's tickTextContent span. */
   timer?: ReactNode;
+  /** In place of label and timer: the working labels this line crossfades between. */
+  phases?: Readonly<Record<string, ThoughtLinePhase>>;
+  /** The key of the phase that shows while working. */
+  phase?: string;
   glyph?: ThoughtLineGlyph;
   tone?: "default" | "destructive";
   shimmer?: boolean;
@@ -91,40 +147,13 @@ export function ThoughtLineHead({
   };
   className?: string;
 }) {
+  const labelId = useId();
   const toggles = onOpenChange !== undefined;
-  const content = (
-    <>
-      <Glyph glyph={glyph} working={working} />
-      <span className="inline-grid min-w-0">
-        <span
-          data-active={working ? "" : undefined}
-          className={cn(stackItemClassName, "data-active:opacity-100")}
-        >
-          <span className="inline-block" style={working && shimmer ? sheen : undefined}>
-            {label}
-          </span>
-        </span>
-        <span
-          data-active={working ? undefined : ""}
-          className={cn(stackItemClassName, "truncate data-active:opacity-100")}
-        >
-          {doneLabel}
-        </span>
-      </span>
-      {working && timer ? <span className="tabular-nums opacity-80">{timer}</span> : null}
-      {toggles ? (
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "size-[1em] flex-none opacity-55 transition-transform duration-200 ease-out",
-            !open && "-rotate-90",
-          )}
-        />
-      ) : null}
-    </>
-  );
-  const lineClassName =
-    "relative inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-md text-start";
+  const allPhases = {
+    ...(phases ?? { working: { label, timer } }),
+    done: { label: doneLabel },
+  };
+  const activePhase = working ? (phases ? (phase ?? null) : "working") : "done";
   return (
     <div
       ref={working ? observeVisibleAnimation : undefined}
@@ -144,23 +173,42 @@ export function ThoughtLineHead({
         } as CSSProperties
       }
     >
-      {toggles ? (
-        <button
-          {...toggleProps}
-          type="button"
-          aria-label={accessibleLabel}
-          aria-expanded={open === true}
-          onClick={() => onOpenChange(!open)}
-          className={cn(
-            lineClassName,
-            "cursor-pointer transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-          )}
-        >
-          {content}
-        </button>
-      ) : (
-        <span className={lineClassName}>{content}</span>
-      )}
+      {/* The toggle covers the line instead of wrapping it, so a line that gains or loses its
+          toggle keeps its labels mounted and still crossfades. */}
+      <span
+        className={cn(
+          "relative inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-md text-start transition-colors",
+          toggles && "has-[>button:hover]:text-foreground",
+        )}
+      >
+        <Glyph glyph={glyph} working={working} />
+        <LabelStack
+          id={labelId}
+          active={activePhase}
+          phases={allPhases}
+          shimmer={working && shimmer}
+        />
+        {toggles ? (
+          <>
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-[1em] flex-none opacity-55 transition-transform duration-200 ease-out",
+                !open && "-rotate-90",
+              )}
+            />
+            <button
+              {...toggleProps}
+              type="button"
+              aria-label={accessibleLabel}
+              aria-labelledby={accessibleLabel === undefined ? labelId : undefined}
+              aria-expanded={open === true}
+              onClick={() => onOpenChange(!open)}
+              className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            />
+          </>
+        ) : null}
+      </span>
       {trailing}
     </div>
   );
